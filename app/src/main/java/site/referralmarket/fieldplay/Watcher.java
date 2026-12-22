@@ -128,7 +128,7 @@ final class Watcher implements SensorEventListener {
         for (Sensor s : sensors.getSensorList(Sensor.TYPE_ALL)) {
             if (s.getReportingMode() == Sensor.REPORTING_MODE_ONE_SHOT || !types.add(s.getType())) continue;
             sensorIndex.put(s, signals.size());
-            add(s.getName(), "", 1);
+            add(s.getName().replace("-Uncalibrated", " (raw, uncorrected)"), "", 1);
         }
     }
 
@@ -283,12 +283,16 @@ final class Watcher implements SensorEventListener {
                 if (t - lastWifiScan > gap) { wifi.startScan(); lastWifiScan = t; }
                 if (t - startedAt > 3000) {
                     List<android.net.wifi.ScanResult> nets = wifi.getScanResults();
-                    if (!nets.isEmpty()) feed(WIFI, nets.size()); // nothing yet is not a change
-                    int best = -200;
+                                        int best = -200;
                     for (android.net.wifi.ScanResult r : nets) {
                         best = Math.max(best, r.level);
                         heard("Wi-Fi", r.BSSID, r.SSID, r.level);
                     }
+                    int lately = 0;
+                    for (Device d : Watcher.this.found.values()) {
+                        if (d.kind.equals("Wi-Fi") && t - d.lastSeen < 60000) lately++;
+                    }
+                    if (t - startedAt > 40000) feed(WIFI, lately);
                     if (best > -200) feed(WIFI_STRENGTH, best);
                 }
             }

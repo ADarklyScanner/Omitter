@@ -805,7 +805,7 @@ public class MainActivity extends Activity {
     private boolean checkable(int signal) {
         if (signal >= Watcher.BLUETOOTH && signal <= Watcher.VOLTAGE) return false;
         String name = watcher.signals.get(signal).name;
-        return !name.contains("Uncalibrated") && !name.equals("linear_acceleration")
+        return !name.contains("(raw, uncorrected)") && !name.equals("linear_acceleration")
                 && !name.contains("Light Strm");
     }
 
