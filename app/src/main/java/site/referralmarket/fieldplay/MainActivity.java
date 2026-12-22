@@ -43,6 +43,8 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
@@ -50,6 +52,7 @@ import java.util.function.IntConsumer;
 public class MainActivity extends Activity {
     private static final class Change {
         final int signal; final String text; final Config suspect;
+        String verdict; // null until checked
         Change(int signal, String text, Config suspect) { this.signal = signal; this.text = text; this.suspect = suspect; }
     }
 
@@ -64,7 +67,9 @@ public class MainActivity extends Activity {
     private int runSec, meter = Watcher.MAGNETIC;
     private Button watchButton, allButton, devicesButton;
     private TextView summary;
-    private boolean showAll, asked, startAllPending;
+    private boolean showAll, asked, startAllPending, manualStart, autoCheck = true;
+    private Change testing;
+    private final Map<Integer, String> checked = new HashMap<>();
     private final TextView[] tells = new TextView[4];
     private TextView[] tiles;
     private long lastOutputChange, watchStarted;
@@ -83,6 +88,7 @@ public class MainActivity extends Activity {
                 graph.add(g.value);
                 reading.setText(String.format(Locale.US, "%s: %.2f %s", g.name, g.value, g.unit));
             }
+            if (turn % 10 == 0) autoNext();
             if (turn++ % 5 == 0) { paintSignals(); paintTells(); }
             handler.postDelayed(this, 100);
         }
@@ -170,10 +176,10 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         engine = new Engine(this, this::showFlash, this::toast);
         watcher = new Watcher(this, this::noticed);
-        watcher.arrival = d -> save("Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
+        watcher.arrival = d -> save(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "  Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
                 + " " + d.address + " (" + d.strength + " dBm)");
-        finder = new Finder(engine, watcher, text -> status.setText(text), this::found);
-        sweep = new Sweep(engine, watcher, text -> status.setText(text), report -> { stopAll(); found(report); });
+        finder = new Finder(engine, watcher, this::showStatus, this::found);
+        sweep = new Sweep(engine, watcher, this::showStatus, report -> { stopAll(); found(report); });
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         buildScreen();
         getSystemService(AudioManager.class).registerAudioDeviceCallback(new AudioDeviceCallback() {
@@ -215,6 +221,9 @@ public class MainActivity extends Activity {
         }
         page.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         button(page, "It happened", this::happened);
+        status = text(page, "");
+        status.setBackground(Look.box(this, Look.CARD, Look.GOLD, 2));
+        status.setVisibility(View.GONE);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -230,7 +239,6 @@ public class MainActivity extends Activity {
             row.addView(buttons[i], Look.cell(this, 0, 1));
             paint(i);
         }
-        status = text(root, "");
         allButton = button(root, "Start all", () -> { if (config.mask != 0 || finder.running()) stopAll(); else startAll(); });
 
         root.addView(Look.heading(this, "TIMING AND TONE"));
@@ -264,6 +272,12 @@ public class MainActivity extends Activity {
         slider(root, 50, 20, p -> watcher.sensitivity = Math.max(1, p) / 10f,
                 () -> "Sensitivity: " + watcher.sensitivity);
         lastChange = text(root, "");
+        Button[] auto = new Button[1];
+        auto[0] = button(root, "Auto check: on", () -> {
+            autoCheck = !autoCheck;
+            auto[0].setText(autoCheck ? "Auto check: on" : "Auto check: off");
+            if (!autoCheck && testing != null) { stopTest(); changedSettings(); }
+        });
         button(root, "Sweep", this::startSweep);
         button(root, "Changes / find the cause", this::showChanges);
         button(root, "Share log", this::shareLog);
@@ -396,9 +410,10 @@ public class MainActivity extends Activity {
         if (config.mask != 0) lastOutputChange = SystemClock.elapsedRealtime();
         config.mask = 0;
         engine.stop();
+        if (testing != null) { testing.verdict = null; testing = null; renderLog(); }
         for (int i = 0; i < buttons.length; i++) paint(i);
         allButton.setText("Start all");
-        status.setText("");
+        showStatus("");
         keepScreenOn();
     }
 
@@ -490,7 +505,7 @@ public class MainActivity extends Activity {
         if (selfSensing(signal, suspect)) text += " (likely the phone sensing itself)";
         changes.add(0, new Change(signal, text, suspect));
         if (changes.size() > 100) changes.remove(changes.size() - 1);
-        lastChange.setText(text + "\nRunning: " + suspect.names());
+        renderLog();
         save(text + " | running: " + suspect.describe());
     }
 
@@ -509,9 +524,62 @@ public class MainActivity extends Activity {
         String text = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "  It happened (marked by you)";
         changes.add(0, new Change(Finder.MANUAL, text, suspect));
         if (changes.size() > 100) changes.remove(changes.size() - 1);
-        lastChange.setText(text + "\nRunning: " + suspect.names());
+        renderLog();
         save(text + " | running: " + suspect.describe());
         toast(suspect.mask == 0 ? "Marked. Nothing was running" : "Marked: " + suspect.names());
+    }
+
+    private void showStatus(String text) {
+        status.setText(testing == null || text.isEmpty() ? text : "NOW TESTING\n" + testing.text + "\n\n" + text);
+        status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** Slow or environmental readings cannot be judged in a few seconds, and copies repeat another signal. */
+    private boolean checkable(int signal) {
+        if (signal >= Watcher.BLUETOOTH && signal <= Watcher.VOLTAGE) return false;
+        String name = watcher.signals.get(signal).name;
+        return !name.contains("Uncalibrated") && !name.equals("linear_acceleration");
+    }
+
+    /** Re-tests the oldest unchecked change, one signal at a time, while outputs are on. */
+    private void autoNext() {
+        if (!autoCheck || !watcher.running() || finder.running() || sweep.running() || config.mask == 0) return;
+        for (int i = changes.size() - 1; i >= 0; i--) {
+            Change c = changes.get(i);
+            if (c.verdict != null || c.signal < 0) continue; // "It happened" needs you, so it waits for a tap
+            if (c.suspect.mask == 0) c.verdict = "nothing was running";
+            else if (!checkable(c.signal)) c.verdict = "not auto-checked";
+            else if (selfSensing(c.signal, c.suspect)) c.verdict = "phone sensing itself";
+            else if (checked.containsKey(c.signal)) c.verdict = checked.get(c.signal);
+            else if (!c.suspect.has(Config.COIL) || engine.plugged() != null) {
+                testing = c;
+                manualStart = false;
+                c.verdict = "▶ testing now";
+                handler.removeCallbacks(timeUp);
+                finder.start(c.signal, c.suspect);
+                keepScreenOn();
+                renderLog();
+                return;
+            } else continue;
+            renderLog();
+        }
+    }
+
+    private void stopTest() {
+        finder.cancel();
+        if (testing != null) testing.verdict = null;
+        testing = null;
+        showStatus("");
+        renderLog();
+    }
+
+    private void renderLog() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < Math.min(8, changes.size()); i++) {
+            Change c = changes.get(i);
+            b.append(c.text).append("\n   → ").append(c.verdict == null ? "waiting" : c.verdict).append("\n");
+        }
+        lastChange.setText(b.toString());
     }
 
     private void startSweep() {
@@ -520,14 +588,15 @@ public class MainActivity extends Activity {
         finder.cancel();
         handler.removeCallbacks(timeUp);
         sweep.start(config);
-        status.setText("Sweeping. Stop all ends it.");
+        showStatus("Sweeping. Stop all ends it.");
         keepScreenOn();
     }
 
     private void showChanges() {
         if (changes.isEmpty()) { toast("No changes noticed yet"); return; }
         String[] rows = new String[changes.size()];
-        for (int i = 0; i < rows.length; i++) rows[i] = changes.get(i).text + "\n" + changes.get(i).suspect.names();
+        for (int i = 0; i < rows.length; i++) rows[i] = changes.get(i).text + "\n" + changes.get(i).suspect.names()
+                + (changes.get(i).verdict == null ? "" : "\n" + changes.get(i).verdict);
         new AlertDialog.Builder(this)
                 .setTitle("Tap one to find the cause")
                 .setItems(rows, (d, which) -> confirmFind(changes.get(which)))
@@ -549,6 +618,8 @@ public class MainActivity extends Activity {
                         + "Leave the phone where it was and keep this screen open.")
                 .setPositiveButton("Start", (d, w) -> {
                     stopAll();
+                    testing = change;
+                    manualStart = true;
                     finder.start(change.signal, change.suspect);
                     keepScreenOn();
                 })
@@ -557,9 +628,19 @@ public class MainActivity extends Activity {
     }
 
     private void found(String report) {
-        status.setText("");
+        showStatus("");
         save(report);
+        if (testing != null && !manualStart) { // automatic: note the answer and carry on, no pop-up
+            String answer = report.startsWith("Could not") ? "✗ did not repeat" : "✓ " + report.split("\n")[0];
+            testing.verdict = answer;
+            checked.put(testing.signal, answer);
+            testing = null;
+            renderLog();
+            changedSettings();
+            return;
+        }
         keepScreenOn();
+        if (testing != null) { testing.verdict = report.split("\n")[0]; testing = null; renderLog(); }
         new AlertDialog.Builder(this).setTitle("Result").setMessage(report).setPositiveButton("OK", null).show();
     }
 
