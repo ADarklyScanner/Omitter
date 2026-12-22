@@ -177,6 +177,11 @@ public class MainActivity extends Activity {
         watcher.stop();
         checked.clear();
         startAll();
+        if (config.has(Config.HOTSPOT)) { // the hotspot gets in the way of listing Wi-Fi
+            config.mask &= ~(1 << Config.HOTSPOT);
+            paint(Config.HOTSPOT);
+            changedSettings();
+        }
         handler.removeCallbacks(scanDone);
         handler.postDelayed(scanDone, SCAN_MS);
         showStatus("FULL SCAN\nListening for " + SCAN_MS / 1000 + " seconds. Keep this screen open.");
