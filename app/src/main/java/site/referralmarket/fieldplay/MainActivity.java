@@ -3,28 +3,21 @@ package site.referralmarket.fieldplay;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
-import android.bluetooth.le.AdvertiseCallback;
-import android.bluetooth.le.AdvertiseData;
-import android.bluetooth.le.AdvertiseSettings;
-import android.bluetooth.le.BluetoothLeAdvertiser;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
-import android.nfc.NfcAdapter;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
 import android.provider.Settings;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -33,67 +26,72 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.FileReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 import java.util.function.IntConsumer;
 
 public class MainActivity extends Activity {
-    private static final int SPEAKER = 0, COIL = 1, VIBRATE = 2, NFC = 3, BLUETOOTH = 4;
-    private static final String[] NAMES = {"Speaker", "Home-made coil", "Vibration motor", "NFC", "Bluetooth"};
-    private static final int RADIO_MIN_MS = 200;
+    private static final class Change {
+        final int signal; final String text; final Config suspect;
+        Change(int signal, String text, Config suspect) { this.signal = signal; this.text = text; this.suspect = suspect; }
+    }
 
-    private final boolean[] active = new boolean[5];
-    private final Button[] buttons = new Button[5];
-    private final Tone speaker = new Tone(), coil = new Tone();
+    private final Config config = new Config(); // what the buttons and sliders ask for
+    private final Button[] buttons = new Button[Config.NAMES.length];
+    private final List<Change> changes = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
-
-    private int onMs = 500, offMs = 500, runSec = 0, strength = 40;
-    private double hz = 440;
-    private boolean phaseOn;
-    private long nextAt;
-
-    private AudioManager audio;
-    private Vibrator vibrator;
-    private NfcAdapter nfc;
-    private BluetoothLeAdvertiser advertiser;
-    private final AdvertiseCallback advertiseCallback = new AdvertiseCallback() {
-        @Override public void onStartFailure(int errorCode) {
-            toast("Bluetooth could not transmit (error " + errorCode + ")");
-            turnOff(BLUETOOTH);
-        }
-    };
-
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            phaseOn = !phaseOn;
-            int length = phaseOn ? effective(onMs) : effective(offMs);
-            if (active[VIBRATE] && phaseOn) {
-                vibrator.vibrate(VibrationEffect.createOneShot(length, Math.max(1, strength * 255 / 100)));
-            }
-            if (active[NFC]) nfcField(phaseOn);
-            if (active[BLUETOOTH]) bluetooth(phaseOn);
-            nextAt += length;
-            handler.postAtTime(this, nextAt);
-        }
-    };
+    private Engine engine;
+    private Watcher watcher;
+    private Finder finder;
+    private int runSec, meter = Watcher.MAGNETIC;
+    private Button watchButton, meterButton;
+    private TextView status, reading, lastChange;
+    private Graph graph;
+    private Dialog flash;
+    private View flashView;
 
     private final Runnable timeUp = this::stopAll;
 
+    private final Runnable refresh = new Runnable() {
+        @Override public void run() {
+            if (watcher.running() && watcher.seen[meter]) {
+                graph.add(watcher.value[meter]);
+                reading.setText(String.format(Locale.US, "%s: %.2f %s", Watcher.NAMES[meter],
+                        watcher.value[meter], Watcher.UNITS[meter]));
+            }
+            handler.postDelayed(this, 100);
+        }
+    };
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        audio = getSystemService(AudioManager.class);
-        vibrator = getSystemService(VibratorManager.class).getDefaultVibrator();
-        nfc = NfcAdapter.getDefaultAdapter(this);
+        engine = new Engine(this, this::showFlash, this::toast);
+        watcher = new Watcher(this, this::noticed);
+        finder = new Finder(engine, watcher, text -> status.setText(text), this::found);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         buildScreen();
-        audio.registerAudioDeviceCallback(new AudioDeviceCallback() {
+        getSystemService(AudioManager.class).registerAudioDeviceCallback(new AudioDeviceCallback() {
             @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
-                if (active[COIL] && plugged() == null) turnOff(COIL);
+                if (engine.plugged() == null && (config.has(Config.COIL) || finder.running())) stopAll();
             }
         }, handler);
+        refresh.run();
     }
 
-    @Override protected void onPause() {
+    @Override protected void onStop() {
         stopAll();
-        super.onPause();
+        watcher.stop();
+        watchButton.setText("Start watching");
+        super.onStop();
     }
 
     private void buildScreen() {
@@ -102,208 +100,295 @@ public class MainActivity extends Activity {
         int pad = (int) (20 * getResources().getDisplayMetrics().density);
         root.setPadding(pad, pad * 2, pad, pad);
 
-        for (int i = 0; i < NAMES.length; i++) {
+        for (int i = 0; i < Config.NAMES.length; i++) {
             final int mode = i;
-            buttons[i] = new Button(this);
-            buttons[i].setOnClickListener(v -> toggle(mode));
-            root.addView(buttons[i]);
+            buttons[i] = button(root, "", () -> toggle(mode));
             paint(i);
         }
 
-        slider(root, 199, 48, p -> { onMs = 20 + p * 10; push(); }, () -> "On: " + onMs + " ms");
-        slider(root, 199, 48, p -> { offMs = 20 + p * 10; push(); }, () -> "Off: " + offMs + " ms");
-        // Logarithmic pitch, 20 Hz to 20 kHz
-        slider(root, 1000, 447, p -> { hz = 20 * Math.pow(1000, p / 1000.0); push(); },
-                () -> "Pitch (speaker, coil): " + Math.round(hz) + " Hz");
-        slider(root, 100, 40, p -> { strength = p; push(); }, () -> "Strength: " + strength + "%");
-        slider(root, 120, 0, p -> { runSec = p; restartTimer(); },
-                () -> runSec == 0 ? "Run: until stopped" : "Run: " + runSec + " s");
+        status = text(root, "");
+        slider(root, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On: " + config.onMs + " ms");
+        slider(root, 198, 48, p -> config.offMs = 20 + p * 10, () -> "Off: " + config.offMs + " ms");
+        slider(root, 1000, 447, p -> config.hz = pitch(p), () -> "Pitch (speaker, left coil): " + Math.round(config.hz) + " Hz");
+        slider(root, 1000, 506, p -> config.rightHz = pitch(p), () -> "Pitch (right coil): " + Math.round(config.rightHz) + " Hz");
+        slider(root, 100, 40, p -> config.strength = p, () -> "Strength: " + config.strength + "%");
+        slider(root, 120, 0, p -> runSec = p, () -> runSec == 0 ? "Run: until stopped" : "Run: " + runSec + " s");
 
-        Button stop = new Button(this);
-        stop.setText("Stop all");
-        stop.setOnClickListener(v -> stopAll());
-        root.addView(stop);
+        Button[] stereo = new Button[1], color = new Button[1];
+        stereo[0] = button(root, Config.STEREO[0], () -> {
+            config.stereo = (config.stereo + 1) % Config.STEREO.length;
+            stereo[0].setText(Config.STEREO[config.stereo]);
+            changedSettings();
+        });
+        color[0] = button(root, "Screen color: white", () -> {
+            config.color = (config.color + 1) % Config.COLORS.length;
+            color[0].setText("Screen color: " + Config.COLORS[config.color]);
+            changedSettings();
+        });
+        button(root, "Stop all", this::stopAll);
+        button(root, "Coil how-to", this::showHowTo);
 
-        Button howTo = new Button(this);
-        howTo.setText("Coil how-to");
-        howTo.setOnClickListener(v -> showHowTo());
-        root.addView(howTo);
+        watchButton = button(root, "Start watching", this::watch);
+        meterButton = button(root, "Graph: " + Watcher.NAMES[meter], () -> {
+            meter = (meter + 1) % Watcher.NAMES.length;
+            meterButton.setText("Graph: " + Watcher.NAMES[meter]);
+            reading.setText("");
+            graph.clear();
+        });
+        reading = text(root, "");
+        graph = new Graph(this);
+        root.addView(graph, new LinearLayout.LayoutParams(-1, pad * 7));
+        slider(root, 30, 10, p -> watcher.sensitivity = Math.max(1, p) / 10f,
+                () -> "Sensitivity: " + watcher.sensitivity);
+        lastChange = text(root, "");
+        button(root, "Changes / find the cause", this::showChanges);
+        button(root, "Share log", this::shareLog);
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
     }
 
+    private static double pitch(int p) { return 20 * Math.pow(1000, p / 1000.0); }
+
+    private Button button(LinearLayout root, String label, Runnable action) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setOnClickListener(v -> action.run());
+        root.addView(b);
+        return b;
+    }
+
+    private TextView text(LinearLayout root, String value) {
+        TextView t = new TextView(this);
+        t.setTextSize(16);
+        t.setText(value);
+        root.addView(t);
+        return t;
+    }
+
     private interface Label { String get(); }
 
     private void slider(LinearLayout root, int max, int start, IntConsumer apply, Label label) {
-        TextView text = new TextView(this);
-        text.setTextSize(16);
+        TextView t = text(root, "");
         SeekBar bar = new SeekBar(this);
         bar.setMax(max);
+        bar.setProgress(start);
+        apply.accept(start);
+        t.setText(label.get());
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 apply.accept(p);
-                text.setText(label.get());
+                t.setText(label.get());
             }
             @Override public void onStartTrackingTouch(SeekBar s) { }
-            @Override public void onStopTrackingTouch(SeekBar s) { }
+            @Override public void onStopTrackingTouch(SeekBar s) { changedSettings(); }
         });
-        root.addView(text);
         root.addView(bar);
-        bar.setProgress(start);
-        apply.accept(start);
-        text.setText(label.get());
-    }
-
-    /** Radios cannot switch very fast, so they set a floor on the shared clock. */
-    private int effective(int ms) {
-        return (active[NFC] || active[BLUETOOTH]) ? Math.max(ms, RADIO_MIN_MS) : ms;
-    }
-
-    private void push() {
-        for (Tone t : new Tone[]{speaker, coil}) {
-            t.onMs = effective(onMs);
-            t.offMs = effective(offMs);
-            t.hz = hz;
-            t.level = strength / 100.0;
-        }
     }
 
     private void toggle(int mode) {
-        if (active[mode]) { turnOff(mode); return; }
-        if (!ready(mode)) return;
-        active[mode] = true;
+        if (finder.running()) { stopAll(); return; }
+        if (!config.has(mode) && !ready(mode)) return;
+        config.mask ^= 1 << mode;
         paint(mode);
-        restartClock();
-        restartTimer();
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        changedSettings();
+    }
+
+    private void changedSettings() {
+        if (finder.running()) return;
+        engine.apply(config);
+        handler.removeCallbacks(timeUp);
+        if (config.mask != 0 && runSec > 0) handler.postDelayed(timeUp, runSec * 1000L);
+        keepScreenOn();
+    }
+
+    private void stopAll() {
+        finder.cancel();
+        handler.removeCallbacks(timeUp);
+        config.mask = 0;
+        engine.stop();
+        for (int i = 0; i < buttons.length; i++) paint(i);
+        status.setText("");
+        keepScreenOn();
+    }
+
+    private void keepScreenOn() {
+        if (config.mask != 0 || watcher.running() || finder.running()) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
     }
 
     private boolean ready(int mode) {
-        if (mode == COIL && plugged() == null) { showHowTo(); return false; }
-        if (mode == VIBRATE && !vibrator.hasVibrator()) { toast("No vibration motor found"); return false; }
-        if (mode == NFC) {
-            if (nfc == null) { toast("This phone has no NFC"); return false; }
-            if (!nfc.isEnabled()) {
+        if (mode == Config.COIL && engine.plugged() == null) { showHowTo(); return false; }
+        if (mode == Config.VIBRATE && !engine.hasVibrator()) { toast("No vibration motor found"); return false; }
+        if (mode == Config.NFC) {
+            if (engine.nfc == null) { toast("This phone has no NFC"); return false; }
+            if (!engine.nfc.isEnabled()) {
                 toast("Turn NFC on, then come back");
                 startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
                 return false;
             }
         }
-        if (mode == BLUETOOTH) {
-            if (checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.BLUETOOTH_ADVERTISE}, 1);
-                return false;
-            }
+        if (mode == Config.BLUETOOTH) {
+            if (ask(Manifest.permission.BLUETOOTH_ADVERTISE)) return false;
             BluetoothAdapter adapter = getSystemService(BluetoothManager.class).getAdapter();
-            advertiser = (adapter != null && adapter.isEnabled()) ? adapter.getBluetoothLeAdvertiser() : null;
-            if (advertiser == null) { toast("Turn Bluetooth on first"); return false; }
+            if (adapter == null || !adapter.isEnabled()) { toast("Turn Bluetooth on first"); return false; }
+        }
+        if (mode == Config.HOTSPOT) {
+            if (Build.VERSION.SDK_INT >= 33) return !ask(Manifest.permission.NEARBY_WIFI_DEVICES);
+            return !ask(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION);
         }
         return true;
     }
 
-    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) toast("Allowed. Tap Bluetooth again");
+    /** Requests anything missing. Returns true if it had to ask. */
+    private boolean ask(String... permissions) {
+        for (String p : permissions) {
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(permissions, 1);
+                return true;
+            }
+        }
+        return false;
     }
 
-    private void turnOff(int mode) {
-        if (!active[mode]) return;
-        active[mode] = false;
-        paint(mode);
-        if (mode == SPEAKER) speaker.stop();
-        if (mode == COIL) coil.stop();
-        if (mode == VIBRATE) vibrator.cancel();
-        if (mode == NFC) nfcReset();
-        if (mode == BLUETOOTH) bluetooth(false);
-        restartClock();
-    }
-
-    private void stopAll() {
-        for (int i = 0; i < active.length; i++) turnOff(i);
-        handler.removeCallbacks(timeUp);
-    }
-
-    /** Restarts every active output together so they stay in step. */
-    private void restartClock() {
-        handler.removeCallbacks(tick);
-        vibrator.cancel();
-        speaker.stop();
-        coil.stop();
-        boolean any = false;
-        for (boolean a : active) any |= a;
-        if (!any) {
-            handler.removeCallbacks(timeUp);
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    private void watch() {
+        if (watcher.running()) {
+            stopAll();
+            watcher.stop();
+            watchButton.setText("Start watching");
+            keepScreenOn();
             return;
         }
-        push();
-        if (active[SPEAKER]) speaker.start(find(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER));
-        if (active[COIL]) coil.start(plugged());
-        phaseOn = false;
-        nextAt = SystemClock.uptimeMillis();
-        tick.run();
+        String[] wanted = {Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
+        if (!ask(wanted)) startWatching();
     }
 
-    private void restartTimer() {
-        handler.removeCallbacks(timeUp);
-        for (boolean a : active) {
-            if (a && runSec > 0) { handler.postDelayed(timeUp, runSec * 1000L); return; }
+    private void startWatching() {
+        watcher.start();
+        watchButton.setText("Stop watching");
+        keepScreenOn();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (permissions.length == 0) return;
+        boolean watching = false;
+        for (String p : permissions) watching |= p.equals(Manifest.permission.RECORD_AUDIO);
+        if (watching) startWatching(); // watches with whatever was allowed
+        else toast("Tap it again");
+    }
+
+    private void noticed(int signal, float from, float to) {
+        finder.changed(signal);
+        if (finder.running()) return;
+        Config suspect = engine.recent(10000);
+        String text = String.format(Locale.US, "%s  %s went %.2f → %.2f %s",
+                new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()),
+                Watcher.NAMES[signal], from, to, Watcher.UNITS[signal]);
+        if (selfSensing(signal, suspect)) text += " (likely the phone sensing itself)";
+        changes.add(0, new Change(signal, text, suspect));
+        if (changes.size() > 100) changes.remove(changes.size() - 1);
+        lastChange.setText(text + "\nRunning: " + suspect.names());
+        save(text + " | running: " + suspect.describe());
+    }
+
+    private static boolean selfSensing(int signal, Config c) {
+        if (signal == Watcher.MOVE || signal == Watcher.TURN) return c.has(Config.VIBRATE);
+        if (signal == Watcher.SOUND) return c.has(Config.SPEAKER) || c.has(Config.VIBRATE);
+        if (signal == Watcher.LIGHT) return c.has(Config.SCREEN) || c.has(Config.TORCH);
+        if (signal == Watcher.BLUETOOTH || signal == Watcher.WIFI) return c.has(Config.HOTSPOT);
+        return false;
+    }
+
+    private void showChanges() {
+        if (changes.isEmpty()) { toast("No changes noticed yet"); return; }
+        String[] rows = new String[changes.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = changes.get(i).text + "\n" + changes.get(i).suspect.names();
+        new AlertDialog.Builder(this)
+                .setTitle("Tap one to find the cause")
+                .setItems(rows, (d, which) -> confirmFind(changes.get(which)))
+                .show();
+    }
+
+    private void confirmFind(Change change) {
+        if (change.suspect.mask == 0) { toast("Nothing was running then"); return; }
+        if (!watcher.running()) { toast("Start watching first"); return; }
+        if (change.suspect.has(Config.COIL) && engine.plugged() == null) { showHowTo(); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("Find the cause")
+                .setMessage(change.text + "\n\nSuspects: " + change.suspect.describe()
+                        + "\n\nIt repeats them many times, mixed with blank runs. Each test takes 2 minutes and "
+                        + "the whole search can take 20 or more. Leave the phone where it was and keep this screen open.")
+                .setPositiveButton("Start", (d, w) -> {
+                    stopAll();
+                    finder.start(change.signal, change.suspect);
+                    keepScreenOn();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void found(String report) {
+        status.setText("");
+        save(report);
+        keepScreenOn();
+        new AlertDialog.Builder(this).setTitle("Result").setMessage(report).setPositiveButton("OK", null).show();
+    }
+
+    private void showFlash(boolean on, int color, int strength) {
+        if (strength < 0) {
+            if (flash != null) { flash.dismiss(); flash = null; }
+            return;
+        }
+        if (flash == null) {
+            flash = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+            flashView = new View(this);
+            flashView.setOnClickListener(v -> stopAll()); // tap the screen to stop
+            flash.setContentView(flashView);
+            flash.setOnCancelListener(d -> stopAll());
+            flash.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            flash.show();
+        }
+        int[] colors = {Color.WHITE, Color.RED, Color.GREEN, Color.BLUE};
+        flashView.setBackgroundColor(on ? colors[color] : Color.BLACK);
+        WindowManager.LayoutParams p = flash.getWindow().getAttributes();
+        float brightness = Math.max(0.05f, strength / 100f);
+        if (p.screenBrightness != brightness) {
+            p.screenBrightness = brightness;
+            flash.getWindow().setAttributes(p);
         }
     }
 
-    private AudioDeviceInfo find(int... types) {
-        for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-            for (int type : types) if (d.getType() == type) return d;
-        }
-        return null;
-    }
+    private File log() { return new File(getFilesDir(), "log.txt"); }
 
-    private AudioDeviceInfo plugged() {
-        return find(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE);
-    }
-
-    private void nfcField(boolean on) {
-        if (Build.VERSION.SDK_INT >= 35) {
-            int poll = on ? NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B
-                    | NfcAdapter.FLAG_READER_NFC_F | NfcAdapter.FLAG_READER_NFC_V
-                    : NfcAdapter.FLAG_READER_DISABLE;
-            nfc.setDiscoveryTechnology(this, poll, NfcAdapter.FLAG_LISTEN_DISABLE);
-        } else if (on) {
-            nfc.enableReaderMode(this, tag -> { }, NfcAdapter.FLAG_READER_NFC_A, null);
-        } else {
-            nfc.disableReaderMode(this);
+    private void save(String line) {
+        try (FileOutputStream out = new FileOutputStream(log(), true)) {
+            out.write((new SimpleDateFormat("yyyy-MM-dd ", Locale.US).format(new Date()) + line + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            toast("Could not save the log");
         }
     }
 
-    private void nfcReset() {
-        if (Build.VERSION.SDK_INT >= 35) nfc.resetDiscoveryTechnology(this);
-        else nfc.disableReaderMode(this);
-    }
-
-    private void bluetooth(boolean on) {
-        if (advertiser == null) return;
-        try {
-            advertiser.stopAdvertising(advertiseCallback);
-            if (on) {
-                advertiser.startAdvertising(
-                        new AdvertiseSettings.Builder()
-                                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-                                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-                                .setConnectable(false).build(),
-                        new AdvertiseData.Builder()
-                                .addManufacturerData(0xFFFF, new byte[]{'F', 'P'}).build(),
-                        advertiseCallback);
+    private void shareLog() {
+        if (!log().exists()) { toast("The log is empty"); return; }
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader in = new BufferedReader(new FileReader(log()))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                lines.add(line);
+                if (lines.size() > 500) lines.remove(0);
             }
-        } catch (IllegalStateException | SecurityException e) {
-            toast("Bluetooth stopped");
+        } catch (IOException e) {
+            toast("Could not read the log");
+            return;
         }
-    }
-
-    private void paint(int mode) {
-        buttons[mode].setText(NAMES[mode] + (active[mode] ? ": ON" : ""));
-        buttons[mode].setTextColor(active[mode] ? Color.GREEN : Color.WHITE);
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, String.join("\n", lines));
+        startActivity(Intent.createChooser(send, "Share log"));
     }
 
     private void showHowTo() {
@@ -323,10 +408,17 @@ public class MainActivity extends Activity {
                         + "5. Connect the other coil end to the SLEEVE (ground) terminal.\n"
                         + "6. Tape any bare metal so the two sides can't touch.\n"
                         + "7. Plug in, set media volume up, tap Home-made coil.\n\n"
+                        + "Second coil: build another the same way, with its own resistor, from the plug's RING "
+                        + "terminal to SLEEVE. That needs a 3-terminal plug.\n\n"
                         + "Test: hold a small magnet near the coil and feel or hear it buzz.\n\n"
                         + "Never connect the coil to a battery, charger or wall power while it is plugged into the phone.")
                 .setPositiveButton("OK", null)
                 .show();
+    }
+
+    private void paint(int mode) {
+        buttons[mode].setText(Config.NAMES[mode] + (config.has(mode) ? ": ON" : ""));
+        buttons[mode].setTextColor(config.has(mode) ? Color.GREEN : Color.WHITE);
     }
 
     private void toast(String message) {
