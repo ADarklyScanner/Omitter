@@ -510,7 +510,11 @@ public class MainActivity extends Activity {
         // WATCH: what the phone notices
         root = panels[2];
         root.addView(Look.heading(this, "LIVE"));
-        watchButton = button(root, "Start watching", this::watch);
+        row = row(root);
+        watchButton = Look.button(this, "Start watching");
+        watchButton.setOnClickListener(v -> watch());
+        row.addView(watchButton, Look.cell(this, 0, 1));
+        half(row, "Sessions", () -> sessions.show());
         summary = text(root, "Not watching");
         reading = text(root, "");
         graph = new Graph(this);
@@ -560,11 +564,10 @@ public class MainActivity extends Activity {
 
 
         root.addView(Look.heading(this, "CHANGES"));
-        lastChange = text(root, "");
-        button(root, "Sessions", () -> sessions.show());
         row = row(root);
         half(row, "Find the cause", this::showChanges);
         half(row, "Sweep", this::startSweep);
+        lastChange = text(root, "");
         Button[] auto = new Button[1];
         auto[0] = button(root, "Auto check: on", () -> {
             autoCheck = !autoCheck;
