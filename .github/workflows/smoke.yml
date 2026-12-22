@@ -27,4 +27,4 @@ jobs:
           script: python3 ci/smoke.py
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: screens-${{ matrix.api }}, path: shots }
+        with: { name: 'screens-${{ matrix.api }}', path: shots }
