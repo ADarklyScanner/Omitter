@@ -69,6 +69,13 @@ public class MainActivity extends Activity {
     private TextView summary;
     private boolean showAll, asked, startAllPending, manualStart, autoCheck = true;
     private Change testing;
+    private final Map<Integer, Config> confirmed = new HashMap<>();
+    private Change hunting;
+    private Config huntCause;
+    private boolean huntOn;
+    private double huntSum;
+    private int huntCount;
+    private String huntLastOn = "—", huntLastOff = "—";
     private final Map<Integer, String> checked = new HashMap<>();
     private final TextView[] tells = new TextView[4];
     private TextView[] tiles;
@@ -88,6 +95,7 @@ public class MainActivity extends Activity {
                 graph.add(g.value);
                 reading.setText(String.format(Locale.US, "%s: %.2f %s", g.name, g.value, g.unit));
             }
+            if (hunting != null) huntSample();
             if (turn % 10 == 0) autoNext();
             if (turn++ % 5 == 0) { paintSignals(); paintTells(); }
             handler.postDelayed(this, 100);
@@ -242,7 +250,7 @@ public class MainActivity extends Activity {
             row.addView(buttons[i], Look.cell(this, 0, 1));
             paint(i);
         }
-        allButton = button(root, "Start all", () -> { if (config.mask != 0 || finder.running()) stopAll(); else startAll(); });
+        allButton = button(root, "Start all", () -> { if (config.mask != 0 || finder.running() || hunting != null) stopAll(); else startAll(); });
 
         root.addView(Look.heading(this, "TIMING AND TONE"));
         slider(root, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On: " + config.onMs + " ms");
@@ -357,7 +365,7 @@ public class MainActivity extends Activity {
     }
 
     private void toggle(int mode) {
-        if (finder.running() || sweep.running()) { stopAll(); return; }
+        if (finder.running() || sweep.running() || hunting != null) { stopAll(); return; }
         if (!config.has(mode) && !ready(mode)) return;
         config.mask ^= 1 << mode;
         paint(mode);
@@ -400,7 +408,7 @@ public class MainActivity extends Activity {
     }
 
     private void changedSettings() {
-        if (finder.running() || sweep.running()) return;
+        if (finder.running() || sweep.running() || hunting != null) return;
         engine.apply(config);
         lastOutputChange = SystemClock.elapsedRealtime();
         handler.removeCallbacks(timeUp);
@@ -411,6 +419,8 @@ public class MainActivity extends Activity {
     private void stopAll() {
         finder.cancel();
         sweep.cancel();
+        hunting = null;
+        handler.removeCallbacks(huntTick);
         handler.removeCallbacks(timeUp);
         if (config.mask != 0) lastOutputChange = SystemClock.elapsedRealtime();
         config.mask = 0;
@@ -423,7 +433,7 @@ public class MainActivity extends Activity {
     }
 
     private void keepScreenOn() {
-        if (config.mask != 0 || watcher.running() || finder.running() || sweep.running()) {
+        if (config.mask != 0 || watcher.running() || finder.running() || sweep.running() || hunting != null) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -547,7 +557,7 @@ public class MainActivity extends Activity {
 
     /** Re-tests the oldest unchecked change, one signal at a time, while outputs are on. */
     private void autoNext() {
-        if (!autoCheck || !watcher.running() || finder.running() || sweep.running() || config.mask == 0) return;
+        if (!autoCheck || hunting != null || !watcher.running() || finder.running() || sweep.running() || config.mask == 0) return;
         for (int i = changes.size() - 1; i >= 0; i--) {
             Change c = changes.get(i);
             if (c.verdict != null || c.signal < 0) continue; // "It happened" needs you, so it waits for a tap
@@ -602,9 +612,69 @@ public class MainActivity extends Activity {
         for (int i = 0; i < rows.length; i++) rows[i] = changes.get(i).text + "\n" + changes.get(i).suspect.names()
                 + (changes.get(i).verdict == null ? "" : "\n" + changes.get(i).verdict);
         new AlertDialog.Builder(this)
-                .setTitle("Tap one to find the cause")
-                .setItems(rows, (d, which) -> confirmFind(changes.get(which)))
+                .setTitle("Tap one")
+                .setItems(rows, (d, which) -> choose(changes.get(which)))
                 .show();
+    }
+
+    private void choose(Change change) {
+        new AlertDialog.Builder(this)
+                .setTitle(change.text)
+                .setItems(new String[]{"Repeat it over and over", "Test what causes it"}, (d, which) -> {
+                    if (which == 0) hunt(change); else confirmFind(change);
+                })
+                .show();
+    }
+
+    /** Pulses the cause while you move things around. */
+    private void hunt(Change change) {
+        Config cause = confirmed.containsKey(change.signal) ? confirmed.get(change.signal) : change.suspect;
+        if (cause.mask == 0) { toast("Nothing was running then"); return; }
+        if (cause.has(Config.COIL) && engine.plugged() == null) { showHowTo(); return; }
+        stopAll();
+        hunting = change;
+        huntCause = cause.copy();
+        huntOn = false;
+        huntLastOn = huntLastOff = "—";
+        if (change.signal >= 0) {
+            if (!watcher.running()) startWatching();
+            meter = change.signal;
+            graph.clear();
+        }
+        allButton.setText("Stop all");
+        huntTick.run();
+        keepScreenOn();
+    }
+
+    private final Runnable huntTick = new Runnable() {
+        @Override public void run() {
+            if (hunting == null) return;
+            if (huntCount > 0) {
+                String average = String.format(Locale.US, "%.2f", huntSum / huntCount);
+                if (huntOn) huntLastOn = average; else huntLastOff = average;
+            }
+            huntSum = 0;
+            huntCount = 0;
+            huntOn = !huntOn;
+            if (huntOn) engine.apply(huntCause); else engine.stop();
+            handler.postDelayed(this, huntOn ? 5000 : 4000);
+        }
+    };
+
+    private void huntSample() {
+        StringBuilder b = new StringBuilder("REPEATING  •  ").append(huntOn ? "ON" : "off").append('\n')
+                .append(huntCause.names());
+        if (hunting.signal >= 0) {
+            Watcher.Signal g = watcher.signals.get(hunting.signal);
+            if (g.seen) {
+                huntSum += g.value;
+                huntCount++;
+                b.append(String.format(Locale.US, "\n\n%s now: %.2f %s", g.name, g.value, g.unit))
+                        .append("\nLast on: ").append(huntLastOn).append("     Last off: ").append(huntLastOff);
+            }
+        }
+        status.setText(b.toString());
+        status.setVisibility(View.VISIBLE);
     }
 
     private void confirmFind(Change change) {
@@ -634,6 +704,7 @@ public class MainActivity extends Activity {
     private void found(String report) {
         showStatus("");
         save(report);
+        if (testing != null && !report.startsWith("Could not")) confirmed.put(testing.signal, finder.cause());
         if (testing != null && !manualStart) { // automatic: note the answer and carry on, no pop-up
             String answer = report.startsWith("Could not") ? "✗ did not repeat" : "✓ " + report.split("\n")[0];
             testing.verdict = answer;
@@ -698,6 +769,8 @@ public class MainActivity extends Activity {
         if (log().exists() && !log().delete()) { toast("Could not clear the log"); return; }
         changes.clear();
         checked.clear();
+        confirmed.clear();
+        if (hunting != null) stopAll();
         watcher.found.clear();
         for (Watcher.Signal g : watcher.signals) g.changedAt = 0;
         renderLog();

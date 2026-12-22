@@ -34,6 +34,9 @@ final class Finder {
 
     boolean running() { return running; }
 
+    /** The smallest combination confirmed by the last search. */
+    Config cause() { return cause.copy(); }
+
     boolean manual() { return running && signal == MANUAL; }
 
     void changed(int which) { if (which == signal) hit = true; }
