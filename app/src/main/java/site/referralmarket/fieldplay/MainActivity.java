@@ -4,6 +4,9 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.StatusBarManager;
+import android.content.ComponentName;
+import android.graphics.drawable.Icon;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.Intent;
@@ -68,6 +71,8 @@ public class MainActivity extends Activity {
     private Button watchButton, allButton, devicesButton;
     private TextView summary;
     private boolean showAll, asked, startAllPending, manualStart, autoCheck = true;
+    private static final int SCAN_MS = 45000;
+    private Known known;
     private Change testing;
     private final Map<Integer, Config> confirmed = new HashMap<>();
     private Change hunting;
@@ -127,21 +132,94 @@ public class MainActivity extends Activity {
         devicesButton.setText("Devices heard: " + watcher.found.size());
     }
 
-    private void showDevices() {
-        if (watcher.found.isEmpty()) { toast("Nothing heard yet. Start watching"); return; }
-        long now = SystemClock.elapsedRealtime();
+    private List<Watcher.Device> heard() {
         List<Watcher.Device> list = new ArrayList<>(watcher.found.values());
         list.sort((x, y) -> y.strength - x.strength);
+        return list;
+    }
+
+    private static String row(Watcher.Device d) {
+        String near = d.strength > -55 ? "very close" : d.strength > -70 ? "near" : d.strength > -85 ? "far" : "faint";
+        return (d.name.isEmpty() ? "Unnamed" : d.name) + "\n" + d.kind + "  •  " + near
+                + " (" + d.strength + " dBm)  •  " + d.address;
+    }
+
+    private void showDevices() {
+        if (watcher.found.isEmpty()) { toast("Nothing heard yet. Start watching"); return; }
+        List<Watcher.Device> list = heard();
         String[] rows = new String[list.size()];
+        boolean[] ticked = new boolean[rows.length];
         for (int i = 0; i < rows.length; i++) {
-            Watcher.Device d = list.get(i);
-            String near = d.strength > -55 ? "very close" : d.strength > -70 ? "near" : d.strength > -85 ? "far" : "faint";
-            String age = now - d.lastSeen > 30000 ? "  (gone quiet)" : now - d.firstSeen < 20000 ? "  NEW" : "";
-            rows[i] = (d.name.isEmpty() ? "Unnamed" : d.name) + age + "\n" + d.kind + "  •  " + near
-                    + " (" + d.strength + " dBm)  •  " + d.address;
+            rows[i] = row(list.get(i));
+            ticked[i] = known.has(list.get(i));
         }
-        new AlertDialog.Builder(this).setTitle(rows.length + " heard, closest first")
-                .setItems(rows, null).setPositiveButton("Close", null).show();
+        new AlertDialog.Builder(this).setTitle("Ticked = known")
+                .setMultiChoiceItems(rows, ticked, (d, i, on) -> ticked[i] = on)
+                .setPositiveButton("Save", (d, w) -> {
+                    for (int i = 0; i < ticked.length; i++) known.set(list.get(i), ticked[i]);
+                    known.save();
+                    toast("Saved");
+                })
+                .setNeutralButton("All are known", (d, w) -> markKnown(list))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void markKnown(List<Watcher.Device> list) {
+        for (Watcher.Device d : list) known.set(d, true);
+        known.save();
+        toast(list.size() + " added to known");
+    }
+
+    /** Fresh listen plus every output, then report whatever is not on the known list. */
+    private void fullScan() {
+        stopAll();
+        watcher.stop();
+        checked.clear();
+        startAll();
+        handler.removeCallbacks(scanDone);
+        handler.postDelayed(scanDone, SCAN_MS);
+        showStatus("FULL SCAN\nListening for " + SCAN_MS / 1000 + " seconds. Keep this screen open.");
+    }
+
+    private final Runnable scanDone = this::showNew;
+
+    private void showNew() {
+        if (finder.running()) { stopTest(); changedSettings(); }
+        showStatus("");
+        List<Watcher.Device> fresh = new ArrayList<>();
+        int unnamed = 0, familiar = 0;
+        for (Watcher.Device d : heard()) {
+            if (known.has(d)) { familiar++; continue; }
+            fresh.add(d);
+            if (d.name.isEmpty()) unnamed++;
+        }
+        if (fresh.isEmpty()) { toast("Nothing new. " + familiar + " known devices heard"); return; }
+        fresh.sort((x, y) -> x.name.isEmpty() == y.name.isEmpty() ? y.strength - x.strength : x.name.isEmpty() ? 1 : -1);
+        String[] rows = new String[fresh.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = row(fresh.get(i));
+        new AlertDialog.Builder(this)
+                .setTitle(rows.length + " new (" + unnamed + " unnamed), " + familiar + " known")
+                .setItems(rows, null)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("All are known", (d, w) -> markKnown(fresh))
+                .setNegativeButton("Choose", (d, w) -> showDevices())
+                .show();
+    }
+
+    private void newEffect(String effect, String answer) {
+        if (known.hasEffect(effect)) return;
+        new AlertDialog.Builder(this)
+                .setTitle("It can reliably affect: " + effect)
+                .setMessage(answer)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Add to known", (d, w) -> { known.addEffect(effect); known.save(); })
+                .show();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (ScanTile.SCAN.equals(intent.getAction())) fullScan();
     }
 
     /** The phone's own tells. Red means wait. */
@@ -192,7 +270,12 @@ public class MainActivity extends Activity {
         finder = new Finder(engine, watcher, this::showStatus, this::found);
         sweep = new Sweep(engine, watcher, this::showStatus, report -> { stopAll(); found(report); });
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        known = new Known(this);
         buildScreen();
+        if (ScanTile.SCAN.equals(getIntent().getAction())) {
+            setIntent(new Intent(this, MainActivity.class)); // do not scan again if the screen is rebuilt
+            handler.post(this::fullScan);
+        }
         getSystemService(AudioManager.class).registerAudioDeviceCallback(new AudioDeviceCallback() {
             @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
                 if (engine.plugged() == null && (config.has(Config.COIL) || finder.running())) stopAll();
@@ -277,6 +360,16 @@ public class MainActivity extends Activity {
         watchButton = button(root, "Start watching", this::watch);
         devicesButton = button(root, "Devices heard: 0", this::showDevices);
         summary = text(root, "Not watching");
+        button(root, "Full scan", this::fullScan);
+        if (Build.VERSION.SDK_INT >= 33) button(root, "Add Full scan to quick settings", () ->
+                getSystemService(StatusBarManager.class).requestAddTileService(
+                        new ComponentName(this, ScanTile.class), "Full scan",
+                        Icon.createWithResource(this, R.drawable.tile), getMainExecutor(), result -> { }));
+        button(root, "Forget known list", () -> new AlertDialog.Builder(this)
+                .setTitle("Forget known list?")
+                .setPositiveButton("Forget", (d, w) -> known.clear())
+                .setNegativeButton("Cancel", null)
+                .show());
         reading = text(root, "");
         graph = new Graph(this);
         root.addView(graph, new LinearLayout.LayoutParams(-1, Look.dp(this, 130)));
@@ -419,6 +512,7 @@ public class MainActivity extends Activity {
     private void stopAll() {
         finder.cancel();
         sweep.cancel();
+        handler.removeCallbacks(scanDone);
         hunting = null;
         handler.removeCallbacks(huntTick);
         handler.removeCallbacks(timeUp);
@@ -709,9 +803,13 @@ public class MainActivity extends Activity {
             String answer = report.startsWith("Could not") ? "✗ did not repeat" : "✓ " + report.split("\n")[0];
             testing.verdict = answer;
             checked.put(testing.signal, answer);
+            int confirmedSignal = testing.signal;
             testing = null;
             renderLog();
             changedSettings();
+            if (!report.startsWith("Could not")) {
+                newEffect(watcher.signals.get(confirmedSignal).name, report.split("\n")[0]);
+            }
             return;
         }
         keepScreenOn();
