@@ -32,6 +32,21 @@ final class Rules {
     /** At least 4 of 6, and at least 3 more than the blank trials. */
     static boolean convincing(int with, int blank) { return with >= 4 && with - blank >= 3; }
 
+    /**
+     * What a test showed, in one line. again is -1 when there was no second pass.
+     * It says what followed what, never why.
+     */
+    static String result(int with, int blank, int again, int quiet, int of) {
+        String first = with + " of " + of + " with it, " + blank + " of " + of + " with nothing";
+        if (again >= 0) {
+            String both = first + "; then " + again + " and " + quiet;
+            return convincing(with, blank) && convincing(again, quiet) ? "LINKED: " + both : "UNCLEAR, passed only once: " + both;
+        }
+        if (with == 0 && blank == 0) return "SEEN ONCE: never happened again in " + of * 2 + " tries";
+        if (with - blank <= 1) return "NOT LINKED: " + first;
+        return "UNCLEAR: " + first;
+    }
+
     static String progress(int done, int of) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < 20; i++) b.append(i < done * 20 / of ? '\u2588' : '\u2591');
@@ -41,22 +56,22 @@ final class Rules {
     static String plain(String signal, float from, float to) {
         boolean up = to > from;
         switch (signal) {
-            case "Magnetic field": return "Something magnetic changed nearby";
+            case "Magnetic field": return up ? "The magnetic field got stronger" : "The magnetic field got weaker";
             case "Light": return up ? "It got brighter" : "It got darker";
             case "Movement": return up ? "The phone was moved or bumped" : "The phone settled down";
             case "Rotation": return up ? "The phone was turned" : "The phone stopped turning";
-            case "Air pressure": return "Air pressure shifted (a door, or a change of height)";
+            case "Air pressure": return up ? "Air pressure rose" : "Air pressure fell";
             case "Proximity": return up ? "Something moved away from the top" : "Something came close to the top";
             case "Sound level": return up ? "A sound" : "It got quieter";
-            case "Bluetooth devices": return up ? "More Bluetooth things appeared" : "Some Bluetooth things went quiet";
-            case "Wi-Fi networks": return up ? "More Wi-Fi appeared" : "Some Wi-Fi dropped off";
+            case "Bluetooth devices": return up ? "More Bluetooth signals heard" : "Fewer Bluetooth signals heard";
+            case "Wi-Fi networks": return up ? "More Wi-Fi networks heard" : "Fewer Wi-Fi networks heard";
             case "Battery temp": return up ? "The phone warmed up" : "The phone cooled down";
-            case "Strongest Bluetooth": return up ? "A Bluetooth thing got closer" : "A Bluetooth thing got farther";
+            case "Strongest Bluetooth": return up ? "A Bluetooth signal got stronger" : "A Bluetooth signal got weaker";
             case "Strongest Wi-Fi": return up ? "Wi-Fi got stronger" : "Wi-Fi got weaker";
             case "Cell signal": return up ? "Cell signal got stronger" : "Cell signal got weaker";
             case "GPS satellites": return up ? "More satellites in view" : "Fewer satellites in view";
             case "Camera view": return "The camera saw something change";
-            case "Radio burst": return "A radio signal (a remote, maybe)";
+            case "Radio burst": return "A burst of radio";
             default: return signal + " changed";
         }
     }

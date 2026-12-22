@@ -35,6 +35,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -72,7 +73,7 @@ public class MainActivity extends Activity {
     private ImageView preview;
     private LinearLayout radioBox;
     private TextView running;
-    private boolean keep, leavingForDriver, thrifting;
+    private boolean keep, leavingForDriver, thrifting, tooHot;
     private long lastTouch;
     private Config thriftConfig;
     private String thriftName = "";
@@ -208,7 +209,7 @@ public class MainActivity extends Activity {
     private void newEffect(String effect, String answer) {
         if (known.hasEffect(effect)) return;
         new AlertDialog.Builder(this)
-                .setTitle("It can reliably affect: " + effect)
+                .setTitle("Linked twice: " + effect)
                 .setMessage(answer)
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Add to known", (d, w) -> { known.addEffect(effect); known.save(); })
@@ -232,6 +233,16 @@ public class MainActivity extends Activity {
         int heat = temp >= 42 || thermal >= PowerManager.THERMAL_STATUS_MODERATE ? Look.RED
                 : temp >= 38 || thermal == PowerManager.THERMAL_STATUS_LIGHT ? Look.AMBER : Look.GREEN;
         tell(0, "Heat\n" + Math.round(temp) + "°C", heat);
+        boolean busy = config.mask != 0 || finder.running() || sweep.running() || hunting != null;
+        if (heat == Look.RED && busy) {
+            stopAll();
+            tooHot = true;
+            showStatus("TOO HOT\nOutputs stopped at " + Math.round(temp) + "°C. Let it cool, then start again.");
+            save(LogStore.time() + "  Stopped by itself: too hot (" + temp + "°C, heat level " + thermal + ")");
+        } else if (heat != Look.RED && tooHot) {
+            tooHot = false;
+            showStatus("");
+        }
         tell(1, "Battery\n" + level + "%", level <= 15 ? Look.RED : level <= 30 ? Look.AMBER : Look.GREEN);
 
         // Settled: a few quiet seconds since the outputs or any signal last changed
@@ -365,7 +376,7 @@ public class MainActivity extends Activity {
             return insets;
         });
 
-        TextView title = Look.text(this, "F I E L D   P L A Y", 22, Look.GOLD);
+        TextView title = Look.text(this, "L I M I N A L", 22, Look.GOLD);
         title.setTypeface(Typeface.SERIF);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, Look.dp(this, 14), 0, Look.dp(this, 8));
@@ -980,6 +991,13 @@ public class MainActivity extends Activity {
                 && !name.contains("Light Strm");
     }
 
+    /** How often this reading has changed with the same outputs, among the changes still listed. */
+    private String times(Change like) {
+        int n = 0;
+        for (Change c : changes) if (c.signal == like.signal && c.suspect.mask == like.suspect.mask) n++;
+        return n < 2 ? " ONCE" : " " + n + " TIMES";
+    }
+
     /** Re-tests the oldest unchecked change, one signal at a time, while outputs are on. */
     private void autoNext() {
         if (SystemClock.elapsedRealtime() - lastTouch < 20000) return; // wait until hands are off
@@ -987,9 +1005,9 @@ public class MainActivity extends Activity {
         for (int i = changes.size() - 1; i >= 0; i--) {
             Change c = changes.get(i);
             if (c.verdict != null || c.signal < 0) continue; // "It happened" needs you, so it waits for a tap
-            if (c.suspect.mask == 0) c.verdict = "nothing was running";
-            else if (!checkable(c.signal)) c.verdict = "not auto-checked";
-            else if (Rules.self(watcher.signals.get(c.signal).name, c.suspect.mask)) c.verdict = "phone sensing itself";
+            if (c.suspect.mask == 0) c.verdict = "SEEN" + times(c) + ": nothing was running";
+            else if (!checkable(c.signal)) c.verdict = "SEEN" + times(c) + ": this kind cannot be tested quickly";
+            else if (Rules.self(watcher.signals.get(c.signal).name, c.suspect.mask)) c.verdict = "EXPLAINED: the phone sensing itself";
             else if (checked.containsKey(c.signal + ":" + c.suspect.mask)) c.verdict = checked.get(c.signal + ":" + c.suspect.mask);
             else if (!c.suspect.has(Config.COIL) || engine.plugged() != null) {
                 testing = c;
@@ -1047,9 +1065,26 @@ public class MainActivity extends Activity {
     private void choose(Change change) {
         new AlertDialog.Builder(this)
                 .setTitle(change.text)
-                .setItems(new String[]{"Repeat it over and over", "Test what causes it"}, (d, which) -> {
-                    if (which == 0) hunt(change); else confirmFind(change);
+                .setItems(new String[]{"Repeat it over and over", "Test what causes it", "I know what it was"}, (d, which) -> {
+                    if (which == 0) hunt(change); else if (which == 1) confirmFind(change); else explain(change);
                 })
+                .show();
+    }
+
+    private void explain(Change change) {
+        EditText answer = new EditText(this);
+        answer.setHint("A door, a car, the fridge...");
+        new AlertDialog.Builder(this).setTitle("What was it?")
+                .setView(answer)
+                .setPositiveButton("Save", (d, w) -> {
+                    String what = answer.getText().toString().trim();
+                    if (what.isEmpty()) return;
+                    if (testing == change) stopAll();
+                    change.verdict = "EXPLAINED: " + what;
+                    renderLog();
+                    save(change.text.replace("\n", " | ") + " | " + change.verdict);
+                })
+                .setNegativeButton("Cancel", null)
                 .show();
     }
 
@@ -1132,22 +1167,22 @@ public class MainActivity extends Activity {
     private void found(String report) {
         showStatus("");
         save(report);
-        if (testing != null && !report.startsWith("Could not")) confirmed.put(testing.signal, finder.cause());
+        if (testing != null && finder.linked()) confirmed.put(testing.signal, finder.cause());
         if (testing != null && !manualStart) { // automatic: note the answer and carry on, no pop-up
-            String answer = report.startsWith("Could not") ? "✗ did not repeat" : "✓ " + report.split("\n")[0];
+            String answer = finder.verdict() + (finder.linked() ? "\n   Smallest: " + finder.cause().names() : "");
             testing.verdict = answer;
             checked.put(testing.signal + ":" + testing.suspect.mask, answer);
             int confirmedSignal = testing.signal;
             testing = null;
             renderLog();
             changedSettings();
-            if (!report.startsWith("Could not")) {
-                newEffect(watcher.signals.get(confirmedSignal).name, report.split("\n")[0]);
+            if (finder.linked()) {
+                newEffect(watcher.signals.get(confirmedSignal).name, answer);
             }
             return;
         }
         keepScreenOn();
-        if (testing != null) { testing.verdict = report.split("\n")[0]; testing = null; renderLog(); }
+        if (testing != null) { testing.verdict = finder.verdict(); testing = null; renderLog(); }
         new AlertDialog.Builder(this).setTitle("Result").setMessage(report).setPositiveButton("OK", null).show();
     }
 

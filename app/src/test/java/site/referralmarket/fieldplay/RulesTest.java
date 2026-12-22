@@ -34,4 +34,16 @@ public class RulesTest {
         assertEquals(Rules.trait(999, data, "x"), Rules.trait(999, data.clone(), "x"));
         assertFalse(Rules.trait(999, data, "").isEmpty());
     }
+
+    @Test public void resultsSayOnlyWhatWasCounted() {
+        assertTrue(Rules.result(5, 1, 6, 0, 6).startsWith("LINKED"));
+        assertTrue(Rules.result(5, 1, 3, 2, 6).startsWith("UNCLEAR"));
+        assertTrue(Rules.result(3, 1, -1, -1, 6).startsWith("UNCLEAR"));
+        assertTrue(Rules.result(3, 3, -1, -1, 6).startsWith("NOT LINKED"));
+        assertTrue(Rules.result(0, 0, -1, -1, 6).startsWith("SEEN ONCE"));
+    }
+
+    @Test public void strongerIsNotCalledCloser() {
+        assertFalse(Rules.plain("Strongest Bluetooth", -80, -50).contains("closer"));
+    }
 }

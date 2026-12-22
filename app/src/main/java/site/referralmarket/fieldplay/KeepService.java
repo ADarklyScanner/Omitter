@@ -27,7 +27,7 @@ public class KeepService extends Service {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Notification note = new Notification.Builder(this, "keep")
                 .setSmallIcon(R.drawable.tile)
-                .setContentTitle("Field Play is running")
+                .setContentTitle("Liminal is running")
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
                 .addAction(new Notification.Action.Builder(null, "Stop",
                         PendingIntent.getActivity(this, 1, new Intent(open).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)).build())

@@ -23,7 +23,8 @@ final class Finder {
     private final StringBuilder report = new StringBuilder();
     private int signal;
     private Config cause;
-    private boolean running, hit;
+    private boolean running, hit, linked;
+    private String verdict = "";
 
     Finder(Engine engine, Watcher watcher, Consumer<String> status, Consumer<String> done) {
         this.engine = engine;
@@ -33,6 +34,12 @@ final class Finder {
     }
 
     boolean running() { return running; }
+
+    /** True when the last search passed twice. */
+    boolean linked() { return linked; }
+
+    /** The last search in one line, with its counts. */
+    String verdict() { return verdict; }
 
     /** The smallest combination confirmed by the last search. */
     Config cause() { return cause.copy(); }
@@ -46,19 +53,20 @@ final class Finder {
         running = true;
         signal = which;
         cause = suspect.copy();
+        linked = false;
+        verdict = "";
         report.setLength(0);
         report.append("Looking for what changes: ").append((which == MANUAL ? "what you saw" : watcher.signals.get(which).name)).append('\n');
         compare("All suspects", cause, (with, blank) -> {
             if (!Rules.convincing(with, blank)) {
-                finish("Could not repeat it. The change does not follow these outputs more often than doing nothing.");
+                verdict = Rules.result(with, blank, -1, -1, TRIALS);
+                finish(verdict);
                 return;
             }
             compare("All suspects, second pass", cause, (again, quiet) -> {
-                if (!Rules.convincing(again, quiet)) {
-                    finish("Could not repeat it twice. The first pass was probably luck.");
-                } else {
-                    trim(0);
-                }
+                verdict = Rules.result(with, blank, again, quiet, TRIALS);
+                linked = Rules.convincing(again, quiet);
+                if (linked) trim(0); else finish(verdict);
             });
         });
     }
@@ -90,7 +98,7 @@ final class Finder {
             case 2: label = "Half the strength"; v.strength = Math.max(1, v.strength / 2); break;
             case 3: label = "Half the on time"; v.onMs = Math.max(20, v.onMs / 2); break;
             case 4: label = "Double the on time"; v.onMs = Math.min(2000, v.onMs * 2); break;
-            default: finish("Smallest combination that did it: " + cause.describe()); return;
+            default: finish(verdict + "\nSmallest combination that did it: " + cause.describe()); return;
         }
         if (step < 2 && !sound) { vary(step + 1); return; }
         compare(label, v, (with, blank) -> vary(step + 1));

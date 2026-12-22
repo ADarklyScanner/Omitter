@@ -43,7 +43,7 @@ final class DeviceScreens {
     }
 
     private String row(Watcher.Device d) {
-        String near = d.strength > -55 ? "very close" : d.strength > -70 ? "near" : d.strength > -85 ? "far" : "faint";
+        String near = d.strength > -55 ? "very strong" : d.strength > -70 ? "strong" : d.strength > -85 ? "weak" : "faint";
         return (known.has(d) ? "✓ " : "") + (d.name.isEmpty() ? "Unnamed" : d.name) + "\n" + d.kind + "  •  " + near
                 + " (" + d.strength + " dBm)  •  " + d.address + "\n" + history.note(d);
     }
