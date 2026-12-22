@@ -48,6 +48,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Random;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
@@ -73,6 +74,10 @@ public class MainActivity extends Activity {
     private boolean showAll, asked, startAllPending, manualStart, autoCheck = true;
     private static final int SCAN_MS = 45000;
     private Known known;
+    private SeekBar onBar, offBar, hzBar, rightBar, strengthBar;
+    private Button stereoButton, colorButton;
+    private boolean shuffling;
+    private final Random random = new Random();
     private Change testing;
     private final Map<Integer, Config> confirmed = new HashMap<>();
     private Change hunting;
@@ -340,23 +345,25 @@ public class MainActivity extends Activity {
         }
         allButton = button(root, "Start all", () -> { if (config.mask != 0 || finder.running() || hunting != null) stopAll(); else startAll(); });
 
+        button(root, "Presets", this::showPresets);
+        button(root, "Shuffle (bored mode)", this::startShuffle);
+
         root.addView(Look.heading(this, "TIMING AND TONE"));
-        slider(root, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On: " + config.onMs + " ms");
-        slider(root, 198, 48, p -> config.offMs = 20 + p * 10, () -> "Off: " + config.offMs + " ms");
-        slider(root, 1000, 447, p -> config.hz = pitch(p), () -> "Pitch (speaker, left coil): " + Math.round(config.hz) + " Hz");
-        slider(root, 1000, 506, p -> config.rightHz = pitch(p), () -> "Pitch (right coil): " + Math.round(config.rightHz) + " Hz");
-        slider(root, 100, 40, p -> config.strength = p, () -> "Strength: " + config.strength + "%");
+        onBar = slider(root, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On: " + config.onMs + " ms");
+        offBar = slider(root, 198, 48, p -> config.offMs = 20 + p * 10, () -> "Off: " + config.offMs + " ms");
+        hzBar = slider(root, 1000, 447, p -> config.hz = pitch(p), () -> "Pitch (speaker, left coil): " + Math.round(config.hz) + " Hz");
+        rightBar = slider(root, 1000, 506, p -> config.rightHz = pitch(p), () -> "Pitch (right coil): " + Math.round(config.rightHz) + " Hz");
+        strengthBar = slider(root, 100, 40, p -> config.strength = p, () -> "Strength: " + config.strength + "%");
         slider(root, 120, 0, p -> runSec = p, () -> runSec == 0 ? "Run: until stopped" : "Run: " + runSec + " s");
 
-        Button[] stereo = new Button[1], color = new Button[1];
-        stereo[0] = button(root, Config.STEREO[0], () -> {
+        stereoButton = button(root, Config.STEREO[0], () -> {
             config.stereo = (config.stereo + 1) % Config.STEREO.length;
-            stereo[0].setText(Config.STEREO[config.stereo]);
+            stereoButton.setText(Config.STEREO[config.stereo]);
             changedSettings();
         });
-        color[0] = button(root, "Screen color: white", () -> {
+        colorButton = button(root, "Screen color: white", () -> {
             config.color = (config.color + 1) % Config.COLORS.length;
-            color[0].setText("Screen color: " + Config.COLORS[config.color]);
+            colorButton.setText("Screen color: " + Config.COLORS[config.color]);
             changedSettings();
         });
         button(root, "Coil how-to", this::showHowTo);
@@ -444,7 +451,7 @@ public class MainActivity extends Activity {
 
     private interface Label { String get(); }
 
-    private void slider(LinearLayout root, int max, int start, IntConsumer apply, Label label) {
+    private SeekBar slider(LinearLayout root, int max, int start, IntConsumer apply, Label label) {
         TextView t = text(root, "");
         SeekBar bar = new SeekBar(this);
         bar.setMax(max);
@@ -460,11 +467,13 @@ public class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar s) { changedSettings(); }
         });
         root.addView(bar);
+        return bar;
     }
 
     private void toggle(int mode) {
         if (finder.running() || sweep.running() || hunting != null) { stopAll(); return; }
         if (!config.has(mode) && !ready(mode)) return;
+        if (shuffling) { shuffling = false; handler.removeCallbacks(shuffleTick); showStatus(""); }
         config.mask ^= 1 << mode;
         paint(mode);
         changedSettings();
@@ -520,6 +529,8 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(scanDone);
         hunting = null;
         handler.removeCallbacks(huntTick);
+        shuffling = false;
+        handler.removeCallbacks(shuffleTick);
         handler.removeCallbacks(timeUp);
         if (config.mask != 0) lastOutputChange = SystemClock.elapsedRealtime();
         config.mask = 0;
@@ -642,6 +653,81 @@ public class MainActivity extends Activity {
         toast(suspect.mask == 0 ? "Marked. Nothing was running" : "Marked: " + suspect.names());
     }
 
+    private void showPresets() {
+        String[] names = new String[Preset.ALL.length];
+        for (int i = 0; i < names.length; i++) names[i] = Preset.ALL[i].name;
+        new AlertDialog.Builder(this).setTitle("Presets")
+                .setItems(names, (d, i) -> usePreset(Preset.ALL[i]))
+                .show();
+    }
+
+    private void usePreset(Preset preset) {
+        stopAll();
+        int wanted = preset.config.mask, got = 0;
+        for (int i = 0; i < Config.NAMES.length; i++) {
+            if ((wanted & (1 << i)) != 0 && ready(i)) got |= 1 << i;
+        }
+        if (got != 0) load(preset.config, got);
+    }
+
+    /** Moves the sliders to a preset, then starts it. */
+    private void load(Config p, int mask) {
+        onBar.setProgress((p.onMs - 20) / 10);
+        offBar.setProgress((p.offMs - 20) / 10);
+        hzBar.setProgress(position(p.hz));
+        rightBar.setProgress(position(p.rightHz));
+        strengthBar.setProgress(p.strength);
+        config.onMs = p.onMs;
+        config.offMs = p.offMs;
+        config.hz = p.hz;
+        config.rightHz = p.rightHz;
+        config.stereo = p.stereo;
+        config.color = p.color;
+        stereoButton.setText(Config.STEREO[p.stereo]);
+        colorButton.setText("Screen color: " + Config.COLORS[p.color]);
+        config.mask = mask;
+        for (int i = 0; i < buttons.length; i++) paint(i);
+        changedSettings();
+    }
+
+    private static int position(double hz) {
+        return (int) Math.round(1000 * Math.log(hz / 20) / Math.log(1000));
+    }
+
+    /** What could start right now without asking for anything. */
+    private int available() {
+        BluetoothAdapter adapter = getSystemService(BluetoothManager.class).getAdapter();
+        int mask = 1 << Config.SPEAKER | 1 << Config.TORCH | 1 << Config.SCREEN;
+        if (engine.plugged() != null) mask |= 1 << Config.COIL;
+        if (engine.hasVibrator()) mask |= 1 << Config.VIBRATE;
+        if (engine.nfc != null && engine.nfc.isEnabled()) mask |= 1 << Config.NFC;
+        if (adapter != null && adapter.isEnabled() && granted(Manifest.permission.BLUETOOTH_ADVERTISE)) {
+            mask |= 1 << Config.BLUETOOTH;
+        }
+        return mask;
+    }
+
+    private void startShuffle() {
+        stopAll();
+        shuffling = true;
+        shuffleTick.run();
+    }
+
+    private final Runnable shuffleTick = new Runnable() {
+        @Override public void run() {
+            if (!shuffling) return;
+            // screen presets are left out so the buttons stay reachable
+            List<Preset> choices = new ArrayList<>();
+            for (Preset p : Preset.ALL) {
+                if (!p.config.has(Config.SCREEN) && (p.config.mask & available()) == p.config.mask) choices.add(p);
+            }
+            Preset next = choices.get(random.nextInt(choices.size()));
+            load(next.config, next.config.mask);
+            showStatus("SHUFFLE  •  " + next.name + "\nNew one every 20 seconds. Tap It happened if something answers.");
+            handler.postDelayed(this, 20000);
+        }
+    };
+
     private void showStatus(String text) {
         status.setText(testing == null || text.isEmpty() ? text : "NOW TESTING\n" + testing.text + "\n\n" + text);
         status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
@@ -657,7 +743,7 @@ public class MainActivity extends Activity {
 
     /** Re-tests the oldest unchecked change, one signal at a time, while outputs are on. */
     private void autoNext() {
-        if (!autoCheck || hunting != null || !watcher.running() || finder.running() || sweep.running() || config.mask == 0) return;
+        if (!autoCheck || shuffling || hunting != null || !watcher.running() || finder.running() || sweep.running() || config.mask == 0) return;
         for (int i = changes.size() - 1; i >= 0; i--) {
             Change c = changes.get(i);
             if (c.verdict != null || c.signal < 0) continue; // "It happened" needs you, so it waits for a tap
