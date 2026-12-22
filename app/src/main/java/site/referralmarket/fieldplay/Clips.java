@@ -17,12 +17,13 @@ import java.util.Locale;
 
 /** A few seconds of sound around a noise, kept on the phone. Off unless switched on. */
 final class Clips {
-    private static final int RATE = 44100, BEFORE = 16, AFTER = 26, KEEP = 20; // chunks of about 93 ms
+    private static final int RATE = 44100, BEFORE = 16, AFTER = 26, KEEP = 40; // chunks of about 93 ms
 
     private final File folder;
     private final ArrayDeque<short[]> recent = new ArrayDeque<>();
     private ByteArrayOutputStream taking;
     private int left;
+    private File target;
     private MediaPlayer player;
     volatile boolean on;
 
@@ -43,8 +44,14 @@ final class Clips {
         if (recent.size() > BEFORE) recent.remove();
     }
 
-    synchronized void trigger() {
-        if (!on || taking != null) return;
+    /** Where the sound of a moment is, if it was kept. */
+    File of(long moment) {
+        return new File(folder, new SimpleDateFormat("MM-dd HH.mm.ss", Locale.US).format(new Date(moment)) + ".wav");
+    }
+
+    synchronized void trigger(long moment) {
+        if (!on || taking != null || of(moment).exists()) return;
+        target = of(moment);
         taking = new ByteArrayOutputStream();
         for (short[] chunk : recent) write(taking, chunk);
         left = AFTER;
@@ -59,8 +66,7 @@ final class Clips {
         head.put("RIFF".getBytes()).putInt(36 + data.length).put("WAVEfmt ".getBytes()).putInt(16)
                 .putShort((short) 1).putShort((short) 1).putInt(RATE).putInt(RATE * 2)
                 .putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(data.length);
-        String name = new SimpleDateFormat("MM-dd HH.mm.ss", Locale.US).format(new Date()) + ".wav";
-        try (FileOutputStream out = new FileOutputStream(new File(folder, name))) {
+        try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(head.array());
             out.write(data);
         } catch (IOException ignored) { }

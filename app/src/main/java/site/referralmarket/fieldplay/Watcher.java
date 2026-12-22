@@ -55,6 +55,14 @@ final class Watcher implements SensorEventListener {
         float value, mean, spread;
         boolean seen;
         long first, last, quietUntil, changedAt;
+        private float peak = Float.NaN; // the biggest jump since the recorder last looked
+
+        /** The most unusual value since last time, so a quick spike is not missed between looks. */
+        float take() {
+            float v = !seen ? Float.NaN : Float.isNaN(peak) ? value : peak;
+            peak = Float.NaN;
+            return v;
+        }
         Signal(String name, String unit, float floor) { this.name = name; this.unit = unit; this.floor = floor; }
     }
 
@@ -352,6 +360,7 @@ final class Watcher implements SensorEventListener {
             g.seen = true; g.mean = x; g.spread = 0; g.first = t; g.last = t; g.quietUntil = 0;
             return;
         }
+        if (Float.isNaN(g.peak) || Math.abs(x - g.mean) > Math.abs(g.peak - g.mean)) g.peak = x;
         float dt = Math.min(1f, (t - g.last) / 1000f);
         g.last = t;
         float off = Math.abs(x - g.mean);

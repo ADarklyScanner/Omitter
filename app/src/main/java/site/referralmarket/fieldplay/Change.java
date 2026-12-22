@@ -14,6 +14,7 @@ import java.util.List;
 final class Change {
     final int signal; final String text; final Config suspect;
     String verdict; // null until checked
+    long moment; // where the readings around it are kept, or 0
 
     Change(int signal, String text, Config suspect) { this.signal = signal; this.text = text; this.suspect = suspect; }
 
@@ -24,7 +25,7 @@ final class Change {
         Config c = suspect;
         return pack(signalName) + "\t" + c.mask + "\t" + c.onMs + "\t" + c.offMs + "\t" + c.strength + "\t"
                 + c.stereo + "\t" + c.color + "\t" + c.hz + "\t" + c.rightHz + "\t"
-                + (verdict == null ? "" : pack(verdict)) + "\t" + pack(text);
+                + (verdict == null ? "" : pack(verdict)) + "\t" + pack(text) + "\t" + moment;
     }
 
     static void save(Context context, String file, List<Change> list, List<Watcher.Signal> signals) {
@@ -50,6 +51,7 @@ final class Change {
                 c.hz = Double.parseDouble(p[7]); c.rightHz = Double.parseDouble(p[8]);
                 Change change = new Change(signal, p[10].replace("\\n", "\n"), c);
                 if (!p[9].isEmpty() && !p[9].startsWith("▶")) change.verdict = p[9].replace("\\n", "\n");
+                if (p.length > 11) change.moment = Long.parseLong(p[11]);
                 list.add(change);
             }
         } catch (IOException | NumberFormatException ignored) { }

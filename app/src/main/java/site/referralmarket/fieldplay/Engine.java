@@ -46,6 +46,7 @@ final class Engine {
     private final Vibrator vibrator;
     final NfcAdapter nfc;
     boolean cameraBusy;
+    Consumer<Config> changed = c -> { };
     private final CameraManager cameras;
     private final WifiManager wifi;
     private final List<Entry> history = new ArrayList<>();
@@ -137,6 +138,7 @@ final class Engine {
     private void remember() {
         history.add(new Entry(SystemClock.elapsedRealtime(), now.copy()));
         if (history.size() > 200) history.remove(0);
+        changed.accept(now);
     }
 
     private boolean flashing() { return now.has(Config.TORCH) || now.has(Config.SCREEN); }

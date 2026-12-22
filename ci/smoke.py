@@ -20,14 +20,21 @@ def screen():
         time.sleep(2)
     return ""
 
-def tap(label):
-    for text, x1, y1, x2, y2 in re.findall(r'text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen()):
-        if text.replace('&#10;', ' ').startswith(label):
-            adb('shell', 'input', 'tap', str((int(x1) + int(x2)) // 2), str((int(y1) + int(y2)) // 2))
-            time.sleep(3)
-            return True
+def tap(label, anywhere=False):
+    for look in range(4):
+        for text, x1, y1, x2, y2 in re.findall(r'text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen()):
+            text = text.replace('&#10;', ' ')
+            if text.startswith(label) or (anywhere and label in text):
+                adb('shell', 'input', 'tap', str((int(x1) + int(x2)) // 2), str((int(y1) + int(y2)) // 2))
+                time.sleep(3)
+                return True
+        adb('shell', 'input', 'swipe', '540', '1700', '540', '1100', '400')  # maybe further down
+        time.sleep(1)
     print('NOT FOUND:', label)
     return False
+
+def sensor(name, value):
+    adb('emu', 'sensor', 'set', name, value)
 
 def shot(name):
     png = adb('exec-out', 'screencap', '-p', out=True)
@@ -57,16 +64,27 @@ hot = 'TOO HOT' in screen() and 'text="Stop all"' not in screen()
 print('stops itself when hot:', hot); ok &= hot
 adb('shell', 'dumpsys', 'battery', 'reset'); time.sleep(3)
 ok &= tap('Watch'); ok &= tap('Start watching'); time.sleep(12); shot('6-watch')
-ok &= tap('Camera watch'); time.sleep(6); shot('7-camera'); ok &= tap('Camera watch')
-ok &= tap('Devices'); shot('8-devices')
-ok &= tap('Devices heard'); shot('9-list'); back()
-ok &= tap('More'); shot('10-more')
+sensor('magnetic-field', '90:40:10'); sensor('light', '900'); time.sleep(8)  # two things at once
+ok &= tap('It happened'); time.sleep(7)
+ok &= tap('Sessions'); shot('7-sessions')
+ok &= tap(' change', True); shot('8-timeline')
+text = screen()
+print('check: together', 'At the same moment' in text, '| you', 'YOU: It happened' in text)
+ok &= 'YOU: It happened' in text
+ok &= tap('magnetic field got', True); shot('9-moment')
+seen = screen(); print('check: readings', 'Magnetic field' in seen and 'Share readings'.upper() in seen.upper()); ok &= 'Magnetic field' in seen
+back(); back()
+ok &= tap('Home'); ok &= tap('Watch')
+ok &= tap('Camera watch'); time.sleep(6); shot('10-camera'); ok &= tap('Camera watch')
+ok &= tap('Devices'); shot('11-devices')
+ok &= tap('Devices heard'); shot('12-list'); back()
+ok &= tap('More'); shot('13-more')
 ok &= tap('Home'); ok &= tap('Keep running'); ok &= tap('Start all'); time.sleep(5)
 adb('shell', 'input', 'keyevent', '3'); time.sleep(8)  # home button, app keeps running
 held = b'KeepService' in adb('shell', 'dumpsys', 'activity', 'services', APP, out=True)
 print('kept running in the background:', held)
 ok &= held
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4); shot('11-back')
+adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4); shot('14-back')
 ok &= tap('Stop all')
 
 log = adb('logcat', '-d', out=True).decode(errors='ignore')

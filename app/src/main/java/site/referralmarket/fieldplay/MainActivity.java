@@ -43,9 +43,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
@@ -68,6 +66,9 @@ public class MainActivity extends Activity {
     private History history;
     private DeviceScreens devices;
     private Clips clips;
+    private Recorder recorder;
+    private Timeline timeline;
+    private SessionScreens sessions;
     private CameraEye eye;
     private Radio radio;
     private ImageView preview;
@@ -118,6 +119,7 @@ public class MainActivity extends Activity {
                 graph.add(g.value);
                 if (turn % 10 == 0) put(reading, String.format(Locale.US, "%s: %.2f %s", g.name, g.value, g.unit));
             }
+            if (watcher.running()) recorder.tick();
             if (hunting != null) huntSample();
             if (turn % 10 == 0) { paintExtras(); updateService(); }
             if (turn % 300 == 299) saveHistory();
@@ -238,6 +240,7 @@ public class MainActivity extends Activity {
             stopAll();
             tooHot = true;
             showStatus("TOO HOT\nOutputs stopped at " + Math.round(temp) + "°C. Let it cool, then start again.");
+            timeline.add(Timeline.INFO, 0, "Outputs stopped by themselves: too hot (" + temp + "°C)");
             save(LogStore.time() + "  Stopped by itself: too hot (" + temp + "°C, heat level " + thermal + ")");
         } else if (heat != Look.RED && tooHot) {
             tooHot = false;
@@ -277,17 +280,28 @@ public class MainActivity extends Activity {
         boolean crashed = log.collectCrash();
         history = new History(this);
         clips = new Clips(this);
+        timeline = new Timeline(this);
         keep = getSharedPreferences("app", MODE_PRIVATE).getBoolean("keep", false);
         engine = new Engine(this, this::showFlash, text -> {
             save(LogStore.time() + "  Problem: " + text);
+            timeline.add(Timeline.INFO, 0, "Problem: " + text);
             toast(text);
         });
         watcher = new Watcher(this, this::noticed);
         watcher.clips = clips;
+        recorder = new Recorder(this, watcher);
+        sessions = new SessionScreens(this, timeline, this::openMoment, this::share, () -> {
+            timeline.clear();
+            recorder.clear();
+            toast("Deleted");
+        });
+        engine.changed = c -> timeline.output(c, finder.running() || sweep.running() || hunting != null);
         watcher.arrival = d -> {
             history.heard(d);
             save(LogStore.time() + "  Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
                     + " " + d.address + " (" + d.strength + " dBm) " + history.note(d));
+            timeline.add(Timeline.DEVICE, 0, "Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
+                    + " " + d.address + " (" + d.strength + " dBm), " + history.note(d));
         };
         eye = new CameraEye(this, new CameraEye.Listener() {
             @Override public void seen(float change, Bitmap picture) {
@@ -343,6 +357,8 @@ public class MainActivity extends Activity {
         stopAll();
         eye.stop();
         radio.stop();
+        recorder.flush();
+        timeline.end();
         watcher.stop();
         watchButton.setText("Start watching");
         keepScreenOn();
@@ -536,6 +552,7 @@ public class MainActivity extends Activity {
 
         root.addView(Look.heading(this, "CHANGES"));
         lastChange = text(root, "");
+        button(root, "Sessions", () -> sessions.show());
         row = row(root);
         half(row, "Find the cause", this::showChanges);
         half(row, "Sweep", this::startSweep);
@@ -815,7 +832,11 @@ public class MainActivity extends Activity {
         if (!ask(wanted)) startWatching();
     }
 
+    private void openMoment(long id) { MomentScreen.show(this, recorder, clips, id, this::share); }
+
     private void startWatching() {
+        timeline.begin("Started watching. " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
+                + ", Liminal " + version() + ", sensitivity " + watcher.sensitivity);
         watcher.start();
         watchStarted = SystemClock.elapsedRealtime();
         watchButton.setText("Stop watching");
@@ -841,11 +862,20 @@ public class MainActivity extends Activity {
         if (finder.running()) return;
         Config suspect = engine.recent(10000);
         Watcher.Signal g = watcher.signals.get(signal);
-        String text = String.format(Locale.US, "%s  %s\n%s %.2f → %.2f %s", LogStore.time(),
+        String what = String.format(Locale.US, "%s\n%s %.2f → %.2f %s",
                 Rules.plain(g.name, from, to), g.name, from, to, g.unit);
-        if (Rules.self(g.name, suspect.mask)) text += " (likely the phone sensing itself)";
-        else if (signal == Watcher.SOUND) clips.trigger();
-        changes.add(0, new Change(signal, text, suspect));
+        long moment = 0;
+        if (Rules.self(g.name, suspect.mask)) {
+            what += " (likely the phone sensing itself)";
+        } else {
+            moment = recorder.mark(g.name);
+            clips.trigger(moment);
+        }
+        timeline.add(Timeline.CHANGE, moment, what);
+        String text = LogStore.time() + "  " + what;
+        Change change = new Change(signal, text, suspect);
+        change.moment = moment;
+        changes.add(0, change);
         if (changes.size() > 100) changes.remove(changes.size() - 1);
         renderLog();
         save(text.replace("\n", " | ") + " | running: " + suspect.describe());
@@ -856,8 +886,14 @@ public class MainActivity extends Activity {
         if (finder.running()) { finder.changed(Finder.MANUAL); return; }
         if (thrifting) { keepFind(); return; }
         Config suspect = engine.recent(10000);
-        String text = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "  It happened (marked by you)";
-        changes.add(0, new Change(Finder.MANUAL, text, suspect));
+        String text = LogStore.time() + "  It happened (marked by you)";
+        Change change = new Change(Finder.MANUAL, text, suspect);
+        if (watcher.running()) {
+            change.moment = recorder.mark("");
+            clips.trigger(change.moment);
+            timeline.add(Timeline.YOU, change.moment, "It happened. Running: " + suspect.describe());
+        }
+        changes.add(0, change);
         if (changes.size() > 100) changes.remove(changes.size() - 1);
         renderLog();
         save(text + " | running: " + suspect.describe());
@@ -1065,8 +1101,12 @@ public class MainActivity extends Activity {
     private void choose(Change change) {
         new AlertDialog.Builder(this)
                 .setTitle(change.text)
-                .setItems(new String[]{"Repeat it over and over", "Test what causes it", "I know what it was"}, (d, which) -> {
-                    if (which == 0) hunt(change); else if (which == 1) confirmFind(change); else explain(change);
+                .setItems(new String[]{"Look at the readings", "Repeat it over and over", "Test what causes it", "I know what it was"}, (d, which) -> {
+                    if (which == 0) {
+                        if (change.moment == 0) toast("No readings were kept for this one"); else openMoment(change.moment);
+                    } else if (which == 1) hunt(change);
+                    else if (which == 2) confirmFind(change);
+                    else explain(change);
                 })
                 .show();
     }
@@ -1081,6 +1121,7 @@ public class MainActivity extends Activity {
                     if (what.isEmpty()) return;
                     if (testing == change) stopAll();
                     change.verdict = "EXPLAINED: " + what;
+                    timeline.add(Timeline.YOU, change.moment, change.verdict + "\n" + change.text);
                     renderLog();
                     save(change.text.replace("\n", " | ") + " | " + change.verdict);
                 })
@@ -1167,6 +1208,8 @@ public class MainActivity extends Activity {
     private void found(String report) {
         showStatus("");
         save(report);
+        timeline.add(Timeline.RESULT, 0, (testing == null ? "" : testing.signal < 0 ? "What you saw: " : watcher.signals.get(testing.signal).name + ": ")
+                + report.trim());
         if (testing != null && finder.linked()) confirmed.put(testing.signal, finder.cause());
         if (testing != null && !manualStart) { // automatic: note the answer and carry on, no pop-up
             String answer = finder.verdict() + (finder.linked() ? "\n   Smallest: " + finder.cause().names() : "");
@@ -1273,6 +1316,7 @@ public class MainActivity extends Activity {
         List<Change> finds = Change.load(this, "finds.tsv", watcher.signals);
         finds.add(0, new Change(Finder.MANUAL, LogStore.time() + "  " + thriftName, thriftConfig.copy()));
         Change.save(this, "finds.tsv", finds, watcher.signals);
+        timeline.add(Timeline.YOU, 0, "That did it: " + thriftName + ", " + thriftConfig.describe());
         save(LogStore.time() + "  That did it: " + thriftName + " | " + thriftConfig.describe());
         handler.removeCallbacks(thriftTick);
         handler.postDelayed(thriftTick, 15000); // stay on it a while to see it again
