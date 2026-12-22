@@ -103,16 +103,29 @@ ok &= tap('Devices'); shot('12-devices')
 ok &= tap('Devices heard'); shot('13-list'); back()
 ok &= tap('More'); shot('14-more')
 # a mark made while a check is running must be kept
-ok &= tap('Make'); ok &= tap('Speaker'); time.sleep(12); sensor('light', '40')
+ok &= tap('Make'); ok &= tap('Speaker'); time.sleep(12); sensor('magnetic-field', '20:10:10'); sensor('light', '40')
 for wait in range(20):
     if 'NOW TESTING' in screen(): break
     time.sleep(3)
 time.sleep(6); testing = 'NOW TESTING' in screen(); shot('16-testing')
-ok &= tap('It happened'); ok &= tap('Stop all')
+ok &= tap('It happened')
+# with the real suspect skipped, what is probably the phone itself gets its turn
+ok &= tap('NOW TESTING'); own = False
+for wait in range(20):
+    text = screen(); own = 'NOW TESTING' in text and 'sensing itself' in text
+    if own: break
+    time.sleep(3)
+shot('19-own'); print('check: likely itself gets tested', own); ok &= own
+ok &= tap('Stop all')
 ok &= tap('Watch'); ok &= tap('Sessions'); ok &= tap(' change', True)
 kept = find('During a test'); shot('17-kept')
 print('check: automatic test ran', testing, '| mark during a test kept', kept); ok &= testing and kept
 back()
+ok &= tap('Sessions'); ok &= tap(' change', True)
+opened = find('sensing itself') and tap('sensing itself', True); time.sleep(2)
+own = 'SHARE READINGS' in screen().upper(); shot('20-own-readings')
+print('check: readings kept for likely itself', own); ok &= opened and own
+back(); back()
 ok &= tap('Home'); ok &= tap('Keep running'); ok &= tap('Start all'); time.sleep(5)
 adb('shell', 'input', 'keyevent', '3'); time.sleep(8)  # home button, app keeps running
 held = b'KeepService' in adb('shell', 'dumpsys', 'activity', 'services', APP, out=True)
