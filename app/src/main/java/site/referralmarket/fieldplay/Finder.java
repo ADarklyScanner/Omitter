@@ -41,7 +41,7 @@ final class Finder {
         signal = which;
         cause = suspect.copy();
         report.setLength(0);
-        report.append("Looking for what changes: ").append(Watcher.NAMES[which]).append('\n');
+        report.append("Looking for what changes: ").append(watcher.signals.get(which).name).append('\n');
         compare("All suspects", cause, (with, blank) -> {
             if (!convincing(with, blank)) {
                 finish("Could not repeat it. The change does not follow these outputs more often than doing nothing.");

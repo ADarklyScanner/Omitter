@@ -2,7 +2,6 @@ package site.referralmarket.fieldplay;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.view.View;
 
@@ -14,9 +13,9 @@ final class Graph extends View {
 
     Graph(Context context) {
         super(context);
-        line.setColor(Color.GREEN);
+        line.setColor(Look.GOLD);
         line.setStrokeWidth(4);
-        setBackgroundColor(0xFF202020);
+        setBackground(Look.box(context, Look.CARD, 0x80D9B66F, 1));
     }
 
     void clear() { count = 0; invalidate(); }

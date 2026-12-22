@@ -15,6 +15,10 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.location.GnssStatus;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -23,26 +27,39 @@ import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.telephony.SignalStrength;
+import android.telephony.TelephonyManager;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Reads every sensor the app can reach and reports sudden changes. */
 final class Watcher implements SensorEventListener {
-    static final String[] NAMES = {"Magnetic field", "Light", "Movement", "Rotation", "Air pressure",
-            "Proximity", "Sound level", "Bluetooth devices", "Wi-Fi networks", "Battery temperature"};
-    static final String[] UNITS = {"µT", "lux", "m/s²", "rad/s", "hPa", "cm", "dB", "seen", "seen", "°C"};
-    private static final float[] FLOOR = {3, 15, 0.15f, 0.05f, 0.15f, 1, 8, 3, 3, 0.8f};
     static final int MAGNETIC = 0, LIGHT = 1, MOVE = 2, TURN = 3, PRESSURE = 4, PROXIMITY = 5,
-            SOUND = 6, BLUETOOTH = 7, WIFI = 8, TEMPERATURE = 9;
+            SOUND = 6, BLUETOOTH = 7, WIFI = 8, TEMPERATURE = 9, BT_STRENGTH = 10, WIFI_STRENGTH = 11,
+            CELL = 12, SATELLITES = 13, CURRENT = 14, VOLTAGE = 15;
+    private static final int[] BASIC = {Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_LIGHT, Sensor.TYPE_ACCELEROMETER,
+            Sensor.TYPE_GYROSCOPE, Sensor.TYPE_PRESSURE, Sensor.TYPE_PROXIMITY};
+
+    static final class Signal {
+        final String name, unit;
+        final float floor;
+        float value, mean, spread;
+        boolean seen;
+        long first, last, quietUntil, changedAt;
+        Signal(String name, String unit, float floor) { this.name = name; this.unit = unit; this.floor = floor; }
+    }
+
+    final List<Signal> signals = new ArrayList<>();
+    private final Map<Sensor, Integer> sensorIndex = new HashMap<>();
 
     interface Listener { void changed(int signal, float from, float to); }
 
-    final float[] value = new float[NAMES.length];
-    final boolean[] seen = new boolean[NAMES.length];
     float sensitivity = 1; // higher notices smaller changes
-    private final float[] mean = new float[NAMES.length], spread = new float[NAMES.length];
-    private final long[] first = new long[NAMES.length], quietUntil = new long[NAMES.length], last = new long[NAMES.length];
     private final Context context;
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -51,23 +68,68 @@ final class Watcher implements SensorEventListener {
     private volatile boolean running;
     private Thread microphone;
     private long startedAt, lastWifiScan;
+    private int strongest = -200;
+
+    private final GnssStatus.Callback satellites = new GnssStatus.Callback() {
+        @Override public void onSatelliteStatusChanged(GnssStatus s) { feed(SATELLITES, s.getSatelliteCount()); }
+    };
+    // empty overrides keep older phones from crashing on these callbacks
+    private final LocationListener location = new LocationListener() {
+        @Override public void onLocationChanged(Location l) { }
+        @Override public void onProviderEnabled(String provider) { }
+        @Override public void onProviderDisabled(String provider) { }
+    };
 
     Watcher(Context context, Listener listener) {
         this.context = context;
         this.listener = listener;
+        add("Magnetic field", "µT", 3);
+        add("Light", "lux", 15);
+        add("Movement", "m/s²", 0.15f);
+        add("Rotation", "rad/s", 0.05f);
+        add("Air pressure", "hPa", 0.15f);
+        add("Proximity", "cm", 1);
+        add("Sound level", "dB", 8);
+        add("Bluetooth devices", "seen", 3);
+        add("Wi-Fi networks", "seen", 3);
+        add("Battery temp", "°C", 0.8f);
+        add("Strongest Bluetooth", "dBm", 12);
+        add("Strongest Wi-Fi", "dBm", 10);
+        add("Cell signal", "dBm", 8);
+        add("GPS satellites", "seen", 4);
+        add("Battery current", "", 300);
+        add("Battery voltage", "V", 0.08f);
+        SensorManager sensors = context.getSystemService(SensorManager.class);
+        for (int i = 0; i < BASIC.length; i++) {
+            Sensor s = sensors.getDefaultSensor(BASIC[i]);
+            if (s != null) sensorIndex.put(s, i);
+        }
+        // every other sensor the phone will hand over, one of each kind
+        Set<Integer> types = new HashSet<>();
+        for (int type : BASIC) types.add(type);
+        for (Sensor s : sensors.getSensorList(Sensor.TYPE_ALL)) {
+            if (s.getReportingMode() == Sensor.REPORTING_MODE_ONE_SHOT || !types.add(s.getType())) continue;
+            sensorIndex.put(s, signals.size());
+            add(s.getName(), "", 1);
+        }
     }
+
+    private void add(String name, String unit, float floor) { signals.add(new Signal(name, unit, floor)); }
 
     boolean running() { return running; }
 
-    float threshold(int signal) {
-        float floor = FLOOR[signal];
-        if (signal == LIGHT) floor = Math.max(floor, mean[signal] * 0.2f);
-        return Math.max(floor, spread[signal] * 6) / sensitivity;
+    float threshold(int i) {
+        Signal g = signals.get(i);
+        float floor = g.floor;
+        if (i == LIGHT) floor = Math.max(floor, g.mean * 0.2f);
+        if (i > VOLTAGE) floor = Math.max(floor, Math.abs(g.mean) * 0.15f);
+        return Math.max(floor, g.spread * 6) / sensitivity;
     }
 
     private final ScanCallback scan = new ScanCallback() {
         @Override public void onScanResult(int type, ScanResult result) {
             devices.put(result.getDevice().getAddress(), SystemClock.elapsedRealtime());
+            strongest = Math.max(strongest, result.getRssi());
         }
     };
 
@@ -76,13 +138,17 @@ final class Watcher implements SensorEventListener {
         if (running) return;
         running = true;
         startedAt = SystemClock.elapsedRealtime();
-        for (int i = 0; i < NAMES.length; i++) { seen[i] = false; }
+        for (Signal g : signals) { g.seen = false; g.changedAt = 0; }
         SensorManager sensors = context.getSystemService(SensorManager.class);
-        int[] types = {Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_LIGHT, Sensor.TYPE_ACCELEROMETER,
-                Sensor.TYPE_GYROSCOPE, Sensor.TYPE_PRESSURE, Sensor.TYPE_PROXIMITY};
-        for (int type : types) {
-            Sensor s = sensors.getDefaultSensor(type);
-            if (s != null) sensors.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME);
+        for (Sensor sensor : sensorIndex.keySet()) {
+            sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);
+        }
+        if (allowed(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            LocationManager places = context.getSystemService(LocationManager.class);
+            try {
+                places.registerGnssStatusCallback(satellites, handler);
+                places.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, location, Looper.getMainLooper());
+            } catch (IllegalArgumentException ignored) { } // no GPS on this phone
         }
         if (allowed(Manifest.permission.BLUETOOTH_SCAN)) {
             BluetoothAdapter adapter = context.getSystemService(BluetoothManager.class).getAdapter();
@@ -102,6 +168,9 @@ final class Watcher implements SensorEventListener {
         context.getSystemService(SensorManager.class).unregisterListener(this);
         try { if (scanner != null) scanner.stopScan(scan); } catch (IllegalStateException ignored) { }
         devices.clear();
+        LocationManager places = context.getSystemService(LocationManager.class);
+        places.unregisterGnssStatusCallback(satellites);
+        places.removeUpdates(location);
         if (microphone != null) {
             try { microphone.join(500); } catch (InterruptedException ignored) { }
             microphone = null;
@@ -142,53 +211,67 @@ final class Watcher implements SensorEventListener {
             if (scanner != null) {
                 devices.values().removeIf(when -> t - when > 10000);
                 if (t - startedAt > 10000) feed(BLUETOOTH, devices.size());
+                if (strongest > -200) { feed(BT_STRENGTH, strongest); strongest = -200; }
             }
             if (allowed(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
                 if (t - lastWifiScan > 31000) { wifi.startScan(); lastWifiScan = t; } // Android limits scans
-                if (t - startedAt > 3000) feed(WIFI, wifi.getScanResults().size());
+                if (t - startedAt > 3000) {
+                    List<android.net.wifi.ScanResult> found = wifi.getScanResults();
+                    feed(WIFI, found.size());
+                    int best = -200;
+                    for (android.net.wifi.ScanResult r : found) best = Math.max(best, r.level);
+                    if (best > -200) feed(WIFI_STRENGTH, best);
+                }
             }
             Intent battery = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-            if (battery != null) feed(TEMPERATURE, battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f);
+            if (battery != null) {
+                feed(TEMPERATURE, battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f);
+                feed(VOLTAGE, battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) / 1000f);
+            }
+            int current = context.getSystemService(BatteryManager.class)
+                    .getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            if (current != Integer.MIN_VALUE) feed(CURRENT, Math.abs(current) > 20000 ? current / 1000f : current);
+            SignalStrength cell = context.getSystemService(TelephonyManager.class).getSignalStrength();
+            if (cell != null && !cell.getCellSignalStrengths().isEmpty()) {
+                int dbm = cell.getCellSignalStrengths().get(0).getDbm();
+                if (dbm != Integer.MAX_VALUE) feed(CELL, dbm);
+            }
             handler.postDelayed(this, 1000);
         }
     };
 
     private void feed(int i, float x) {
-        if (!running) return;
+        if (!running || Float.isNaN(x) || Float.isInfinite(x)) return;
         long t = SystemClock.elapsedRealtime();
-        value[i] = x;
-        if (!seen[i]) {
-            seen[i] = true; mean[i] = x; spread[i] = 0; first[i] = t; last[i] = t; quietUntil[i] = 0;
+        Signal g = signals.get(i);
+        g.value = x;
+        if (!g.seen) {
+            g.seen = true; g.mean = x; g.spread = 0; g.first = t; g.last = t; g.quietUntil = 0;
             return;
         }
-        float dt = Math.min(1f, (t - last[i]) / 1000f);
-        last[i] = t;
-        float off = Math.abs(x - mean[i]);
-        if (t - first[i] > 4000 && t > quietUntil[i] && off > threshold(i)) {
-            float before = mean[i];
-            mean[i] = x;
-            quietUntil[i] = t + 2000;
+        float dt = Math.min(1f, (t - g.last) / 1000f);
+        g.last = t;
+        float off = Math.abs(x - g.mean);
+        if (t - g.first > 4000 && t > g.quietUntil && off > threshold(i)) {
+            float before = g.mean;
+            g.mean = x;
+            g.quietUntil = t + 2000;
+            g.changedAt = t;
             listener.changed(i, before, x);
             return;
         }
         float k = Math.min(1f, dt / 3f); // baseline follows over about three seconds
-        mean[i] += (x - mean[i]) * k;
-        spread[i] += (off - spread[i]) * k;
+        g.mean += (x - g.mean) * k;
+        g.spread += (off - g.spread) * k;
     }
 
     @Override public void onSensorChanged(SensorEvent e) {
+        Integer i = sensorIndex.get(e.sensor);
+        if (i == null || e.values.length == 0) return;
         float[] v = e.values;
         float length = v.length >= 3 ? (float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) : v[0];
-        switch (e.sensor.getType()) {
-            case Sensor.TYPE_MAGNETIC_FIELD: feed(MAGNETIC, length); break;
-            case Sensor.TYPE_LIGHT: feed(LIGHT, v[0]); break;
-            case Sensor.TYPE_ACCELEROMETER: feed(MOVE, length); break;
-            case Sensor.TYPE_GYROSCOPE: feed(TURN, length); break;
-            case Sensor.TYPE_PRESSURE: feed(PRESSURE, v[0]); break;
-            case Sensor.TYPE_PROXIMITY: feed(PROXIMITY, v[0]); break;
-            default: break;
-        }
+        feed(i, length);
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }

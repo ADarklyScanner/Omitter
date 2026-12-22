@@ -1,0 +1,11 @@
+<resources>
+    <style name="Teal" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#D9B66F</item>
+        <item name="android:windowBackground">@drawable/background</item>
+        <item name="android:colorBackgroundFloating">#0A3A3A</item>
+        <item name="android:textColorPrimary">#F4ECD8</item>
+        <item name="android:textColorSecondary">#C9D9D4</item>
+        <item name="android:statusBarColor">#062B2B</item>
+        <item name="android:navigationBarColor">#031818</item>
+    </style>
+</resources>

@@ -7,6 +7,14 @@ import android.app.Dialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.os.BatteryManager;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.WindowInsets;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.AudioDeviceCallback;
@@ -53,7 +61,10 @@ public class MainActivity extends Activity {
     private Watcher watcher;
     private Finder finder;
     private int runSec, meter = Watcher.MAGNETIC;
-    private Button watchButton, meterButton;
+    private Button watchButton;
+    private final TextView[] tells = new TextView[4];
+    private TextView[] tiles;
+    private long lastOutputChange, watchStarted;
     private TextView status, reading, lastChange;
     private Graph graph;
     private Dialog flash;
@@ -62,15 +73,69 @@ public class MainActivity extends Activity {
     private final Runnable timeUp = this::stopAll;
 
     private final Runnable refresh = new Runnable() {
+        private int turn;
         @Override public void run() {
-            if (watcher.running() && watcher.seen[meter]) {
-                graph.add(watcher.value[meter]);
-                reading.setText(String.format(Locale.US, "%s: %.2f %s", Watcher.NAMES[meter],
-                        watcher.value[meter], Watcher.UNITS[meter]));
+            if (watcher.running() && watcher.signals.get(meter).seen) {
+                Watcher.Signal g = watcher.signals.get(meter);
+                graph.add(g.value);
+                reading.setText(String.format(Locale.US, "%s: %.2f %s", g.name, g.value, g.unit));
             }
+            if (turn++ % 5 == 0) { paintSignals(); paintTells(); }
             handler.postDelayed(this, 100);
         }
     };
+
+    private void paintSignals() {
+        long now = SystemClock.elapsedRealtime();
+        for (int i = 0; i < tiles.length; i++) {
+            Watcher.Signal g = watcher.signals.get(i);
+            boolean live = watcher.running() && g.seen;
+            long since = now - g.changedAt;
+            int color = !live ? Look.GREY : g.changedAt > 0 && since < 8000 ? Look.RED
+                    : g.changedAt > 0 && since < 20000 ? Look.AMBER : Look.GREEN;
+            tiles[i].setText(g.name + "\n" + (live ? String.format(Locale.US, "%.2f %s", g.value, g.unit) : "—"));
+            Integer old = (Integer) tiles[i].getTag();
+            int key = color + (i == meter ? 1 : 0);
+            if (old == null || old != key) {
+                tiles[i].setTag(key);
+                Look.press(this, tiles[i], color == Look.RED ? 0xE65A1F1F : Look.CARD, color, i == meter ? 3 : 1.5f);
+            }
+        }
+    }
+
+    /** The phone's own tells. Red means wait. */
+    private void paintTells() {
+        long now = SystemClock.elapsedRealtime();
+
+        Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        float temp = battery == null ? 0 : battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
+        int level = battery == null ? 100 : battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 100);
+        int thermal = getSystemService(PowerManager.class).getCurrentThermalStatus();
+        int heat = temp >= 42 || thermal >= PowerManager.THERMAL_STATUS_MODERATE ? Look.RED
+                : temp >= 38 || thermal == PowerManager.THERMAL_STATUS_LIGHT ? Look.AMBER : Look.GREEN;
+        tell(0, "Heat\n" + Math.round(temp) + "°C", heat);
+        tell(1, "Battery\n" + level + "%", level <= 15 ? Look.RED : level <= 30 ? Look.AMBER : Look.GREEN);
+
+        // Settled: a few quiet seconds since the outputs or any signal last changed
+        long wait = 0;
+        if (watcher.running()) {
+            long latest = lastOutputChange;
+            for (Watcher.Signal g : watcher.signals) latest = Math.max(latest, g.changedAt);
+            wait = Math.max(latest + 8000 - now, watchStarted + 10000 - now);
+        }
+        if (!watcher.running()) tell(2, "Senses\noff", Look.GREY);
+        else if (wait > 0) tell(2, "Settling\nwait " + (wait + 999) / 1000 + " s", Look.RED);
+        else tell(2, "Settled\nready", Look.GREEN);
+
+        int worst = heat == Look.RED || (watcher.running() && wait > 0) ? Look.RED
+                : heat == Look.AMBER || level <= 15 ? Look.AMBER : Look.GREEN;
+        tell(3, worst == Look.RED ? "WAIT" : worst == Look.AMBER ? "EASY" : "GO", worst);
+    }
+
+    private void tell(int i, String text, int color) {
+        tells[i].setText(text);
+        tells[i].setBackground(Look.box(this, color == Look.GREY ? Look.CARD : (color & 0x00FFFFFF) | 0x55000000, color, 2));
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -95,18 +160,47 @@ public class MainActivity extends Activity {
     }
 
     private void buildScreen() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            v.setPadding(Look.dp(this, 12) + bars.left, bars.top, Look.dp(this, 12) + bars.right, bars.bottom);
+            return insets;
+        });
+
+        TextView title = Look.text(this, "F I E L D   P L A Y", 22, Look.GOLD);
+        title.setTypeface(Typeface.SERIF);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, Look.dp(this, 14), 0, Look.dp(this, 8));
+        page.addView(title);
+
+        LinearLayout bar = new LinearLayout(this); // stays put while the rest scrolls
+        for (int i = 0; i < tells.length; i++) {
+            tells[i] = Look.text(this, "", 13, Look.CREAM);
+            tells[i].setGravity(Gravity.CENTER);
+            tells[i].setMinHeight(Look.dp(this, 52));
+            bar.addView(tells[i], Look.cell(this, 0, 1));
+        }
+        page.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        root.setPadding(pad, pad * 2, pad, pad);
+        root.setPadding(0, 0, 0, Look.dp(this, 24));
 
+        root.addView(Look.heading(this, "OUTPUTS"));
+        LinearLayout row = null;
         for (int i = 0; i < Config.NAMES.length; i++) {
             final int mode = i;
-            buttons[i] = button(root, "", () -> toggle(mode));
+            if (i % 2 == 0) row = row(root);
+            buttons[i] = Look.button(this, "");
+            buttons[i].setOnClickListener(v -> toggle(mode));
+            row.addView(buttons[i], Look.cell(this, 0, 1));
             paint(i);
         }
-
         status = text(root, "");
+        button(root, "Stop all", this::stopAll);
+
+        root.addView(Look.heading(this, "TIMING AND TONE"));
         slider(root, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On: " + config.onMs + " ms");
         slider(root, 198, 48, p -> config.offMs = 20 + p * 10, () -> "Off: " + config.offMs + " ms");
         slider(root, 1000, 447, p -> config.hz = pitch(p), () -> "Pitch (speaker, left coil): " + Math.round(config.hz) + " Hz");
@@ -125,44 +219,57 @@ public class MainActivity extends Activity {
             color[0].setText("Screen color: " + Config.COLORS[config.color]);
             changedSettings();
         });
-        button(root, "Stop all", this::stopAll);
         button(root, "Coil how-to", this::showHowTo);
 
+        root.addView(Look.heading(this, "SIGNALS"));
         watchButton = button(root, "Start watching", this::watch);
-        meterButton = button(root, "Graph: " + Watcher.NAMES[meter], () -> {
-            meter = (meter + 1) % Watcher.NAMES.length;
-            meterButton.setText("Graph: " + Watcher.NAMES[meter]);
-            reading.setText("");
-            graph.clear();
-        });
         reading = text(root, "");
         graph = new Graph(this);
-        root.addView(graph, new LinearLayout.LayoutParams(-1, pad * 7));
+        root.addView(graph, new LinearLayout.LayoutParams(-1, Look.dp(this, 130)));
         slider(root, 30, 10, p -> watcher.sensitivity = Math.max(1, p) / 10f,
                 () -> "Sensitivity: " + watcher.sensitivity);
         lastChange = text(root, "");
         button(root, "Changes / find the cause", this::showChanges);
         button(root, "Share log", this::shareLog);
 
+        tiles = new TextView[watcher.signals.size()];
+        for (int i = 0; i < tiles.length; i++) {
+            final int signal = i;
+            if (i % 2 == 0) row = row(root);
+            tiles[i] = Look.text(this, "", 13, Look.CREAM);
+            tiles[i].setGravity(Gravity.CENTER);
+            tiles[i].setPadding(Look.dp(this, 6), Look.dp(this, 10), Look.dp(this, 6), Look.dp(this, 10));
+            tiles[i].setOnClickListener(v -> { meter = signal; reading.setText(""); graph.clear(); });
+            row.addView(tiles[i], Look.cell(this, 0, 1));
+        }
+        if (tiles.length % 2 == 1) row.addView(new View(this), Look.cell(this, 0, 1));
+
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
-        setContentView(scroll);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(page);
+    }
+
+    private LinearLayout row(LinearLayout root) {
+        LinearLayout row = new LinearLayout(this);
+        root.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return row;
     }
 
     private static double pitch(int p) { return 20 * Math.pow(1000, p / 1000.0); }
 
     private Button button(LinearLayout root, String label, Runnable action) {
-        Button b = new Button(this);
-        b.setText(label);
+        Button b = Look.button(this, label);
         b.setOnClickListener(v -> action.run());
-        root.addView(b);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4));
+        root.addView(b, p);
         return b;
     }
 
     private TextView text(LinearLayout root, String value) {
-        TextView t = new TextView(this);
-        t.setTextSize(16);
-        t.setText(value);
+        TextView t = Look.text(this, value, 15, Look.CREAM);
+        t.setPadding(Look.dp(this, 8), Look.dp(this, 4), Look.dp(this, 8), Look.dp(this, 4));
         root.addView(t);
         return t;
     }
@@ -198,6 +305,7 @@ public class MainActivity extends Activity {
     private void changedSettings() {
         if (finder.running()) return;
         engine.apply(config);
+        lastOutputChange = SystemClock.elapsedRealtime();
         handler.removeCallbacks(timeUp);
         if (config.mask != 0 && runSec > 0) handler.postDelayed(timeUp, runSec * 1000L);
         keepScreenOn();
@@ -206,6 +314,7 @@ public class MainActivity extends Activity {
     private void stopAll() {
         finder.cancel();
         handler.removeCallbacks(timeUp);
+        if (config.mask != 0) lastOutputChange = SystemClock.elapsedRealtime();
         config.mask = 0;
         engine.stop();
         for (int i = 0; i < buttons.length; i++) paint(i);
@@ -270,6 +379,7 @@ public class MainActivity extends Activity {
 
     private void startWatching() {
         watcher.start();
+        watchStarted = SystemClock.elapsedRealtime();
         watchButton.setText("Stop watching");
         keepScreenOn();
     }
@@ -286,9 +396,10 @@ public class MainActivity extends Activity {
         finder.changed(signal);
         if (finder.running()) return;
         Config suspect = engine.recent(10000);
+        Watcher.Signal g = watcher.signals.get(signal);
         String text = String.format(Locale.US, "%s  %s went %.2f → %.2f %s",
                 new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()),
-                Watcher.NAMES[signal], from, to, Watcher.UNITS[signal]);
+                g.name, from, to, g.unit);
         if (selfSensing(signal, suspect)) text += " (likely the phone sensing itself)";
         changes.add(0, new Change(signal, text, suspect));
         if (changes.size() > 100) changes.remove(changes.size() - 1);
@@ -417,8 +528,10 @@ public class MainActivity extends Activity {
     }
 
     private void paint(int mode) {
-        buttons[mode].setText(Config.NAMES[mode] + (config.has(mode) ? ": ON" : ""));
-        buttons[mode].setTextColor(config.has(mode) ? Color.GREEN : Color.WHITE);
+        boolean on = config.has(mode);
+        buttons[mode].setText(Config.NAMES[mode] + (on ? "\nON" : "\noff"));
+        buttons[mode].setTextColor(on ? Look.CREAM : 0xFFC9D9D4);
+        Look.press(this, buttons[mode], on ? Look.TEAL : Look.CARD, on ? Look.GOLD : 0x60D9B66F, on ? 3 : 1);
     }
 
     private void toast(String message) {
