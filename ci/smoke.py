@@ -1,5 +1,7 @@
 """Starts the app on an emulator, visits every tab, presses a few things, and fails on any crash."""
-import re, subprocess, sys, time
+import base64, io, re, subprocess, sys, time
+
+from PIL import Image
 
 APP = 'site.referralmarket.fieldplay'
 
@@ -8,8 +10,15 @@ def adb(*args, out=False):
     return r.stdout if out else r.returncode
 
 def screen():
-    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
-    return adb('exec-out', 'cat', '/sdcard/ui.xml', out=True).decode(errors='ignore')
+    for attempt in range(4):
+        adb('shell', 'rm', '-f', '/sdcard/ui.xml')
+        said = adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', out=True)
+        xml = adb('exec-out', 'cat', '/sdcard/ui.xml', out=True).decode(errors='ignore')
+        if '<node' in xml:
+            return xml
+        print('screen read failed:', said.decode(errors='ignore').strip())
+        time.sleep(2)
+    return ""
 
 def tap(label):
     for text, x1, y1, x2, y2 in re.findall(r'text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen()):
@@ -21,7 +30,14 @@ def tap(label):
     return False
 
 def shot(name):
-    open(f'shots/{name}.png', 'wb').write(adb('exec-out', 'screencap', '-p', out=True))
+    png = adb('exec-out', 'screencap', '-p', out=True)
+    open(f'shots/{name}.png', 'wb').write(png)
+    # also into the run log as a small picture, so it can be looked at from there
+    small = io.BytesIO()
+    Image.open(io.BytesIO(png)).convert('RGB').resize((360, 800)).save(small, 'JPEG', quality=55)
+    text = base64.b64encode(small.getvalue()).decode()
+    for i in range(0, len(text), 4000):
+        print(f'SHOT {name} {text[i:i + 4000]}')
 
 def back():
     adb('shell', 'input', 'keyevent', '4')
@@ -51,4 +67,4 @@ crash = [l for l in log.splitlines() if 'AndroidRuntime' in l or 'FATAL' in l]
 alive = adb('shell', 'pidof', APP) == 0
 print('\n'.join(crash[:60]))
 print('alive:', alive, 'all buttons found:', ok)
-sys.exit(1 if crash and any('FATAL' in l for l in crash) or not alive else 0)
+sys.exit(1 if any('FATAL' in l for l in crash) or not alive or not ok else 0)

@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
             if (watcher.running() && watcher.signals.get(meter).seen) {
                 Watcher.Signal g = watcher.signals.get(meter);
                 graph.add(g.value);
-                reading.setText(String.format(Locale.US, "%s: %.2f %s", g.name, g.value, g.unit));
+                if (turn % 10 == 0) put(reading, String.format(Locale.US, "%s: %.2f %s", g.name, g.value, g.unit));
             }
             if (hunting != null) huntSample();
             if (turn % 10 == 0) { paintExtras(); updateService(); }
@@ -125,6 +125,10 @@ public class MainActivity extends Activity {
             handler.postDelayed(this, 100);
         }
     };
+
+    private static void put(TextView view, String text) {
+        if (!text.contentEquals(view.getText())) view.setText(text);
+    }
 
     /** Quiet unless something changed: steady signals stay hidden until asked for. */
     private void paintSignals() {
@@ -139,7 +143,7 @@ public class MainActivity extends Activity {
             if (recent) changed++; else if (live) steady++;
             tiles[i].setVisibility(showAll || recent || (live && i == meter) ? View.VISIBLE : View.GONE);
             if (tiles[i].getVisibility() == View.GONE) continue;
-            tiles[i].setText(g.name + "   " + (live ? String.format(Locale.US, "%.2f %s", g.value, g.unit) : "—"));
+            put(tiles[i], g.name + "   " + (live ? String.format(Locale.US, "%.2f %s", g.value, g.unit) : "—"));
             Integer old = (Integer) tiles[i].getTag();
             int key = color + (i == meter ? 1 : 0);
             if (old == null || old != key) {
@@ -147,15 +151,15 @@ public class MainActivity extends Activity {
                 Look.press(this, tiles[i], color == Look.RED ? 0xE65A1F1F : Look.CARD, color, i == meter ? 3 : 1.5f);
             }
         }
-        summary.setText(watcher.running() ? changed + " changed   •   " + steady + " steady" : "Not watching");
-        devicesButton.setText("Devices heard: " + watcher.found.size());
+        put(summary, watcher.running() ? changed + " changed   •   " + steady + " steady" : "Not watching");
+        put(devicesButton, "Devices heard: " + watcher.found.size());
     }
 
     /** Things that come and go: what is running, and hardware that is plugged in. */
     private void paintExtras() {
         Config live = engine.current();
         String now = finder.running() || sweep.running() ? "Testing" : live.mask == 0 && config.mask == 0 ? "" : "Running: " + config.names();
-        running.setText(now);
+        put(running, now);
         running.setVisibility(now.isEmpty() ? View.GONE : View.VISIBLE);
 
         int coil = engine.plugged() != null || config.has(Config.COIL) ? View.VISIBLE : View.GONE;
@@ -164,9 +168,9 @@ public class MainActivity extends Activity {
         rightBar.setVisibility(coil);
         ((View) rightBar.getTag()).setVisibility(coil);
         radioBox.setVisibility(radio.running() || Radio.plugged(this) ? View.VISIBLE : View.GONE);
-        radioButton.setText(radio.running() ? "Stop radio" : "Listen for remotes");
-        bandButton.setText("Band: " + radio.label());
-        cameraButton.setText(eye.running() ? "Camera watch: on" : "Camera watch: off");
+        put(radioButton, radio.running() ? "Stop radio" : "Listen for remotes");
+        put(bandButton, "Band: " + radio.label());
+        put(cameraButton, eye.running() ? "Camera watch: on" : "Camera watch: off");
         preview.setVisibility(eye.running() ? View.VISIBLE : View.GONE);
         engine.cameraBusy = eye.running();
     }
@@ -248,7 +252,9 @@ public class MainActivity extends Activity {
     }
 
     private void tell(int i, String text, int color) {
-        tells[i].setText(text);
+        put(tells[i], text);
+        if (Integer.valueOf(color).equals(tells[i].getTag())) return;
+        tells[i].setTag(color);
         tells[i].setBackground(Look.box(this, color == Look.GREY ? Look.CARD : (color & 0x00FFFFFF) | 0x55000000, color, 2));
     }
 
