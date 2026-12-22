@@ -281,6 +281,7 @@ public class MainActivity extends Activity {
         button(root, "Sweep", this::startSweep);
         button(root, "Changes / find the cause", this::showChanges);
         button(root, "Share log", this::shareLog);
+        button(root, "Clear log", this::confirmClear);
 
         Button[] all = new Button[1];
         all[0] = button(root, "Show all signals", () -> {
@@ -678,6 +679,27 @@ public class MainActivity extends Activity {
         } catch (IOException e) {
             toast("Could not save the log");
         }
+    }
+
+    private void confirmClear() {
+        new AlertDialog.Builder(this)
+                .setTitle("Clear log?")
+                .setMessage("Erases the saved log, the change list, verdicts and devices heard.")
+                .setPositiveButton("Clear", (d, w) -> clearAll())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void clearAll() {
+        if (finder.running()) { stopTest(); changedSettings(); }
+        if (log().exists() && !log().delete()) { toast("Could not clear the log"); return; }
+        changes.clear();
+        checked.clear();
+        watcher.found.clear();
+        for (Watcher.Signal g : watcher.signals) g.changedAt = 0;
+        renderLog();
+        paintSignals();
+        toast("Cleared");
     }
 
     private void shareLog() {
