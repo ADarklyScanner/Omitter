@@ -307,7 +307,6 @@ public class MainActivity extends Activity {
         super.onStop();
     }
 
-    private void buildScreen() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -330,16 +329,39 @@ public class MainActivity extends Activity {
             bar.addView(tells[i], Look.cell(this, 0, 1));
         }
         page.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        button(page, "It happened", this::happened);
         status = text(page, "");
         status.setBackground(Look.box(this, Look.CARD, Look.GOLD, 2));
         status.setVisibility(View.GONE);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(0, 0, 0, Look.dp(this, 24));
+        // the two things needed from anywhere stay on top
+        LinearLayout always = row(page);
+        allButton = Look.button(this, "Start all");
+        allButton.setOnClickListener(v -> { if (config.mask != 0 || finder.running() || hunting != null || seeking != null) stopAll(); else startAll(); });
+        always.addView(allButton, Look.cell(this, 0, 1));
+        Button mark = Look.button(this, "It happened");
+        mark.setOnClickListener(v -> happened());
+        always.addView(mark, Look.cell(this, 0, 1));
 
-        root.addView(Look.heading(this, "OUTPUTS"));
+        LinearLayout tabBar = row(page);
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        holder.setPadding(0, 0, 0, Look.dp(this, 24));
+        scroll = new ScrollView(this);
+        for (int i = 0; i < TABS.length; i++) {
+            final int tab = i;
+            tabButtons[i] = Look.button(this, TABS[i]);
+            tabButtons[i].setTextSize(14);
+            tabButtons[i].setPadding(0, Look.dp(this, 10), 0, Look.dp(this, 10));
+            tabButtons[i].setOnClickListener(v -> showTab(tab));
+            tabBar.addView(tabButtons[i], Look.cell(this, 0, 1));
+            panels[i] = new LinearLayout(this);
+            panels[i].setOrientation(LinearLayout.VERTICAL);
+            holder.addView(panels[i], new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        // MAKE: what the phone puts out
+        LinearLayout root = panels[0];
+        root.addView(Look.heading(this, "TAP TO TURN ON OR OFF"));
         LinearLayout row = null;
         for (int i = 0; i < Config.NAMES.length; i++) {
             final int mode = i;
@@ -349,10 +371,9 @@ public class MainActivity extends Activity {
             row.addView(buttons[i], Look.cell(this, 0, 1));
             paint(i);
         }
-        allButton = button(root, "Start all", () -> { if (config.mask != 0 || finder.running() || hunting != null || seeking != null) stopAll(); else startAll(); });
-
-        button(root, "Presets", this::showPresets);
-        button(root, "Shuffle (bored mode)", this::startShuffle);
+        row = row(root);
+        half(row, "Presets", this::showPresets);
+        half(row, "Shuffle (bored mode)", this::startShuffle);
 
         root.addView(Look.heading(this, "TIMING AND TONE"));
         onBar = slider(root, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On: " + config.onMs + " ms");
@@ -374,46 +395,21 @@ public class MainActivity extends Activity {
         });
         button(root, "Coil how-to", this::showHowTo);
 
-        root.addView(Look.heading(this, "SIGNALS"));
+
+        // WATCH: what the phone notices
+        root = panels[1];
+        root.addView(Look.heading(this, "LIVE"));
         watchButton = button(root, "Start watching", this::watch);
-        devicesButton = button(root, "Devices heard: 0", this::showDevices);
-        button(root, "Warmer / colder finder", this::chooseSeek);
         summary = text(root, "Not watching");
-        button(root, "Full scan", this::fullScan);
-        if (Build.VERSION.SDK_INT >= 33) button(root, "Add Full scan to quick settings", () ->
-                getSystemService(StatusBarManager.class).requestAddTileService(
-                        new ComponentName(this, ScanTile.class), "Full scan",
-                        Icon.createWithResource(this, R.drawable.tile), getMainExecutor(), result -> { }));
-        button(root, "Forget known list", () -> new AlertDialog.Builder(this)
-                .setTitle("Forget known list?")
-                .setPositiveButton("Forget", (d, w) -> known.clear())
-                .setNegativeButton("Cancel", null)
-                .show());
         reading = text(root, "");
         graph = new Graph(this);
         root.addView(graph, new LinearLayout.LayoutParams(-1, Look.dp(this, 130)));
-        slider(root, 50, 20, p -> watcher.sensitivity = Math.max(1, p) / 10f,
-                () -> "Sensitivity: " + watcher.sensitivity);
-        lastChange = text(root, "");
-        Button[] auto = new Button[1];
-        auto[0] = button(root, "Auto check: on", () -> {
-            autoCheck = !autoCheck;
-            auto[0].setText(autoCheck ? "Auto check: on" : "Auto check: off");
-            if (!autoCheck && testing != null) { stopTest(); changedSettings(); }
-        });
-        button(root, "Sweep", this::startSweep);
-        button(root, "Changes / find the cause", this::showChanges);
-        button(root, "Share log", this::shareLog);
-        button(root, "Clear log", this::confirmClear);
-        button(root, "Share phone report", () -> share("Share phone report", PhoneReport.build(this)));
-
         Button[] all = new Button[1];
         all[0] = button(root, "Show all signals", () -> {
             showAll = !showAll;
             all[0].setText(showAll ? "Show only changes" : "Show all signals");
             paintSignals();
         });
-
         tiles = new TextView[watcher.signals.size()];
         for (int i = 0; i < tiles.length; i++) {
             final int signal = i;
@@ -426,10 +422,66 @@ public class MainActivity extends Activity {
             root.addView(tiles[i], each);
         }
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(root);
+
+        root.addView(Look.heading(this, "CHANGES"));
+        lastChange = text(root, "");
+        row = row(root);
+        half(row, "Find the cause", this::showChanges);
+        half(row, "Sweep", this::startSweep);
+        Button[] auto = new Button[1];
+        auto[0] = button(root, "Auto check: on", () -> {
+            autoCheck = !autoCheck;
+            auto[0].setText(autoCheck ? "Auto check: on" : "Auto check: off");
+            if (!autoCheck && testing != null) { stopTest(); changedSettings(); }
+        });
+        slider(root, 50, 20, p -> watcher.sensitivity = Math.max(1, p) / 10f,
+                () -> "Sensitivity: " + watcher.sensitivity);
+        row = row(root);
+        half(row, "Share log", this::shareLog);
+        half(row, "Clear log", this::confirmClear);
+
+        // DEVICES: what is around
+        root = panels[2];
+        root.addView(Look.heading(this, "AROUND YOU"));
+        button(root, "Full scan", this::fullScan);
+        devicesButton = button(root, "Devices heard: 0", this::showDevices);
+        button(root, "Warmer / colder finder", this::chooseSeek);
+
+        // MORE: set up and reports
+        root = panels[3];
+        root.addView(Look.heading(this, "SET UP AND REPORTS"));
+        button(root, "Coil how-to", this::showHowTo);
+        if (Build.VERSION.SDK_INT >= 33) button(root, "Add Full scan to quick settings", () ->
+                getSystemService(StatusBarManager.class).requestAddTileService(
+                        new ComponentName(this, ScanTile.class), "Full scan",
+                        Icon.createWithResource(this, R.drawable.tile), getMainExecutor(), result -> { }));
+        button(root, "Share phone report", () -> share("Share phone report", PhoneReport.build(this)));
+        button(root, "Forget known list", () -> new AlertDialog.Builder(this)
+                .setTitle("Forget known list?")
+                .setPositiveButton("Forget", (d, w) -> known.clear())
+                .setNegativeButton("Cancel", null)
+                .show());
+
+        scroll.addView(holder);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        showTab(0);
         setContentView(page);
+    }
+
+    private void showTab(int tab) {
+        for (int i = 0; i < TABS.length; i++) {
+            boolean on = i == tab;
+            panels[i].setVisibility(on ? View.VISIBLE : View.GONE);
+            tabButtons[i].setTextColor(on ? Look.CREAM : 0xFFC9D9D4);
+            Look.press(this, tabButtons[i], on ? Look.TEAL : Look.CARD, on ? Look.GOLD : 0x60D9B66F, on ? 3 : 1);
+        }
+        scroll.scrollTo(0, 0);
+    }
+
+    private void half(LinearLayout row, String label, Runnable action) {
+        Button b = Look.button(this, label);
+        b.setOnClickListener(v -> action.run());
+        row.addView(b, Look.cell(this, 0, 1));
     }
 
     private LinearLayout row(LinearLayout root) {
@@ -894,6 +946,7 @@ public class MainActivity extends Activity {
             if (!watcher.running()) startWatching();
             meter = change.signal;
             graph.clear();
+            showTab(1);
         }
         allButton.setText("Stop all");
         huntTick.run();
