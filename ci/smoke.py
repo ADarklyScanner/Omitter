@@ -35,7 +35,7 @@ def tap(label, anywhere=False):
 
 def find(words):
     """True when the words are on screen or further down."""
-    for look in range(8):
+    for look in range(30):  # a session can be long
         if words in screen():
             return True
         adb('shell', 'input', 'swipe', '540', '1600', '540', '900', '400')
