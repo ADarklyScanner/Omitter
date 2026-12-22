@@ -23,6 +23,7 @@ import android.graphics.Color;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -77,6 +78,11 @@ public class MainActivity extends Activity {
     private SeekBar onBar, offBar, hzBar, rightBar, strengthBar;
     private Button stereoButton, colorButton;
     private boolean shuffling;
+    private Watcher.Device seeking;
+    private ToneGenerator beeper;
+    private double seekSmooth, seekThen;
+    private long seekHeard, seekCompared;
+    private String seekTrend = "";
     private final Random random = new Random();
     private Change testing;
     private final Map<Integer, Config> confirmed = new HashMap<>();
@@ -343,7 +349,7 @@ public class MainActivity extends Activity {
             row.addView(buttons[i], Look.cell(this, 0, 1));
             paint(i);
         }
-        allButton = button(root, "Start all", () -> { if (config.mask != 0 || finder.running() || hunting != null) stopAll(); else startAll(); });
+        allButton = button(root, "Start all", () -> { if (config.mask != 0 || finder.running() || hunting != null || seeking != null) stopAll(); else startAll(); });
 
         button(root, "Presets", this::showPresets);
         button(root, "Shuffle (bored mode)", this::startShuffle);
@@ -371,6 +377,7 @@ public class MainActivity extends Activity {
         root.addView(Look.heading(this, "SIGNALS"));
         watchButton = button(root, "Start watching", this::watch);
         devicesButton = button(root, "Devices heard: 0", this::showDevices);
+        button(root, "Warmer / colder finder", this::chooseSeek);
         summary = text(root, "Not watching");
         button(root, "Full scan", this::fullScan);
         if (Build.VERSION.SDK_INT >= 33) button(root, "Add Full scan to quick settings", () ->
@@ -531,6 +538,9 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(huntTick);
         shuffling = false;
         handler.removeCallbacks(shuffleTick);
+        seeking = null;
+        handler.removeCallbacks(seekTick);
+        if (beeper != null) { beeper.release(); beeper = null; }
         handler.removeCallbacks(timeUp);
         if (config.mask != 0) lastOutputChange = SystemClock.elapsedRealtime();
         config.mask = 0;
@@ -543,7 +553,7 @@ public class MainActivity extends Activity {
     }
 
     private void keepScreenOn() {
-        if (config.mask != 0 || watcher.running() || finder.running() || sweep.running() || hunting != null) {
+        if (config.mask != 0 || watcher.running() || finder.running() || sweep.running() || hunting != null || seeking != null) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -652,6 +662,64 @@ public class MainActivity extends Activity {
         save(text + " | running: " + suspect.describe());
         toast(suspect.mask == 0 ? "Marked. Nothing was running" : "Marked: " + suspect.names());
     }
+
+    private void chooseSeek() {
+        if (watcher.found.isEmpty()) { toast("Nothing heard yet. Start watching"); return; }
+        List<Watcher.Device> list = heard();
+        // unfamiliar things first, since those are the likely lost ones
+        list.sort((x, y) -> known.has(x) == known.has(y) ? y.strength - x.strength : known.has(x) ? 1 : -1);
+        String[] rows = new String[list.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = row(list.get(i)) + (known.has(list.get(i)) ? "  •  known" : "");
+        new AlertDialog.Builder(this).setTitle("Find which one?")
+                .setItems(rows, (d, i) -> seek(list.get(i)))
+                .show();
+    }
+
+    private void seek(Watcher.Device device) {
+        stopAll();
+        if (!watcher.running()) { toast("Start watching first"); return; }
+        seeking = device;
+        seekSmooth = seekThen = device.strength;
+        seekHeard = device.lastSeen;
+        seekCompared = SystemClock.elapsedRealtime();
+        seekTrend = "walk slowly";
+        try {
+            beeper = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
+        } catch (RuntimeException e) {
+            toast("No beeper available; watch the screen");
+        }
+        allButton.setText("Stop all");
+        seekTick.run();
+        keepScreenOn();
+    }
+
+    /** Beeps faster as the chosen device gets stronger. */
+    private final Runnable seekTick = new Runnable() {
+        @Override public void run() {
+            if (seeking == null) return;
+            long now = SystemClock.elapsedRealtime();
+            if (seeking.lastSeen != seekHeard) {
+                seekHeard = seeking.lastSeen;
+                seekSmooth += (seeking.strength - seekSmooth) * 0.35;
+            }
+            if (now - seekCompared > 3000) {
+                double change = seekSmooth - seekThen;
+                seekTrend = change > 3 ? "WARMER" : change < -3 ? "COLDER" : "about the same";
+                seekThen = seekSmooth;
+                seekCompared = now;
+            }
+            String name = seeking.name.isEmpty() ? "Unnamed " + seeking.address : seeking.name;
+            boolean quiet = now - seeking.lastSeen > (seeking.kind.equals("Wi-Fi") ? 40000 : 8000);
+            double closeness = Math.max(0, Math.min(1, (seekSmooth + 95) / 55));
+            StringBuilder bars = new StringBuilder();
+            for (int i = 0; i < 20; i++) bars.append(i < Math.round(closeness * 20) ? '█' : '░');
+            status.setText("FINDING  •  " + name + "\n" + (quiet ? "Signal lost. Go back a little."
+                    : bars + "\n" + Math.round(seekSmooth) + " dBm  •  " + seekTrend));
+            status.setVisibility(View.VISIBLE);
+            if (!quiet && beeper != null) beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 60);
+            handler.postDelayed(this, quiet ? 1000 : Math.round(1500 - 1350 * closeness));
+        }
+    };
 
     private void showPresets() {
         String[] names = new String[Preset.ALL.length];
