@@ -9,9 +9,13 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      # Keeps one signing key so new versions install over old ones
+      # One signing key kept between builds, so new versions install over old ones
       - uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: fieldplay-debug-key }
+        with: { path: ~/fieldplay.keystore, key: fieldplay-signing-1 }
+      - run: |
+          [ -f ~/fieldplay.keystore ] || keytool -genkeypair -keystore ~/fieldplay.keystore -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname CN=FieldPlay
+          keytool -list -keystore ~/fieldplay.keystore -storepass android | grep -i fingerprint
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: FieldPlay-apk, path: app/build/outputs/apk/debug/app-debug.apk }

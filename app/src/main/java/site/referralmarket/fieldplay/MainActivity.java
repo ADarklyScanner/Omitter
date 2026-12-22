@@ -174,7 +174,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        engine = new Engine(this, this::showFlash, this::toast);
+        engine = new Engine(this, this::showFlash, text -> {
+            save(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "  Problem: " + text);
+            toast(text);
+        });
         watcher = new Watcher(this, this::noticed);
         watcher.arrival = d -> save(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "  Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
                 + " " + d.address + " (" + d.strength + " dBm)");
@@ -282,6 +285,7 @@ public class MainActivity extends Activity {
         button(root, "Changes / find the cause", this::showChanges);
         button(root, "Share log", this::shareLog);
         button(root, "Clear log", this::confirmClear);
+        button(root, "Share phone report", () -> share("Share phone report", PhoneReport.build(this)));
 
         Button[] all = new Button[1];
         all[0] = button(root, "Show all signals", () -> {
@@ -713,9 +717,12 @@ public class MainActivity extends Activity {
             toast("Could not read the log");
             return;
         }
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, String.join("\n", lines));
-        startActivity(Intent.createChooser(send, "Share log"));
+        share("Share log", String.join("\n", lines));
+    }
+
+    private void share(String title, String text) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(send, title));
     }
 
     private void showHowTo() {
