@@ -110,7 +110,8 @@ final class Finder {
         }
         boolean live = order.get(index);
         status.accept("Finding: " + label + ", trial " + (index + 1) + " of " + order.size()
-                + (signal == MANUAL ? ". Tap It happened when you notice it." : ". Hold still."));
+                + (signal == MANUAL ? ". Tap It happened when you notice it."
+                : ". Hold still.\nRunning now: " + (live ? config.names() : "nothing (blank)")));
         engine.stop();
         handler.postDelayed(() -> {
             hit = false;
