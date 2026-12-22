@@ -35,4 +35,13 @@ public class RecordsTest {
         assertEquals(9.5f, m.values[0][1], 0);
         assertTrue(Float.isNaN(m.values[1][0]));
     }
+
+    @Test public void theLoudestPitchIsFound() {
+        for (int hz : new int[]{440, 2500, 17500}) {
+            short[] tone = new short[Fft.SIZE];
+            for (int i = 0; i < tone.length; i++) tone[i] = (short) (3000 * Math.sin(2 * Math.PI * hz * i / Fft.RATE));
+            assertEquals(hz, Fft.loudest(Fft.loudness(tone, 0)), 22);
+        }
+        assertEquals(0, Fft.loudest(Fft.loudness(new short[Fft.SIZE], 0)), 0);
+    }
 }

@@ -64,27 +64,31 @@ hot = 'TOO HOT' in screen() and 'text="Stop all"' not in screen()
 print('stops itself when hot:', hot); ok &= hot
 adb('shell', 'dumpsys', 'battery', 'reset'); time.sleep(3)
 ok &= tap('Watch'); ok &= tap('Start watching'); time.sleep(12); shot('6-watch')
+ok &= tap('Sound clips: off'); ok &= tap('Sound picture'); time.sleep(6); shot('7-picture')
 sensor('magnetic-field', '90:40:10'); sensor('light', '900'); time.sleep(8)  # two things at once
 ok &= tap('It happened'); time.sleep(7)
-ok &= tap('Sessions'); shot('7-sessions')
-ok &= tap(' change', True); shot('8-timeline')
+ok &= tap('Sessions'); shot('8-sessions')
+ok &= tap(' change', True); shot('9-timeline')
 text = screen()
 print('check: together', 'At the same moment' in text, '| you', 'YOU: It happened' in text)
 ok &= 'YOU: It happened' in text
-ok &= tap('magnetic field got', True); shot('9-moment')
+ok &= tap('magnetic field got', True); shot('10-moment')
 seen = screen(); print('check: readings', 'Magnetic field' in seen and 'Share readings'.upper() in seen.upper()); ok &= 'Magnetic field' in seen
+print('check: sound kept', 'Play the sound' in seen); ok &= 'Play the sound' in seen
+if 'At the same moment' not in text:
+    print('check: light events', [l.strip() for l in adb('shell', 'dumpsys', 'sensorservice', out=True).decode(errors='ignore').splitlines() if 'ight' in l][:6])
 back(); back()
-ok &= tap('Home'); ok &= tap('Watch')
-ok &= tap('Camera watch'); time.sleep(6); shot('10-camera'); ok &= tap('Camera watch')
-ok &= tap('Devices'); shot('11-devices')
-ok &= tap('Devices heard'); shot('12-list'); back()
-ok &= tap('More'); shot('13-more')
+ok &= tap('Home'); ok &= tap('Watch'); ok &= tap('Sound picture')
+ok &= tap('Camera watch'); time.sleep(6); shot('11-camera'); ok &= tap('Camera watch')
+ok &= tap('Devices'); shot('12-devices')
+ok &= tap('Devices heard'); shot('13-list'); back()
+ok &= tap('More'); shot('14-more')
 ok &= tap('Home'); ok &= tap('Keep running'); ok &= tap('Start all'); time.sleep(5)
 adb('shell', 'input', 'keyevent', '3'); time.sleep(8)  # home button, app keeps running
 held = b'KeepService' in adb('shell', 'dumpsys', 'activity', 'services', APP, out=True)
 print('kept running in the background:', held)
 ok &= held
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4); shot('14-back')
+adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4); shot('15-back')
 ok &= tap('Stop all')
 
 log = adb('logcat', '-d', out=True).decode(errors='ignore')

@@ -56,11 +56,11 @@ final class MomentScreen {
                 if (joined) canvas.drawLine(px, py, cx, cy, line);
                 px = cx; py = cy; joined = true;
             }
-            float edge = Look.dp(getContext(), 6), text = small.getTextSize();
-            canvas.drawText(String.format(Locale.US, "%.2f", high), edge, text + 2, small);
-            canvas.drawText(String.format(Locale.US, "%.2f", low), edge, getHeight() - 5, small);
+            float edge = Look.dp(getContext(), 12), text = small.getTextSize(), foot = getHeight() - Look.dp(getContext(), 5);
+            canvas.drawText(String.format(Locale.US, "%.2f", high), edge, text + Look.dp(getContext(), 3), small);
+            canvas.drawText(String.format(Locale.US, "%.2f", low), edge, foot, small);
             String after = "+5 s";
-            canvas.drawText(after, getWidth() - small.measureText(after) - edge, getHeight() - 5, small);
+            canvas.drawText(after, getWidth() - small.measureText(after) - edge, foot, small);
         }
     }
 
@@ -79,6 +79,8 @@ final class MomentScreen {
             Button play = Look.button(activity, "Play the sound");
             play.setOnClickListener(v -> clips.play(clips.of(id)));
             box.addView(play);
+            SoundPicture picture = SoundPicture.of(activity, clips.of(id));
+            if (picture != null) box.addView(picture, new LinearLayout.LayoutParams(-1, Look.dp(activity, 170)));
         }
         boolean[] all = {m.changed.isEmpty()}; // your own marks have no one reading to point at
         Button more = Look.button(activity, "Every reading");

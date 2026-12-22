@@ -67,6 +67,9 @@ public class MainActivity extends Activity {
     private DeviceScreens devices;
     private Clips clips;
     private Recorder recorder;
+    private SoundPicture soundPicture;
+    private TextView loudest;
+    private Button pictureButton;
     private Timeline timeline;
     private SessionScreens sessions;
     private CameraEye eye;
@@ -124,7 +127,7 @@ public class MainActivity extends Activity {
             if (turn % 10 == 0) { paintExtras(); updateService(); }
             if (turn % 300 == 299) saveHistory();
             if (turn % 10 == 0) autoNext();
-            if (turn % 10 == 0) paintSignals(); // once a second is as fast as anyone can read
+            if (turn % 10 == 0) { paintSignals(); paintLoudest(); } // once a second is as fast as anyone can read
             if (turn++ % 5 == 0) paintTells();
             handler.postDelayed(this, 100);
         }
@@ -525,6 +528,12 @@ public class MainActivity extends Activity {
         });
         row.addView(recording[0], Look.cell(this, 0, 1));
         half(row, "Play clips", this::showClips);
+        pictureButton = button(root, "Sound picture: off", this::togglePicture);
+        soundPicture = new SoundPicture(this);
+        soundPicture.setVisibility(View.GONE);
+        root.addView(soundPicture, new LinearLayout.LayoutParams(-1, Look.dp(this, 220)));
+        loudest = text(root, "");
+        loudest.setVisibility(View.GONE);
         radioBox = new LinearLayout(this);
         radioBox.setOrientation(LinearLayout.VERTICAL);
         radioBox.setVisibility(View.GONE);
@@ -876,6 +885,7 @@ public class MainActivity extends Activity {
         Change change = new Change(signal, text, suspect);
         change.moment = moment;
         changes.add(0, change);
+        change.verdict = atOnce(change);
         if (changes.size() > 100) changes.remove(changes.size() - 1);
         renderLog();
         save(text.replace("\n", " | ") + " | running: " + suspect.describe());
@@ -1027,6 +1037,15 @@ public class MainActivity extends Activity {
                 && !name.contains("Light Strm");
     }
 
+    /** What can be said about a change without testing it, or null if it is worth a test. */
+    private String atOnce(Change c) {
+        if (c.signal < 0) return null; // only you can judge your own marks
+        if (c.suspect.mask == 0) return "SEEN" + times(c) + ": nothing was running";
+        if (Rules.self(watcher.signals.get(c.signal).name, c.suspect.mask)) return "EXPLAINED: the phone sensing itself";
+        if (!checkable(c.signal)) return "SEEN" + times(c) + ": this kind cannot be tested quickly";
+        return null;
+    }
+
     /** How often this reading has changed with the same outputs, among the changes still listed. */
     private String times(Change like) {
         int n = 0;
@@ -1041,10 +1060,7 @@ public class MainActivity extends Activity {
         for (int i = changes.size() - 1; i >= 0; i--) {
             Change c = changes.get(i);
             if (c.verdict != null || c.signal < 0) continue; // "It happened" needs you, so it waits for a tap
-            if (c.suspect.mask == 0) c.verdict = "SEEN" + times(c) + ": nothing was running";
-            else if (!checkable(c.signal)) c.verdict = "SEEN" + times(c) + ": this kind cannot be tested quickly";
-            else if (Rules.self(watcher.signals.get(c.signal).name, c.suspect.mask)) c.verdict = "EXPLAINED: the phone sensing itself";
-            else if (checked.containsKey(c.signal + ":" + c.suspect.mask)) c.verdict = checked.get(c.signal + ":" + c.suspect.mask);
+            if (checked.containsKey(c.signal + ":" + c.suspect.mask)) c.verdict = checked.get(c.signal + ":" + c.suspect.mask);
             else if (!c.suspect.has(Config.COIL) || engine.plugged() != null) {
                 testing = c;
                 manualStart = false;
@@ -1071,7 +1087,7 @@ public class MainActivity extends Activity {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < Math.min(8, changes.size()); i++) {
             Change c = changes.get(i);
-            b.append(c.text).append("\n   → ").append(c.verdict == null ? "waiting" : c.verdict).append("\n");
+            b.append(c.text).append("\n   → ").append(c.verdict != null ? c.verdict : c.signal < 0 ? "tap Find the cause to test it" : autoCheck ? "waiting to be tested" : "not tested").append("\n");
         }
         lastChange.setText(b.toString());
         Change.save(this, "changes.tsv", changes, watcher.signals);
@@ -1349,6 +1365,25 @@ public class MainActivity extends Activity {
         eye.start();
         paintExtras();
         toast("Prop the phone so it cannot move");
+    }
+
+    private void togglePicture() {
+        boolean show = watcher.spectrum == null;
+        if (show && !watcher.running()) watch();
+        if (show && !granted(Manifest.permission.RECORD_AUDIO)) { toast("It needs the microphone"); return; }
+        watcher.spectrum = show ? soundPicture::add : null;
+        pictureButton.setText(show ? "Sound picture: on" : "Sound picture: off");
+        soundPicture.setVisibility(show ? View.VISIBLE : View.GONE);
+        loudest.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private void paintLoudest() {
+        if (watcher.spectrum == null) return;
+        double hz = watcher.running() ? soundPicture.loudest() : 0;
+        Config live = engine.current();
+        boolean ours = live.has(Config.SPEAKER) && Math.abs(hz - live.hz) < Math.max(30, live.hz * 0.03);
+        put(loudest, !watcher.running() ? "Not watching" : hz == 0 ? "No one pitch stands out"
+                : String.format(Locale.US, "Loudest: about %,d Hz", Math.round(hz)) + (ours ? " (this phone's own tone)" : ""));
     }
 
     private void showClips() {

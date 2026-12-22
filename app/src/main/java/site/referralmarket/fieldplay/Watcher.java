@@ -87,6 +87,7 @@ final class Watcher implements SensorEventListener {
     float sensitivity = 1; // higher notices smaller changes
     final int camera, radio; // fed from outside, so they sit after the phone's own sensors
     Clips clips;
+    volatile Consumer<float[]> spectrum; // set while the sound picture is showing
     private final Context context;
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -284,6 +285,11 @@ final class Watcher implements SensorEventListener {
                 int n = mic.read(buf, 0, buf.length);
                 if (n <= 0) break;
                 if (clips != null) clips.add(buf, n);
+                Consumer<float[]> picture = spectrum;
+                for (int from = 0; picture != null && from + Fft.SIZE <= n; from += Fft.SIZE) {
+                    float[] loudness = Fft.loudness(buf, from);
+                    handler.post(() -> picture.accept(loudness));
+                }
                 double sum = 0;
                 for (int i = 0; i < n; i++) sum += (double) buf[i] * buf[i];
                 float db = (float) (20 * Math.log10(Math.sqrt(sum / n) + 1));
