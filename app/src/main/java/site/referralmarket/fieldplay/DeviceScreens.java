@@ -44,8 +44,8 @@ final class DeviceScreens {
 
     private String row(Watcher.Device d) {
         String near = d.strength > -55 ? "very strong" : d.strength > -70 ? "strong" : d.strength > -85 ? "weak" : "faint";
-        return (known.has(d) ? "✓ " : "") + (d.name.isEmpty() ? "Unnamed" : d.name) + "\n" + d.kind + "  •  " + near
-                + " (" + d.strength + " dBm)  •  " + d.address + "\n" + history.note(d);
+        return (d.name.isEmpty() ? "Unnamed" : d.name) + (known.has(d) ? " (known)" : "") + "\n" + d.kind + ", " + near
+                + " (" + d.strength + " dBm)\n" + d.address + ", " + history.note(d);
     }
 
     void markKnown(List<Watcher.Device> list) {
@@ -56,11 +56,11 @@ final class DeviceScreens {
 
     /** Updates while open. Type to narrow it; tap one to find it or mark it. */
     void showAll() {
-        if (watcher.found.isEmpty()) { toast("Nothing heard yet. Start watching"); return; }
+        if (watcher.found.isEmpty()) { toast("Nothing heard yet"); return; }
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         EditText search = new EditText(activity);
-        search.setHint("Search name, kind or address");
+        search.setHint("Search");
         search.setSingleLine(true);
         box.addView(search);
         ListView view = new ListView(activity);
@@ -93,16 +93,16 @@ final class DeviceScreens {
         };
         tick.run();
 
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("✓ = known")
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Devices heard")
                 .setView(box)
-                .setNeutralButton("All shown are known", (d, w) -> markKnown(new ArrayList<>(shown)))
+                .setNeutralButton("Mark all known", (d, w) -> markKnown(new ArrayList<>(shown)))
                 .setNegativeButton("Close", null)
                 .create();
         view.setOnItemClickListener((parent, v, position, id) -> {
             Watcher.Device device = shown.get(position);
             boolean is = known.has(device);
             new AlertDialog.Builder(activity).setTitle(row(device))
-                    .setItems(new String[]{"Find it (warmer / colder)", is ? "Not known" : "Mark as known"}, (d, which) -> {
+                    .setItems(new String[]{"Find it", is ? "Not known" : "Mark as known"}, (d, which) -> {
                         if (which == 0) { dialog.dismiss(); find.accept(device); return; }
                         known.set(device, !is);
                         known.save();
@@ -122,7 +122,7 @@ final class DeviceScreens {
             fresh.add(d);
             if (d.name.isEmpty()) unnamed++;
         }
-        if (fresh.isEmpty()) { toast("Nothing new. " + familiar + " known devices heard"); return; }
+        if (fresh.isEmpty()) { toast("Nothing new, " + familiar + " known"); return; }
         fresh.sort((x, y) -> x.name.isEmpty() == y.name.isEmpty() ? y.strength - x.strength : x.name.isEmpty() ? 1 : -1);
         String[] rows = new String[fresh.size()];
         for (int i = 0; i < rows.length; i++) rows[i] = row(fresh.get(i));
@@ -130,13 +130,13 @@ final class DeviceScreens {
                 .setTitle(rows.length + " new (" + unnamed + " unnamed), " + familiar + " known")
                 .setItems(rows, (d, i) -> find.accept(fresh.get(i)))
                 .setPositiveButton("Close", null)
-                .setNeutralButton("All are known", (d, w) -> markKnown(fresh))
+                .setNeutralButton("Mark all known", (d, w) -> markKnown(fresh))
                 .setNegativeButton("Full list", (d, w) -> showAll())
                 .show();
     }
 
     void chooseSeek() {
-        if (watcher.found.isEmpty()) { toast("Nothing heard yet. Start watching"); return; }
+        if (watcher.found.isEmpty()) { toast("Nothing heard yet"); return; }
         List<Watcher.Device> list = heard();
         // unfamiliar things first, since those are the likely lost ones
         list.sort((x, y) -> known.has(x) == known.has(y) ? y.strength - x.strength : known.has(x) ? 1 : -1);

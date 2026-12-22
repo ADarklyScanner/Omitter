@@ -12,6 +12,7 @@ import java.util.List;
 
 /** Something that was noticed, what was running, and what a later check said. */
 final class Change {
+    static final String TESTING = "Testing now";
     final int signal; final String text; final Config suspect;
     String verdict; // null until checked
     long moment; // where the readings around it are kept, or 0
@@ -50,7 +51,7 @@ final class Change {
                 c.strength = Integer.parseInt(p[4]); c.stereo = Integer.parseInt(p[5]); c.color = Integer.parseInt(p[6]);
                 c.hz = Double.parseDouble(p[7]); c.rightHz = Double.parseDouble(p[8]);
                 Change change = new Change(signal, p[10].replace("\\n", "\n"), c);
-                if (!p[9].isEmpty() && !p[9].startsWith("▶")) change.verdict = p[9].replace("\\n", "\n");
+                if (!p[9].isEmpty() && !p[9].startsWith("▶") && !p[9].equals(TESTING)) change.verdict = p[9].replace("\\n", "\n");
                 if (p.length > 11) change.moment = Long.parseLong(p[11]);
                 list.add(change);
             }

@@ -17,6 +17,12 @@ final class Preset {
         config.color = color;
     }
 
+    /** The name without its group. */
+    String label() {
+        String s = name.substring(name.indexOf(':') + 1).trim();
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
     static final Preset[] ALL = {
             new Preset("Thrift: toy hunt", 33, 100, 2000, 90, 3000, 3000, 0, 0),
             new Preset("Thrift: middle ground", 37, 150, 1500, 80, 2500, 2500, 0, 0),

@@ -5,9 +5,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
-import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 
 /** Deep teal and gold. */
@@ -20,8 +20,8 @@ final class Look {
     static GradientDrawable box(Context c, int fill, int edge, float width) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
-        d.setCornerRadius(dp(c, 14));
-        d.setStroke(dp(c, width), edge);
+        d.setCornerRadius(dp(c, 8));
+        if (width > 0) d.setStroke(dp(c, width), edge);
         return d;
     }
 
@@ -35,11 +35,30 @@ final class Look {
         b.setAllCaps(false);
         b.setTextSize(15);
         b.setTextColor(CREAM);
-        b.setTypeface(Typeface.SERIF);
         b.setStateListAnimator(null);
-        b.setPadding(dp(c, 10), dp(c, 12), dp(c, 10), dp(c, 12));
-        press(c, b, CARD, 0x80D9B66F, 1);
+        b.setMinHeight(dp(c, 48));
+        b.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 8));
+        press(c, b, CARD, 0, 0);
         return b;
+    }
+
+    /** The one button on a screen that matters most. */
+    static Button main(Context c, String label) {
+        Button b = button(c, label);
+        press(c, b, TEAL, 0, 0);
+        return b;
+    }
+
+    static Switch toggle(Context c, String label, boolean on) {
+        Switch s = new Switch(c);
+        s.setText(label);
+        s.setTextSize(15);
+        s.setTextColor(CREAM);
+        s.setChecked(on);
+        s.setMinHeight(dp(c, 48));
+        s.setPadding(dp(c, 14), dp(c, 4), dp(c, 10), dp(c, 4));
+        press(c, s, CARD, 0, 0);
+        return s;
     }
 
     static TextView text(Context c, String value, float size, int color) {
@@ -51,11 +70,9 @@ final class Look {
     }
 
     static TextView heading(Context c, String value) {
-        TextView t = text(c, value, 13, GOLD);
-        t.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        t.setLetterSpacing(0.2f);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(c, 22), 0, dp(c, 8));
+        TextView t = text(c, value, 15, GOLD);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(c, 6), dp(c, 20), 0, dp(c, 6));
         return t;
     }
 

@@ -39,7 +39,7 @@ final class MomentScreen {
             mark.setStrokeWidth(Look.dp(context, 1));
             small.setColor(0xFFC9D9D4);
             small.setTextSize(Look.dp(context, 10));
-            setBackground(Look.box(context, Look.CARD, changed ? Look.GOLD : 0x60D9B66F, 1));
+            setBackground(Look.box(context, Look.CARD, 0, 0));
         }
 
         private float x(float second) { return (second - FROM) / (TO - FROM) * getWidth(); }
@@ -57,15 +57,15 @@ final class MomentScreen {
                 px = cx; py = cy; joined = true;
             }
             float edge = Look.dp(getContext(), 12), text = small.getTextSize(), foot = getHeight() - Look.dp(getContext(), 5);
-            canvas.drawText(String.format(Locale.US, "%.2f", high), edge, text + Look.dp(getContext(), 3), small);
-            canvas.drawText(String.format(Locale.US, "%.2f", low), edge, foot, small);
+            canvas.drawText(Rules.number(high), edge, text + Look.dp(getContext(), 3), small);
+            canvas.drawText(Rules.number(low), edge, foot, small);
             String after = "+5 s";
             canvas.drawText(after, getWidth() - small.measureText(after) - edge, foot, small);
         }
     }
 
     static void show(Activity activity, Recorder recorder, Clips clips, long id, BiConsumer<String, String> share) {
-        if (recorder.recording(id)) { toast(activity, "Still recording it. Try again in a few seconds"); return; }
+        if (recorder.recording(id)) { toast(activity, "Still recording, try again in a few seconds"); return; }
         Recorder.Moment m = recorder.load(id);
         if (m == null) { toast(activity, "These readings are no longer kept"); return; }
 
@@ -99,7 +99,7 @@ final class MomentScreen {
                 .setTitle(new SimpleDateFormat("MMM d, HH:mm:ss", Locale.US).format(new Date(id)))
                 .setView(scroll)
                 .setPositiveButton("Close", null)
-                .setNeutralButton("Share readings", (d, w) -> share.accept("Share readings", recorder.text(id)))
+                .setNeutralButton("Share", (d, w) -> share.accept("Share readings", recorder.text(id)))
                 .show();
     }
 

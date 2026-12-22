@@ -11,7 +11,7 @@ final class Rules {
         return false;
     }
 
-    static final String LIKELY_ITSELF = "LIKELY ITSELF: the phone sensing its own outputs";
+    static final String LIKELY_ITSELF = "Probably the phone itself";
 
     /**
      * How far a reading must jump to count. Sensitivity lowers the floor only: the margin over the
@@ -47,20 +47,20 @@ final class Rules {
      * It says what followed what, never why.
      */
     static String result(int with, int blank, int again, int quiet, int of) {
-        String first = with + " of " + of + " with it, " + blank + " of " + of + " with nothing";
+        String first = with + " of " + of + " with it, " + blank + " of " + of + " without";
         if (again >= 0) {
             String both = first + "; then " + again + " and " + quiet;
-            return convincing(with, blank) && convincing(again, quiet) ? "LINKED: " + both : "UNCLEAR, passed only once: " + both;
+            return convincing(with, blank) && convincing(again, quiet) ? "Linked: " + both : "Unclear, passed only once: " + both;
         }
-        if (with == 0 && blank == 0) return "SEEN ONCE: never happened again in " + of * 2 + " tries";
-        if (with - blank <= 1) return "NOT LINKED: " + first;
-        return "UNCLEAR: " + first;
+        if (with == 0 && blank == 0) return "Seen once: did not happen again in " + of * 2 + " tries";
+        if (with - blank <= 1) return "No link found: " + first;
+        return "Unclear: " + first;
     }
 
-    static String progress(int done, int of) {
-        StringBuilder b = new StringBuilder();
-        for (int i = 0; i < 20; i++) b.append(i < done * 20 / of ? '\u2588' : '\u2591');
-        return b.toString();
+    /** No more digits than the size of the number deserves. */
+    static String number(float v) {
+        float size = Math.abs(v);
+        return String.format(Locale.US, size >= 100 || v == Math.rint(v) ? "%.0f" : size >= 10 ? "%.1f" : "%.2f", v);
     }
 
     static String plain(String signal, float from, float to) {
@@ -68,7 +68,7 @@ final class Rules {
         switch (signal) {
             case "Magnetic field": return up ? "The magnetic field got stronger" : "The magnetic field got weaker";
             case "Light": return up ? "It got brighter" : "It got darker";
-            case "Movement": return up ? "The phone was moved or bumped" : "The phone settled down";
+            case "Movement": return up ? "Movement or vibration" : "Movement stopped";
             case "Rotation": return up ? "The phone was turned" : "The phone stopped turning";
             case "Air pressure": return up ? "Air pressure rose" : "Air pressure fell";
             case "Proximity": return up ? "Something moved away from the top" : "Something came close to the top";

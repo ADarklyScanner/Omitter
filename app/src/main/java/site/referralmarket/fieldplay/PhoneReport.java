@@ -22,28 +22,28 @@ import java.util.Locale;
 /** What this particular phone says it can do. No names or addresses of anything nearby. */
 final class PhoneReport {
     static String build(Context c) {
-        StringBuilder b = new StringBuilder("PHONE REPORT\n");
+        StringBuilder b = new StringBuilder("Phone report\n");
         b.append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(", Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
 
-        b.append("\nSENSORS (name | type | range | resolution | fastest µs)\n");
+        b.append("\nSensors (name | type | range | resolution | fastest µs)\n");
         for (Sensor s : c.getSystemService(SensorManager.class).getSensorList(Sensor.TYPE_ALL)) {
             b.append(String.format(Locale.US, "%s | %s | %.2f | %.5f | %d\n", s.getName(), s.getStringType(),
                     s.getMaximumRange(), s.getResolution(), s.getMinDelay()));
         }
 
         AudioManager audio = c.getSystemService(AudioManager.class);
-        b.append("\nAUDIO (in/out | type | sample rates)\n");
+        b.append("\nAudio (in/out | type | sample rates)\n");
         for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_ALL)) {
             b.append(d.isSink() ? "out" : "in").append(" | ").append(d.getType())
                     .append(" | ").append(Arrays.toString(d.getSampleRates())).append('\n');
         }
 
         Vibrator v = Compat.vibrator(c);
-        b.append("\nVIBRATION strength control: ").append(v.hasAmplitudeControl()).append('\n');
+        b.append("\nVibration strength control: ").append(v.hasAmplitudeControl()).append('\n');
         if (Build.VERSION.SDK_INT >= 34) b.append("Resonant frequency: ").append(v.getResonantFrequency()).append(" Hz\n");
 
-        b.append("\nCAMERAS\n");
+        b.append("\nCameras\n");
         try {
             CameraManager cameras = c.getSystemService(CameraManager.class);
             for (String id : cameras.getCameraIdList()) {
@@ -52,7 +52,7 @@ final class PhoneReport {
                 if (Build.VERSION.SDK_INT >= 33) {
                     b.append(", brightness levels ").append(info.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL));
                 }
-                b.append(", colour filter ")
+                b.append(", color filter ")
                         .append(info.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)).append('\n');
             }
         } catch (Exception e) {
@@ -60,21 +60,21 @@ final class PhoneReport {
         }
 
         WifiManager wifi = c.getApplicationContext().getSystemService(WifiManager.class);
-        b.append("\nWI-FI 5 GHz: ").append(wifi.is5GHzBandSupported());
+        b.append("\nWi-Fi 5 GHz: ").append(wifi.is5GHzBandSupported());
         if (Build.VERSION.SDK_INT >= 31) b.append(", 6 GHz: ").append(wifi.is6GHzBandSupported());
         if (Build.VERSION.SDK_INT >= 30) b.append(", scan throttling: ").append(wifi.isScanThrottleEnabled());
 
-        b.append("\n\nPLUGGED INTO USB\n");
+        b.append("\n\nPlugged into USB\n");
         for (UsbDevice d : c.getSystemService(UsbManager.class).getDeviceList().values()) {
             b.append(String.format(Locale.US, "%04x:%04x %s\n", d.getVendorId(), d.getProductId(), d.getProductName()));
         }
 
-        b.append("\nFEATURES\n");
+        b.append("\nFeatures\n");
         for (FeatureInfo f : c.getPackageManager().getSystemAvailableFeatures()) {
             if (f.name != null) b.append(f.name.replace("android.hardware.", "hw.")).append('\n');
         }
 
-        b.append("\nPERMISSIONS\n");
+        b.append("\nPermissions\n");
         try {
             PackageInfo p = c.getPackageManager().getPackageInfo(c.getPackageName(), PackageManager.GET_PERMISSIONS);
             for (String name : p.requestedPermissions) {

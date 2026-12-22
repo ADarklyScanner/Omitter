@@ -36,11 +36,11 @@ public class RulesTest {
     }
 
     @Test public void resultsSayOnlyWhatWasCounted() {
-        assertTrue(Rules.result(5, 1, 6, 0, 6).startsWith("LINKED"));
-        assertTrue(Rules.result(5, 1, 3, 2, 6).startsWith("UNCLEAR"));
-        assertTrue(Rules.result(3, 1, -1, -1, 6).startsWith("UNCLEAR"));
-        assertTrue(Rules.result(3, 3, -1, -1, 6).startsWith("NOT LINKED"));
-        assertTrue(Rules.result(0, 0, -1, -1, 6).startsWith("SEEN ONCE"));
+        assertTrue(Rules.result(5, 1, 6, 0, 6).startsWith("Linked"));
+        assertTrue(Rules.result(5, 1, 3, 2, 6).startsWith("Unclear"));
+        assertTrue(Rules.result(3, 1, -1, -1, 6).startsWith("Unclear"));
+        assertTrue(Rules.result(3, 3, -1, -1, 6).startsWith("No link found"));
+        assertTrue(Rules.result(0, 0, -1, -1, 6).startsWith("Seen once"));
     }
 
     /** Alerts in an hour of steady random noise, 50 readings a second. */
@@ -73,6 +73,14 @@ public class RulesTest {
             }
             assertEquals(sensitivity == 2, noticed);
         }
+    }
+
+    @Test public void numbersStayShort() {
+        assertEquals("900", Rules.number(900));
+        assertEquals("48.8", Rules.number(48.76f));
+        assertEquals("0.15", Rules.number(0.151f));
+        assertEquals("-53", Rules.number(-53));
+        assertEquals("0", Rules.number(0));
     }
 
     @Test public void strongerIsNotCalledCloser() {

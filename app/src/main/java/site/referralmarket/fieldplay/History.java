@@ -63,9 +63,9 @@ final class History {
     }
 
     String note(Watcher.Device d) {
-        if (firstTime.contains(key(d))) return "first time ever";
+        if (firstTime.contains(key(d))) return "new address";
         Entry e = entries.get(key(d));
-        return e == null ? "" : "since " + e.first + ", " + e.days + (e.days == 1 ? " day" : " days");
+        return e == null ? "" : "first heard " + e.first + ", on " + e.days + (e.days == 1 ? " day" : " days");
     }
 
     void save() {

@@ -40,7 +40,7 @@ final class SessionScreens {
     private static String title(List<Timeline.Event> events) {
         long from = events.get(0).at, to = events.get(events.size() - 1).at;
         long minutes = Math.round((to - from) / 60000.0);
-        return clock(from, "MMM d, HH:mm") + "  •  " + (minutes < 1 ? "under a minute" : minutes + " min");
+        return clock(from, "MMM d, HH:mm") + ", " + (minutes < 1 ? "under a minute" : minutes + " min");
     }
 
     void show() {
@@ -59,14 +59,14 @@ final class SessionScreens {
             rows.add(title(events) + "\n" + count(changes, "change") + ", " + count(marks, "mark") + ", " + count(devices, "device"));
         }
         if (files.isEmpty()) {
-            Toast.makeText(activity, "No sessions yet. One is saved each time you watch", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, "No sessions yet", Toast.LENGTH_SHORT).show();
             return;
         }
         new AlertDialog.Builder(activity).setTitle("Sessions")
                 .setItems(rows.toArray(new String[0]), (d, i) -> open(files.get(i)))
                 .setNegativeButton("Close", null)
                 .setNeutralButton("Delete all", (d, w) -> new AlertDialog.Builder(activity)
-                        .setTitle("Delete every session and its saved readings?")
+                        .setTitle("Delete every session and its readings?")
                         .setPositiveButton("Delete", (x, y) -> forget.run())
                         .setNegativeButton("Cancel", null)
                         .show())
@@ -74,9 +74,9 @@ final class SessionScreens {
     }
 
     private static String row(Timeline.Event e) {
-        String who = e.kind.equals(Timeline.YOU) ? "YOU: " : e.kind.equals(Timeline.RESULT) ? "RESULT: " : "";
+        String who = e.kind.equals(Timeline.YOU) ? "You: " : e.kind.equals(Timeline.RESULT) ? "Result: " : "";
         String together = e.text.contains("\n+ ") ? "At the same moment:\n" : "";
-        return clock(e.at, "HH:mm:ss") + "  " + who + together + e.text + (e.moment != 0 ? "   ▸" : "");
+        return clock(e.at, "HH:mm:ss") + "  " + who + together + e.text + (e.moment != 0 ? "  ›" : "");
     }
 
     private void open(File file) {
@@ -111,8 +111,9 @@ final class SessionScreens {
                 .setView(box)
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Share", (d, w) -> {
-                    StringBuilder b = new StringBuilder("LIMINAL SESSION ").append(title(events)).append('\n');
+                    StringBuilder b = new StringBuilder("Liminal session, ").append(title(events)).append('\n');
                     int from = Math.max(0, events.size() - 1500); // longer than this will not fit through Android's share
+                    if (from > 0) b.append("Only the last 1,500 lines fit\n");
                     for (int i = from; i < events.size(); i++) b.append(row(events.get(i))).append('\n');
                     share.accept("Share session", b.toString());
                 })

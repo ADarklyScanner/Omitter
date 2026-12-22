@@ -15,7 +15,7 @@ final class Graph extends View {
         super(context);
         line.setColor(Look.GOLD);
         line.setStrokeWidth(4);
-        setBackground(Look.box(context, Look.CARD, 0x80D9B66F, 1));
+        setBackground(Look.box(context, Look.CARD, 0, 0));
     }
 
     void clear() { count = 0; invalidate(); }

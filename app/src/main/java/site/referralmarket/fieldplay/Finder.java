@@ -25,6 +25,7 @@ final class Finder {
     private Config cause;
     private boolean running, hit, linked, quick;
     private String verdict = "", step = "";
+    private float progress;
 
     Finder(Engine engine, Watcher watcher, Consumer<String> status, Consumer<String> done, Consumer<String> note) {
         this.engine = engine;
@@ -52,6 +53,9 @@ final class Finder {
     /** Which trial is under way, for the record. */
     String step() { return step; }
 
+    /** How much of this round is done, 0 to 1. */
+    float progress() { return progress; }
+
     /** quick answers only whether the outputs did it, without looking for the smallest cause. */
     void start(int which, Config suspect, boolean quick) {
         cancel();
@@ -62,14 +66,14 @@ final class Finder {
         linked = false;
         verdict = "";
         report.setLength(0);
-        report.append("Looking for what changes: ").append((which == MANUAL ? "what you saw" : watcher.signals.get(which).name)).append('\n');
-        compare("All suspects", cause, (with, blank) -> {
+        report.append("Looking for: ").append((which == MANUAL ? "what you noticed" : watcher.signals.get(which).name)).append('\n');
+        compare("Everything", cause, (with, blank) -> {
             if (!Rules.convincing(with, blank)) {
                 verdict = Rules.result(with, blank, -1, -1, TRIALS);
                 finish(verdict);
                 return;
             }
-            compare("All suspects, second pass", cause, (again, quiet) -> {
+            compare("Everything, second pass", cause, (again, quiet) -> {
                 verdict = Rules.result(with, blank, again, quiet, TRIALS);
                 linked = Rules.convincing(again, quiet);
                 if (linked && !quick) trim(0); else finish(verdict);
@@ -104,7 +108,7 @@ final class Finder {
             case 2: label = "Half the strength"; v.strength = Math.max(1, v.strength / 2); break;
             case 3: label = "Half the on time"; v.onMs = Math.max(20, v.onMs / 2); break;
             case 4: label = "Double the on time"; v.onMs = Math.min(2000, v.onMs * 2); break;
-            default: finish(verdict + "\nSmallest combination that did it: " + cause.describe()); return;
+            default: finish(verdict + "\nSmallest set that did it: " + cause.describe()); return;
         }
         if (step < 2 && !sound) { vary(step + 1); return; }
         compare(label, v, (with, blank) -> vary(step + 1));
@@ -123,20 +127,20 @@ final class Finder {
         if (!running) return;
         if (index == order.size()) {
             report.append('\n').append(label).append(": ").append(hits[0]).append('/').append(TRIALS)
-                    .append(" with it, ").append(hits[1]).append('/').append(TRIALS).append(" with nothing")
+                    .append(" with it, ").append(hits[1]).append('/').append(TRIALS).append(" without")
                     .append("\n  ").append(config.describe()).append('\n');
             result.of(hits[0], hits[1]);
             return;
         }
         boolean live = order.get(index);
         String name = label + ", trial " + (index + 1) + " of " + order.size();
-        String which = name + (live ? ", with it" : ", with nothing");
-        step = "the pause before " + name;
+        String which = name + (live ? ", with it" : ", without");
+        step = "before " + name;
+        progress = index / (float) order.size();
         int each = QUIET_MS + (signal == MANUAL ? MANUAL_LIVE_MS + GRACE_MS : LIVE_MS);
-        status.accept("Finding: " + label + ", trial " + (index + 1) + " of " + order.size()
-                + "\n" + Rules.progress(index, order.size()) + "  about " + (order.size() - index) * each / 1000 + " s left in this round\n"
-                + (signal == MANUAL ? ". Tap It happened when you notice it."
-                : ". Hold still.\nRunning now: " + (live ? config.names() : "nothing (blank)")));
+        status.accept(name + ", " + left((order.size() - index) * each / 1000) + " left in this round\n"
+                + (signal == MANUAL ? "Tap It happened when you notice it"
+                : "Keep the phone still. Running now: " + (live ? config.names() : "nothing")));
         engine.stop();
         handler.postDelayed(() -> {
             hit = false;
@@ -153,6 +157,8 @@ final class Finder {
             }, signal == MANUAL ? MANUAL_LIVE_MS : LIVE_MS);
         }, QUIET_MS);
     }
+
+    static String left(int seconds) { return seconds < 60 ? seconds + " s" : (seconds + 30) / 60 + " min"; }
 
     private void finish(String conclusion) {
         running = false;

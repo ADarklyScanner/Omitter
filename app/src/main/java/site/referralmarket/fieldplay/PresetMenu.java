@@ -39,8 +39,9 @@ final class PresetMenu {
             if (group.equals("Favorites") ? favorites.contains(p.name) : p.name.startsWith(group)) choices.add(p);
         }
         String[] names = new String[choices.size()];
-        for (int i = 0; i < names.length; i++) names[i] = choices.get(i).name + (favorites.contains(names[i] = choices.get(i).name) ? "  ★" : "");
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(group + "  (hold for ★)")
+        for (int i = 0; i < names.length; i++) names[i] = (group.equals("Favorites") ? choices.get(i).name : choices.get(i).label())
+                + (favorites.contains(choices.get(i).name) ? "  ★" : "");
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(group + " (hold to favorite)")
                 .setItems(names, (d, i) -> use.accept(choices.get(i)))
                 .setNegativeButton("Back", (d, w) -> show(activity, coil, use))
                 .create();

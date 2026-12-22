@@ -1,0 +1,131 @@
+"""Presses every button, switch and slider on every tab and checks that each one does its job."""
+import re, sys, time
+
+from phone import *
+
+results = []
+
+def words():
+    return screen().replace('&#10;', ' ').replace('&amp;', '&')
+
+def alive():
+    return adb('shell', 'pidof', APP) == 0
+
+def check(name, good):
+    good = bool(good) and alive()
+    results.append((name, good))
+    print('button:', name, 'ok' if good else 'FAILED')
+    if not good: shot('failed-' + re.sub(r'\W+', '-', name))
+
+def press(label, expect=None, lacks=None, name=None, **how):
+    hit = tap(label, **how)
+    text = words()
+    check(name or label, hit and (expect is None or expect in text) and (lacks is None or lacks not in text))
+    return text
+
+def checked(label):
+    at = re.search(r'text="%s"[^>]*?checked="(\w+)"' % label, screen())
+    return at and at.group(1) == 'true'
+
+def switch(label):
+    if not where(label): find('text="' + label)
+    before = checked(label); tap(label, wait=2); after = checked(label)
+    check(label, before is not None and after == (not before))
+
+def tab(name):
+    tap(name, wait=1)
+
+android = int(adb('shell', 'getprop', 'ro.build.version.sdk', out=True))
+adb('uninstall', APP)
+adb('install', '-r', '-g', 'app/build/outputs/apk/debug/app-debug.apk')
+adb('logcat', '-c')
+sensor('light', '100'); sensor('magnetic-field', '10:40:10')
+adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(8)
+
+# home
+shot('a-home')
+press('Play', 'Presets'); tab('Home')
+press('Watch for changes', 'Stop watching'); tab('Home')
+press('Watching for', 'Stop watching', name='Home card'); tab('Home')
+press('Find a device', 'Devices heard'); tab('Home')
+switch('Keep running when I leave'); switch('Keep running when I leave')
+
+# make
+tab('Make')
+for output in ('Speaker', 'Vibration motor', 'NFC', 'Bluetooth', 'Flashlight', 'Wi-Fi hotspot'):
+    tap(output); text = words()
+    if output + ' On' in text:
+        tap(output); check(output, output + ' Off' in words())
+    else:
+        print('button:', output, 'not on this phone'); check(output + ' stays off', output + ' Off' in text)
+tap('Screen flash'); covered = 'text="Presets"' not in screen()
+adb('shell', 'input', 'tap', '540', '1200'); time.sleep(3)
+check('Screen flash', covered and 'Screen flash Off' in words())
+press('Presets', 'Haunt'); press('Toys', 'Whistle'); press('Whistle', 'Speaker On', name='Preset starts')
+shot('b-make')
+press('Stop all', 'Speaker Off')
+tap('Presets'); tap('Toys'); press('Whistle', '★', hold=True, name='Hold to favorite'); back()
+press('Presets', 'Favorites', name='Favorites group'); back()
+press('Shuffle', 'Shuffle: '); tap('Stop all')
+press('Thrift store mode', 'Thrift store: '); press('That did it'); tap('Stop all')
+press('My finds', 'Speaker'); back()
+for start in ('On for', 'Off for', 'Pitch', 'Strength', 'Runs'):
+    if not where(start): find('text="' + start)
+    line = next((s for s in spots() if s[0].startswith(start)), None); before = line and line[0]
+    if line: adb('shell', 'input', 'tap', '800', str(line[4] + 25)); time.sleep(2)
+    after = next((t for t, *_ in spots() if t.startswith(start)), None)
+    check('Slider ' + start, before and after and before != after)
+shot('c-make-lower')
+press('Screen color', 'Screen color: red')
+
+# watch
+tab('Watch')
+press('Stop watching', 'Start watching'); press('Start watching', 'Stop watching'); time.sleep(12)
+switch('Test changes automatically'); tab('Watch')
+tab('Make'); tap('Speaker'); time.sleep(3); sensor('light', '900'); time.sleep(8); tap('Stop all')
+time.sleep(12); sensor('light', '50'); time.sleep(6); tab('Watch'); shot('d-watch')
+press('Sessions', 'change'); back()
+switch('Show every signal'); shot('e-watch-all'); switch('Show every signal'); tab('Watch')
+press('Test a change', 'It got'); press('It got brighter', 'Find what causes it', anywhere=True, name='A change in the list')
+press('Readings', 'Every reading')
+press('Every reading', 'Only what changed'); shot('f-moment'); back()
+tab('Watch'); find('It got brighter'); press('It got brighter', 'I know what it was', anywhere=True, name='A change on the page')
+tap('I know what it was'); adb('shell', 'input', 'text', 'fridge'); time.sleep(2); press('Save', 'You said: fridge')
+tab('Watch'); find('It got brighter'); tap('It got brighter', True); press('Repeat it', 'Repeating Speaker'); shot('g-repeat'); press('Stop all', 'Start all')
+tab('Watch'); find('It got brighter'); tap('It got brighter', True); press('Find what causes it', 'This runs it again'); shot('h-ask')
+press('Start', 'trial 1 of 12', name='Start the search'); shot('i-search'); press('Stop all', 'Start all', name='Stop the search')
+tab('Make'); tap('Speaker'); tab('Watch'); press('Sweep', 'Sweep, step'); shot('j-sweep'); press('Stop all', 'Start all', name='Stop the sweep')
+tab('Watch'); find('text="Sensitivity'); line = next(s for s in spots() if s[0].startswith('Sensitivity'))
+adb('shell', 'input', 'tap', '800', str(line[4] + 25)); time.sleep(2); check('Slider Sensitivity', line[0] not in words())
+find('Keep sound clips'); switch('Keep sound clips'); shot('k-watch-lower')
+tab('Watch'); press('It happened'); time.sleep(6)
+find('Play clips'); press('Play clips', 'Sound clips'); back()
+switch('Sound picture'); switch('Sound picture')
+switch('Camera watch'); time.sleep(3); switch('Camera watch')
+find('Share log'); tap('Share log'); check('Share log', 'text="Watch"' not in screen()); back()
+tab('Watch'); find('Clear log'); press('Clear log', 'Sessions stay'); shot('l-clear'); tap('Clear'); tab('Watch'); check('Clear', 'fridge' not in words())
+
+# devices
+tab('Devices'); tap('Full scan'); text = words(); shot('m-scan')
+check('Full scan', 'Full scan, about' in text and 'Running: ' not in text); time.sleep(48)
+text = words(); shot('n-scan-done'); check('Full scan ends', 'Full scan, about' not in text)
+if ' known' in text: press('Mark all known', 'Devices heard')
+tab('Devices'); press('Devices heard', '(known)'); tap('(known)', True); press('Not known', lacks='(known)'); shot('o-devices')
+tap('dBm', True); press('Find it', 'dBm'); shot('p-find'); press('Stop all', 'Start all', name='Stop finding')
+press('Warmer / colder finder', 'Find which one?'); back()
+
+# more
+tab('More'); shot('q-more')
+press('Coil how-to', 'enameled wire'); shot('r-coil'); back()
+if android >= 33: tap('Add Full scan'); check('Add Full scan to quick settings', 'text="Share phone report"' not in screen()); shot('s-tile'); back()
+tab('More'); tap('Share phone report'); check('Share phone report', 'text="More"' not in screen()); back()
+tab('More'); press('Forget known devices', 'Cancel'); press('Forget', 'Start all', name='Forget known')
+press('Forget device history', 'Cancel'); press('Forget', 'Start all', name='Forget history')
+press('Start all', 'Running: '); time.sleep(3); shot('t-all'); press('Stop all', lacks='Running: ')
+
+log = adb('logcat', '-d', out=True).decode(errors='ignore')
+crash = [l for l in log.splitlines() if 'FATAL EXCEPTION' in l or 'AndroidRuntime: ' in l and ('Exception' in l or 'at site' in l)]
+print('\n'.join(crash[:40]))
+bad = [name for name, good in results if not good]
+print('buttons pressed:', len(results), 'failed:', bad)
+sys.exit(1 if bad or crash else 0)

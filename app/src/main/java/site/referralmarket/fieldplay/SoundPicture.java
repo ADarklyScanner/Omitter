@@ -16,7 +16,7 @@ import java.io.IOException;
 final class SoundPicture extends View {
     private static final int WIDE = 320, HIGH = 220;
     private static final int[] MARKS = {500, 2000, 5000, 10000, 16000};
-    private static final String[] NAMES = {"500 Hz", "2,000", "5,000", "10,000", "16,000 (few adults hear above this)"};
+    private static final String[] NAMES = {"500 Hz", "2,000", "5,000", "10,000", "16,000"};
 
     private final Bitmap picture;
     private final int columns; // how much of the picture is one clip; the live one scrolls instead
@@ -99,6 +99,16 @@ final class SoundPicture extends View {
             int split = Math.round((WIDE - next) / (float) WIDE * w);
             canvas.drawBitmap(picture, new Rect(next, 0, WIDE, HIGH), new Rect(0, 0, split, h), paint);
             if (next > 0) canvas.drawBitmap(picture, new Rect(0, 0, next, HIGH), new Rect(split, 0, w, h), paint);
+        }
+        if (columns > 0) { // a clip is shorter than the graphs under it, so it carries its own times
+            float all = Clips.SECONDS_BEFORE + Clips.SECONDS_AFTER, x = Clips.SECONDS_BEFORE / all * w;
+            line.setColor(Look.RED);
+            canvas.drawRect(x, 0, x + Look.dp(getContext(), 1), h, line);
+            line.setColor(0x40F4ECD8);
+            String after = "+" + Clips.SECONDS_AFTER + " s";
+            float y = h - Look.dp(getContext(), 5), side = Look.dp(getContext(), 6);
+            canvas.drawText(after, w - words.measureText(after) - side, y, words);
+            canvas.drawText("-" + Clips.SECONDS_BEFORE + " s", x - words.measureText("-1.5 s") - side, y, words);
         }
         for (int i = 0; i < MARKS.length; i++) {
             float y = (float) (h - height(MARKS[i]) * h);

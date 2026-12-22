@@ -23,6 +23,7 @@ final class Sweep {
     private final StringBuilder report = new StringBuilder();
     private final List<Config> steps = new ArrayList<>(); // mask 0 is a blank step
     private boolean running, listening;
+    private float progress;
 
     Sweep(Engine engine, Watcher watcher, Consumer<String> status, Consumer<String> done) {
         this.engine = engine;
@@ -32,6 +33,9 @@ final class Sweep {
     }
 
     boolean running() { return running; }
+
+    /** 0 to 1. */
+    float progress() { return progress; }
 
     void changed(int signal) { if (listening && signal >= 0) reacted.add(signal); }
 
@@ -65,13 +69,14 @@ final class Sweep {
     private void step(int i) {
         if (i == steps.size()) {
             running = false;
-            done.accept(report.length() == 0 ? "No signal reacted at any setting."
-                    : "Reactions. Compare with the blank steps before trusting one.\n\n" + report);
+            done.accept(report.length() == 0 ? "Nothing reacted at any setting."
+                    : "Worth testing. Anything that also reacts with nothing running is just noise.\n\n" + report);
             return;
         }
         Config c = steps.get(i);
-        status.accept("Sweeping: step " + (i + 1) + " of " + steps.size() + ". Hold still.\n"
-                + Rules.progress(i, steps.size()) + "  about " + (steps.size() - i) * (QUIET_MS + LIVE_MS) / 1000 + " s left");
+        progress = i / (float) steps.size();
+        status.accept("Sweep, step " + (i + 1) + " of " + steps.size() + ", "
+                + Finder.left((steps.size() - i) * (QUIET_MS + LIVE_MS) / 1000) + " left\nKeep the phone still");
         handler.postDelayed(() -> {
             reacted.clear();
             listening = true;
@@ -81,9 +86,12 @@ final class Sweep {
                 engine.stop();
                 if (!reacted.isEmpty()) {
                     List<String> names = new ArrayList<>();
-                    for (int s : reacted) names.add(watcher.signals.get(s).name);
-                    report.append(c.mask == 0 ? "Blank step" : c.describe())
-                            .append("\n  → ").append(String.join(", ", names)).append("\n\n");
+                    for (int s : reacted) {
+                        String name = watcher.signals.get(s).name;
+                        names.add(name + (Rules.self(name, c.mask) ? " (probably the phone itself)" : ""));
+                    }
+                    report.append(c.mask == 0 ? "Nothing running" : c.describe())
+                            .append("\n  ").append(String.join(", ", names)).append("\n\n");
                 }
                 step(i + 1);
             }, LIVE_MS);
