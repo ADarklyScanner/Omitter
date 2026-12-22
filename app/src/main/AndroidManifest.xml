@@ -21,11 +21,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <application android:label="Liminal" android:theme="@style/Teal" android:icon="@drawable/icon">
+    <!-- no backup: logs, nearby addresses and sound clips stay on this phone -->
+    <application android:allowBackup="false" android:label="Liminal" android:theme="@style/Teal" android:icon="@drawable/icon">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|fontScale|density|locale|layoutDirection|colorMode">
+            <!-- rebuilding the screen ends the session, so nothing here (dark mode at dusk, say) may cause it -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -293,6 +293,10 @@ public class MainActivity extends Activity {
         });
         watcher = new Watcher(this, this::noticed);
         watcher.clips = clips;
+        watcher.news = text -> {
+            timeline.add(Timeline.INFO, 0, text);
+            save(LogStore.time() + "  " + text);
+        };
         recorder = new Recorder(this, watcher);
         sessions = new SessionScreens(this, timeline, this::openMoment, this::share, () -> {
             timeline.clear();

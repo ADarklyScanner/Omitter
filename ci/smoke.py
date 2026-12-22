@@ -134,6 +134,26 @@ ok &= held
 adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4); shot('15-back')
 ok &= tap('Stop all')
 
+# nothing Android does to the screen may end a session
+android = int(adb('shell', 'getprop', 'ro.build.version.sdk', out=True))
+if android >= 29: adb('shell', 'cmd', 'uimode', 'night', 'yes'); time.sleep(4)
+adb('shell', 'settings', 'put', 'system', 'font_scale', '1.15'); time.sleep(4)
+ok &= tap('Watch'); lasted = 'Stop watching' in screen(); shot('21-dark')
+print('check: watching survives dark mode and text size', lasted); ok &= lasted
+if android >= 29: adb('shell', 'cmd', 'uimode', 'night', 'no')
+adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0'); time.sleep(4)
+adb('shell', 'input', 'keyevent', '223'); time.sleep(15)  # screen off
+adb('shell', 'input', 'keyevent', '224'); time.sleep(2); adb('shell', 'input', 'keyevent', '82'); time.sleep(10)
+ok &= tap('Watch'); lasted = 'Stop watching' in screen()
+ok &= tap('Sessions'); ok &= tap(' change', True)
+noted = find('Screen off') and find('Screen on'); shot('22-screen-off')
+print('check: watching survives the screen going off', lasted, '| noted', noted); ok &= lasted and noted
+for l in [l for l in re.findall(r'text="([^"]*)"', screen()) if 'Screen o' in l or 'Bluetooth would' in l]: print('check: said', l)
+back()
+flags = re.search(r'flags=\[([^\]]*)\]', adb('shell', 'dumpsys', 'package', APP, out=True).decode(errors='ignore'))
+private = bool(flags) and 'ALLOW_BACKUP' not in flags.group(1)
+print('check: left out of backup', private); ok &= private
+
 # watching has to start for someone who allowed the microphone but not location
 for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)

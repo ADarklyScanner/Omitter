@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.content.Context;
 import android.content.Intent;
@@ -30,6 +31,8 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelUuid;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.telephony.SignalStrength;
 import android.telephony.TelephonyManager;
@@ -127,6 +130,10 @@ final class Watcher implements SensorEventListener {
     private BluetoothLeScanner scanner;
     private volatile boolean running;
     private Thread microphone;
+    private static final int RESCAN_MS = 5 * 60000; // Android quietly stops listening for a scan left on for long
+    private boolean dark; // the screen is off
+    private long rescanAt, countFrom;
+    Consumer<String> news = text -> { };
     private long startedAt, lastWifiScan;
     private int strongest = -200;
 
@@ -200,6 +207,64 @@ final class Watcher implements SensorEventListener {
             heard("Bluetooth", result.getDevice().getAddress(), name, result.getRssi());
             trait(result);
         }
+
+        @Override public void onScanFailed(int error) {
+            if (!running || error == SCAN_FAILED_ALREADY_STARTED) return;
+            rescanAt = SystemClock.elapsedRealtime() + 60000;
+            news.accept("Bluetooth would not listen (error " + error + "). Trying again in a minute");
+        }
+    };
+
+    /** With the screen off Android only answers scans that say what they are looking for. */
+    private static List<ScanFilter> commonKinds() {
+        List<ScanFilter> kinds = new ArrayList<>();
+        // Apple, Samsung, Microsoft, Google, Nordic, Sony, Bose, Garmin, Xiaomi
+        for (int maker : new int[]{76, 117, 6, 224, 89, 301, 158, 135, 911}) {
+            kinds.add(new ScanFilter.Builder().setManufacturerData(maker, new byte[0]).build());
+        }
+        // Tile (two), Samsung tags, Google pairing, beacons
+        for (String service : new String[]{"feed", "feec", "fd5a", "fe2c", "feaa"}) {
+            ParcelUuid id = ParcelUuid.fromString("0000" + service + "-0000-1000-8000-00805f9b34fb");
+            kinds.add(new ScanFilter.Builder().setServiceData(id, new byte[0]).build());
+        }
+        return kinds;
+    }
+
+    /** Starts listening for Bluetooth, or starts over. */
+    @SuppressLint("MissingPermission")
+    private void scanBluetooth() {
+        long t = SystemClock.elapsedRealtime();
+        rescanAt = t + RESCAN_MS;
+        if (!allowed(Manifest.permission.BLUETOOTH_SCAN)) return;
+        boolean before = scanner != null;
+        try { if (before) scanner.stopScan(scan); } catch (IllegalStateException ignored) { }
+        BluetoothAdapter adapter = context.getSystemService(BluetoothManager.class).getAdapter();
+        scanner = adapter != null && adapter.isEnabled() ? adapter.getBluetoothLeScanner() : null;
+        if (scanner == null) return;
+        if (!before) countFrom = t;
+        try {
+            scanner.startScan(dark ? commonKinds() : null, new ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan);
+        } catch (IllegalStateException e) {
+            scanner = null; // Bluetooth was just switched off
+        }
+    }
+
+    private final BroadcastReceiver screen = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent intent) {
+            boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
+            if (!running || off == dark) return;
+            dark = off;
+            // the two ways of listening do not compare, so the count starts afresh instead of reporting a change
+            devices.clear();
+            strongest = -200;
+            signals.get(BLUETOOTH).seen = signals.get(BT_STRENGTH).seen = false;
+            countFrom = SystemClock.elapsedRealtime();
+            rescanAt = Math.min(rescanAt, Math.max(countFrom, rescanAt - RESCAN_MS + 7000)); // Android allows 5 starts in 30 s
+            news.accept((dark ? "Screen off" : "Screen on") + (scanner == null ? "" : dark
+                    ? ". Bluetooth now hears only common kinds of device, so its counts do not compare with before"
+                    : ". Bluetooth hears every kind of device again"));
+        }
     };
 
     private void trait(ScanResult result) {
@@ -260,14 +325,13 @@ final class Watcher implements SensorEventListener {
                 places.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, location, Looper.getMainLooper());
             } catch (IllegalArgumentException ignored) { } // no GPS on this phone
         }
-        if (allowed(Manifest.permission.BLUETOOTH_SCAN)) {
-            BluetoothAdapter adapter = context.getSystemService(BluetoothManager.class).getAdapter();
-            scanner = adapter != null && adapter.isEnabled() ? adapter.getBluetoothLeScanner() : null;
-            if (scanner != null) {
-                scanner.startScan(null, new ScanSettings.Builder()
-                        .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan);
-            }
-        }
+        dark = !context.getSystemService(PowerManager.class).isInteractive();
+        IntentFilter screens = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screens.addAction(Intent.ACTION_SCREEN_ON);
+        context.registerReceiver(screen, screens);
+        scanner = null;
+        countFrom = startedAt;
+        scanBluetooth();
         if (allowed(Manifest.permission.RECORD_AUDIO)) listen();
         lastWifiScan = 0;
         poll.run();
@@ -279,6 +343,7 @@ final class Watcher implements SensorEventListener {
         running = false;
         handler.removeCallbacks(poll);
         context.unregisterReceiver(classic);
+        context.unregisterReceiver(screen);
         BluetoothAdapter bluetooth = context.getSystemService(BluetoothManager.class).getAdapter();
         if (bluetooth != null && allowed(Manifest.permission.BLUETOOTH_SCAN)) bluetooth.cancelDiscovery();
         context.getSystemService(SensorManager.class).unregisterListener(this);
@@ -336,9 +401,11 @@ final class Watcher implements SensorEventListener {
         @SuppressLint("MissingPermission")
         @Override public void run() {
             long t = SystemClock.elapsedRealtime();
+            if (t >= rescanAt) scanBluetooth();
             if (scanner != null) {
-                devices.values().removeIf(when -> t - when > 10000);
-                if (t - startedAt > 10000) feed(BLUETOOTH, devices.size());
+                int lately = dark ? 30000 : 10000; // Android listens less often with the screen off
+                devices.values().removeIf(when -> t - when > lately);
+                if (t - countFrom > lately) feed(BLUETOOTH, devices.size());
                 if (strongest > -200) { feed(BT_STRENGTH, strongest); strongest = -200; }
             }
             BluetoothAdapter bluetooth = context.getSystemService(BluetoothManager.class).getAdapter();
@@ -359,11 +426,11 @@ final class Watcher implements SensorEventListener {
                         best = Math.max(best, r.level);
                         heard("Wi-Fi", r.BSSID, r.SSID, r.level);
                     }
-                    int lately = 0;
+                    int networks = 0;
                     for (Device d : Watcher.this.found.values()) {
-                        if (d.kind.equals("Wi-Fi") && t - d.lastSeen < 60000) lately++;
+                        if (d.kind.equals("Wi-Fi") && t - d.lastSeen < 60000) networks++;
                     }
-                    if (t - startedAt > 40000) feed(WIFI, lately);
+                    if (t - startedAt > 40000) feed(WIFI, networks);
                     if (best > -200) feed(WIFI_STRENGTH, best);
                 }
             }
