@@ -307,6 +307,12 @@ public class MainActivity extends Activity {
         super.onStop();
     }
 
+    private static final String[] TABS = {"Make", "Watch", "Devices", "More"};
+    private final Button[] tabButtons = new Button[TABS.length];
+    private final LinearLayout[] panels = new LinearLayout[TABS.length];
+    private ScrollView scroll;
+
+    private void buildScreen() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setOnApplyWindowInsetsListener((v, insets) -> {
