@@ -372,10 +372,6 @@ public class MainActivity extends Activity {
             bar.addView(tells[i], Look.cell(this, 0, 1));
         }
         page.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        status = text(page, "");
-        status.setBackground(Look.box(this, Look.CARD, Look.GOLD, 2));
-        status.setVisibility(View.GONE);
-
         // the two things needed from anywhere stay on top
         LinearLayout always = row(page);
         allButton = Look.button(this, "Start all");
@@ -384,14 +380,17 @@ public class MainActivity extends Activity {
         markButton = Look.button(this, "It happened");
         markButton.setOnClickListener(v -> happened());
         always.addView(markButton, Look.cell(this, 0, 1));
+
+        LinearLayout tabBar = row(page);
         running = text(page, "");
         running.setTextColor(Look.GOLD);
         running.setGravity(Gravity.CENTER);
+        status = text(page, "");
+        status.setBackground(Look.box(this, Look.CARD, Look.GOLD, 2));
+        status.setVisibility(View.GONE);
         status.setOnClickListener(v -> {
             if (autoTesting()) { skipTest(); changedSettings(); }
         });
-
-        LinearLayout tabBar = row(page);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         holder.setPadding(0, 0, 0, Look.dp(this, 24));
@@ -649,6 +648,7 @@ public class MainActivity extends Activity {
         lastTouch = SystemClock.elapsedRealtime();
         if (mode == Config.TORCH && eye.running()) { toast("The flashlight is off while the camera is watching"); return; }
         if (autoTesting()) skipTest();
+        if (thrifting) { thrifting = false; handler.removeCallbacks(thriftTick); markButton.setText("It happened"); showStatus(""); }
         if (finder.running() || sweep.running() || hunting != null) { stopAll(); return; }
         if (!config.has(mode) && !ready(mode)) return;
         if (shuffling) { shuffling = false; handler.removeCallbacks(shuffleTick); showStatus(""); }

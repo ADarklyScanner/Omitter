@@ -59,6 +59,9 @@ ok &= tap('Devices heard'); shot('8-list'); back()
 ok &= tap('More'); shot('9-more')
 ok &= tap('Home'); ok &= tap('Keep running'); ok &= tap('Start all'); time.sleep(5)
 adb('shell', 'input', 'keyevent', '3'); time.sleep(8)  # home button, app keeps running
+held = b'KeepService' in adb('shell', 'dumpsys', 'activity', 'services', APP, out=True)
+print('kept running in the background:', held)
+ok &= held
 adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4); shot('10-back')
 ok &= tap('Stop all')
 

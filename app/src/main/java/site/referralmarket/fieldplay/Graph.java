@@ -30,7 +30,8 @@ final class Graph extends View {
         if (count < 2) return;
         float low = points[0], high = points[0];
         for (int i = 1; i < count; i++) { low = Math.min(low, points[i]); high = Math.max(high, points[i]); }
-        float range = Math.max(high - low, 1), h = getHeight() - 8, step = getWidth() / (float) (points.length - 1);
+        if (high - low < 1) { float middle = (high + low) / 2; low = middle - 0.5f; high = middle + 0.5f; }
+        float range = high - low, h = getHeight() - 8, step = getWidth() / (float) (points.length - 1);
         for (int i = 1; i < count; i++) {
             canvas.drawLine((i - 1) * step, 4 + h - (points[i - 1] - low) / range * h,
                     i * step, 4 + h - (points[i] - low) / range * h, line);
