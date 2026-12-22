@@ -1,0 +1,149 @@
+package site.referralmarket.fieldplay;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.widget.ArrayAdapter;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+
+/** The lists of devices: everything heard (live), what is new, and which one to find. */
+final class DeviceScreens {
+    private final Activity activity;
+    private final Watcher watcher;
+    private final Known known;
+    private final History history;
+    private final Consumer<Watcher.Device> find;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    DeviceScreens(Activity activity, Watcher watcher, Known known, History history, Consumer<Watcher.Device> find) {
+        this.activity = activity;
+        this.watcher = watcher;
+        this.known = known;
+        this.history = history;
+        this.find = find;
+    }
+
+    private void toast(String message) { Toast.makeText(activity, message, Toast.LENGTH_SHORT).show(); }
+
+    List<Watcher.Device> heard() {
+        List<Watcher.Device> list = new ArrayList<>(watcher.found.values());
+        list.sort((x, y) -> y.strength - x.strength);
+        return list;
+    }
+
+    private String row(Watcher.Device d) {
+        String near = d.strength > -55 ? "very close" : d.strength > -70 ? "near" : d.strength > -85 ? "far" : "faint";
+        return (known.has(d) ? "✓ " : "") + (d.name.isEmpty() ? "Unnamed" : d.name) + "\n" + d.kind + "  •  " + near
+                + " (" + d.strength + " dBm)  •  " + d.address + "\n" + history.note(d);
+    }
+
+    void markKnown(List<Watcher.Device> list) {
+        for (Watcher.Device d : list) known.set(d, true);
+        known.save();
+        toast(list.size() + " added to known");
+    }
+
+    /** Updates while open. Type to narrow it; tap one to find it or mark it. */
+    void showAll() {
+        if (watcher.found.isEmpty()) { toast("Nothing heard yet. Start watching"); return; }
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        EditText search = new EditText(activity);
+        search.setHint("Search name, kind or address");
+        search.setSingleLine(true);
+        box.addView(search);
+        ListView view = new ListView(activity);
+        box.addView(view, new LinearLayout.LayoutParams(-1, 0, 1));
+        List<Watcher.Device> shown = new ArrayList<>();
+        ArrayAdapter<String> rows = new ArrayAdapter<>(activity, android.R.layout.simple_list_item_1, new ArrayList<>());
+        view.setAdapter(rows);
+
+        Runnable fill = () -> {
+            String want = search.getText().toString().toLowerCase(Locale.US);
+            shown.clear();
+            List<String> text = new ArrayList<>();
+            for (Watcher.Device d : heard()) {
+                String line = row(d);
+                if (line.toLowerCase(Locale.US).contains(want)) { shown.add(d); text.add(line); }
+            }
+            rows.setNotifyOnChange(false);
+            rows.clear();
+            rows.addAll(text);
+            rows.notifyDataSetChanged();
+        };
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { fill.run(); }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        // refreshes slowly so a row does not jump away under a finger
+        Runnable tick = new Runnable() {
+            @Override public void run() { fill.run(); handler.postDelayed(this, 4000); }
+        };
+        tick.run();
+
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("✓ = known")
+                .setView(box)
+                .setNeutralButton("All shown are known", (d, w) -> markKnown(new ArrayList<>(shown)))
+                .setNegativeButton("Close", null)
+                .create();
+        view.setOnItemClickListener((parent, v, position, id) -> {
+            Watcher.Device device = shown.get(position);
+            boolean is = known.has(device);
+            new AlertDialog.Builder(activity).setTitle(row(device))
+                    .setItems(new String[]{"Find it (warmer / colder)", is ? "Not known" : "Mark as known"}, (d, which) -> {
+                        if (which == 0) { dialog.dismiss(); find.accept(device); return; }
+                        known.set(device, !is);
+                        known.save();
+                        fill.run();
+                    })
+                    .show();
+        });
+        dialog.setOnDismissListener(d -> handler.removeCallbacks(tick));
+        dialog.show();
+    }
+
+    void showNew() {
+        List<Watcher.Device> fresh = new ArrayList<>();
+        int unnamed = 0, familiar = 0;
+        for (Watcher.Device d : heard()) {
+            if (known.has(d)) { familiar++; continue; }
+            fresh.add(d);
+            if (d.name.isEmpty()) unnamed++;
+        }
+        if (fresh.isEmpty()) { toast("Nothing new. " + familiar + " known devices heard"); return; }
+        fresh.sort((x, y) -> x.name.isEmpty() == y.name.isEmpty() ? y.strength - x.strength : x.name.isEmpty() ? 1 : -1);
+        String[] rows = new String[fresh.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = row(fresh.get(i));
+        new AlertDialog.Builder(activity)
+                .setTitle(rows.length + " new (" + unnamed + " unnamed), " + familiar + " known")
+                .setItems(rows, (d, i) -> find.accept(fresh.get(i)))
+                .setPositiveButton("Close", null)
+                .setNeutralButton("All are known", (d, w) -> markKnown(fresh))
+                .setNegativeButton("Full list", (d, w) -> showAll())
+                .show();
+    }
+
+    void chooseSeek() {
+        if (watcher.found.isEmpty()) { toast("Nothing heard yet. Start watching"); return; }
+        List<Watcher.Device> list = heard();
+        // unfamiliar things first, since those are the likely lost ones
+        list.sort((x, y) -> known.has(x) == known.has(y) ? y.strength - x.strength : known.has(x) ? 1 : -1);
+        String[] rows = new String[list.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = row(list.get(i));
+        new AlertDialog.Builder(activity).setTitle("Find which one?")
+                .setItems(rows, (d, i) -> find.accept(list.get(i)))
+                .show();
+    }
+}

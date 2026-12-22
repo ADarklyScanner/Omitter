@@ -61,7 +61,7 @@ final class Watcher implements SensorEventListener {
 
     static final class Device {
         final String kind, address;
-        String name = "";
+        String name = "", trait = "";
         int strength;
         long firstSeen, lastSeen;
         Device(String kind, String address) { this.kind = kind; this.address = address; }
@@ -78,6 +78,8 @@ final class Watcher implements SensorEventListener {
     interface Listener { void changed(int signal, float from, float to); }
 
     float sensitivity = 1; // higher notices smaller changes
+    final int camera, radio; // fed from outside, so they sit after the phone's own sensors
+    Clips clips;
     private final Context context;
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -130,6 +132,10 @@ final class Watcher implements SensorEventListener {
             sensorIndex.put(s, signals.size());
             add(s.getName().replace("-Uncalibrated", " (raw, uncorrected)"), "", 1);
         }
+        camera = signals.size();
+        add("Camera view", "", 10);
+        radio = signals.size();
+        add("Radio burst", "dB", 8);
     }
 
     private void add(String name, String unit, float floor) { signals.add(new Signal(name, unit, floor)); }
@@ -140,7 +146,7 @@ final class Watcher implements SensorEventListener {
         Signal g = signals.get(i);
         float floor = g.floor;
         if (i == LIGHT) floor = Math.max(floor, g.mean * 0.2f);
-        if (i > VOLTAGE) floor = Math.max(floor, Math.abs(g.mean) * 0.15f);
+        if (i > VOLTAGE && i != camera && i != radio) floor = Math.max(floor, Math.abs(g.mean) * 0.15f);
         return Math.max(floor, g.spread * 6) / sensitivity;
     }
 
@@ -150,8 +156,19 @@ final class Watcher implements SensorEventListener {
             if (result.getRssi() != 127) strongest = Math.max(strongest, result.getRssi());
             String name = result.getScanRecord() == null ? null : result.getScanRecord().getDeviceName();
             heard("Bluetooth", result.getDevice().getAddress(), name, result.getRssi());
+            trait(result);
         }
     };
+
+    private void trait(ScanResult result) {
+        Device d = found.get("Bluetooth" + result.getDevice().getAddress());
+        android.bluetooth.le.ScanRecord record = result.getScanRecord();
+        if (d == null || record == null || record.getManufacturerSpecificData() == null
+                || record.getManufacturerSpecificData().size() == 0) return;
+        String trait = Rules.trait(record.getManufacturerSpecificData().keyAt(0),
+                record.getManufacturerSpecificData().valueAt(0), String.valueOf(record.getServiceUuids()));
+        if (!trait.isEmpty()) d.trait = trait;
+    }
 
     // older-style Bluetooth (many headphones and speakers) needs its own search
     private final BroadcastReceiver classic = new BroadcastReceiver() {
@@ -251,6 +268,7 @@ final class Watcher implements SensorEventListener {
             while (running) {
                 int n = record.read(buf, 0, buf.length);
                 if (n <= 0) break;
+                if (clips != null) clips.add(buf, n);
                 double sum = 0;
                 for (int i = 0; i < n; i++) sum += (double) buf[i] * buf[i];
                 float db = (float) (20 * Math.log10(Math.sqrt(sum / n) + 1));
@@ -313,6 +331,9 @@ final class Watcher implements SensorEventListener {
         }
     };
 
+    /** A reading from the camera or the radio receiver. */
+    void external(int i, float x) { feed(i, x); }
+
     private void feed(int i, float x) {
         if (!running || Float.isNaN(x) || Float.isInfinite(x)) return;
         long t = SystemClock.elapsedRealtime();
@@ -325,7 +346,16 @@ final class Watcher implements SensorEventListener {
         float dt = Math.min(1f, (t - g.last) / 1000f);
         g.last = t;
         float off = Math.abs(x - g.mean);
-        if (t - g.first > 4000 && t > g.quietUntil && off > threshold(i)) {
+        boolean spike = i == camera || i == radio;
+        if (spike && x > g.mean && t - g.first > 4000 && off > threshold(i)) {
+            if (t > g.quietUntil) {
+                g.quietUntil = t + 2000;
+                g.changedAt = t;
+                listener.changed(i, g.mean, x);
+            }
+            return; // a burst must not become the new normal
+        }
+        if (!spike && t - g.first > 4000 && t > g.quietUntil && off > threshold(i)) {
             float before = g.mean;
             g.mean = x;
             g.quietUntil = t + 2000;

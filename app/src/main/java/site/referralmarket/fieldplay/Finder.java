@@ -49,11 +49,17 @@ final class Finder {
         report.setLength(0);
         report.append("Looking for what changes: ").append((which == MANUAL ? "what you saw" : watcher.signals.get(which).name)).append('\n');
         compare("All suspects", cause, (with, blank) -> {
-            if (!convincing(with, blank)) {
+            if (!Rules.convincing(with, blank)) {
                 finish("Could not repeat it. The change does not follow these outputs more often than doing nothing.");
-            } else {
-                trim(0);
+                return;
             }
+            compare("All suspects, second pass", cause, (again, quiet) -> {
+                if (!Rules.convincing(again, quiet)) {
+                    finish("Could not repeat it twice. The first pass was probably luck.");
+                } else {
+                    trim(0);
+                }
+            });
         });
     }
 
@@ -62,9 +68,6 @@ final class Finder {
         handler.removeCallbacksAndMessages(null);
     }
 
-    /** Needs at least 4 of 6, and at least 3 more than the blank trials. */
-    private static boolean convincing(int with, int blank) { return with >= 4 && with - blank >= 3; }
-
     /** Try removing each output; keep it out if the change still happens. */
     private void trim(int mode) {
         if (mode == Config.NAMES.length) { vary(0); return; }
@@ -72,7 +75,7 @@ final class Finder {
         Config without = cause.copy();
         without.mask &= ~(1 << mode);
         compare("Without " + Config.NAMES[mode], without, (with, blank) -> {
-            if (convincing(with, blank)) cause = without;
+            if (Rules.convincing(with, blank)) cause = without;
             trim(mode + 1);
         });
     }
@@ -112,7 +115,9 @@ final class Finder {
             return;
         }
         boolean live = order.get(index);
+        int each = QUIET_MS + (signal == MANUAL ? MANUAL_LIVE_MS + GRACE_MS : LIVE_MS);
         status.accept("Finding: " + label + ", trial " + (index + 1) + " of " + order.size()
+                + "\n" + Rules.progress(index, order.size()) + "  about " + (order.size() - index) * each / 1000 + " s left in this round\n"
                 + (signal == MANUAL ? ". Tap It happened when you notice it."
                 : ". Hold still.\nRunning now: " + (live ? config.names() : "nothing (blank)")));
         engine.stop();

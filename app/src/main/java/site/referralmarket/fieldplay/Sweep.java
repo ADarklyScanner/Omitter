@@ -70,7 +70,8 @@ final class Sweep {
             return;
         }
         Config c = steps.get(i);
-        status.accept("Sweeping: step " + (i + 1) + " of " + steps.size() + ". Hold still.");
+        status.accept("Sweeping: step " + (i + 1) + " of " + steps.size() + ". Hold still.\n"
+                + Rules.progress(i, steps.size()) + "  about " + (steps.size() - i) * (QUIET_MS + LIVE_MS) / 1000 + " s left");
         handler.postDelayed(() -> {
             reacted.clear();
             listening = true;

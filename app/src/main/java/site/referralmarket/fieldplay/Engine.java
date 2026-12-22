@@ -46,6 +46,7 @@ final class Engine {
     private final AudioManager audio;
     private final Vibrator vibrator;
     final NfcAdapter nfc;
+    boolean cameraBusy;
     private final CameraManager cameras;
     private final WifiManager wifi;
     private final List<Entry> history = new ArrayList<>();
@@ -163,7 +164,7 @@ final class Engine {
                 }
                 if (now.has(Config.NFC)) nfcField(phaseOn);
                 if (now.has(Config.BLUETOOTH)) bluetooth(phaseOn);
-                if (now.has(Config.TORCH)) torch(phaseOn);
+                if (now.has(Config.TORCH) && !cameraBusy) torch(phaseOn);
                 if (now.has(Config.SCREEN)) screen.flash(phaseOn, now.color, now.strength);
             } catch (Exception e) {
                 problem.accept("An output failed: " + e.getMessage());
@@ -185,7 +186,7 @@ final class Engine {
                 else nfc.disableReaderMode(activity);
             }
             if (now.has(Config.BLUETOOTH)) bluetooth(false);
-            if (now.has(Config.TORCH)) torch(false);
+            if (now.has(Config.TORCH) && !cameraBusy) torch(false);
         } catch (Exception e) {
             problem.accept("Could not switch an output off: " + e.getMessage());
         }

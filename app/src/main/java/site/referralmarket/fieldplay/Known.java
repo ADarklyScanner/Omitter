@@ -28,7 +28,8 @@ final class Known {
 
     boolean has(Watcher.Device d) {
         String name = byName(d);
-        return keys.contains(byAddress(d)) || (name != null && keys.contains(name));
+        return keys.contains(byAddress(d)) || (name != null && keys.contains(name))
+                || (!d.trait.isEmpty() && keys.contains("T|" + d.trait));
     }
 
     void set(Watcher.Device d, boolean known) {
@@ -36,7 +37,9 @@ final class Known {
         if (known) {
             keys.add(byAddress(d));
             if (name != null) keys.add(name);
+            if (!d.trait.isEmpty()) keys.add("T|" + d.trait);
         } else {
+            keys.remove("T|" + d.trait);
             keys.remove(byAddress(d));
             if (name != null) keys.remove(name);
         }

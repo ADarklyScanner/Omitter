@@ -1,0 +1,86 @@
+package site.referralmarket.fieldplay;
+
+import android.content.Context;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/** Every device ever heard, kept on the phone only. */
+final class History {
+    private static final int LIMIT = 5000;
+
+    private static final class Entry {
+        String name = "", first = "", last = "";
+        int days;
+    }
+
+    private final File file;
+    private final Map<String, Entry> entries = new HashMap<>();
+    private final Set<String> firstTime = new HashSet<>(); // never heard before this run
+    private boolean dirty;
+
+    History(Context context) {
+        file = new File(context.getFilesDir(), "devices.tsv");
+        if (!file.exists()) return;
+        try (BufferedReader in = new BufferedReader(new FileReader(file))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                String[] p = line.split("\t", -1);
+                if (p.length < 5) continue;
+                Entry e = new Entry();
+                e.first = p[1]; e.last = p[2]; e.days = Integer.parseInt(p[3]); e.name = p[4];
+                entries.put(p[0], e);
+            }
+        } catch (IOException | NumberFormatException ignored) { }
+    }
+
+    private static String key(Watcher.Device d) { return d.kind + "|" + d.address; }
+
+    private static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()); }
+
+    void heard(Watcher.Device d) {
+        String key = key(d), today = today();
+        Entry e = entries.get(key);
+        if (e == null) {
+            e = new Entry();
+            e.first = today;
+            entries.put(key, e);
+            firstTime.add(key);
+        }
+        if (!e.last.equals(today)) { e.days++; e.last = today; dirty = true; }
+        if (!d.name.isEmpty() && !d.name.equals(e.name)) { e.name = d.name; dirty = true; }
+    }
+
+    String note(Watcher.Device d) {
+        if (firstTime.contains(key(d))) return "first time ever";
+        Entry e = entries.get(key(d));
+        return e == null ? "" : "since " + e.first + ", " + e.days + (e.days == 1 ? " day" : " days");
+    }
+
+    void save() {
+        if (!dirty) return;
+        List<Map.Entry<String, Entry>> all = new ArrayList<>(entries.entrySet());
+        all.sort((a, b) -> b.getValue().last.compareTo(a.getValue().last));
+        try (PrintWriter out = new PrintWriter(file)) {
+            for (int i = 0; i < Math.min(LIMIT, all.size()); i++) {
+                Entry e = all.get(i).getValue();
+                out.println(all.get(i).getKey() + "\t" + e.first + "\t" + e.last + "\t" + e.days + "\t"
+                        + e.name.replace('\t', ' ').replace('\n', ' '));
+            }
+            dirty = false;
+        } catch (IOException ignored) { }
+    }
+
+    void clear() { entries.clear(); firstTime.clear(); dirty = false; file.delete(); }
+}
