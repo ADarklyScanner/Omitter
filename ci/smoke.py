@@ -112,7 +112,7 @@ ok &= tap('It happened'); ok &= tap('Stop all')
 ok &= tap('Watch'); ok &= tap('Sessions'); ok &= tap(' change', True)
 kept = find('During a test'); shot('17-kept')
 print('check: automatic test ran', testing, '| mark during a test kept', kept); ok &= testing and kept
-back(); back()
+back()
 ok &= tap('Home'); ok &= tap('Keep running'); ok &= tap('Start all'); time.sleep(5)
 adb('shell', 'input', 'keyevent', '3'); time.sleep(8)  # home button, app keeps running
 held = b'KeepService' in adb('shell', 'dumpsys', 'activity', 'services', APP, out=True)

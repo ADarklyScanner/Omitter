@@ -11,8 +11,10 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /** A few seconds of sound around a noise, kept on the phone. Off unless switched on. */
@@ -21,11 +23,16 @@ final class Clips {
 
     private final File folder;
     private final ArrayDeque<short[]> recent = new ArrayDeque<>();
-    private ByteArrayOutputStream taking;
-    private int left;
-    private File target;
+    private final List<Taking> taking = new ArrayList<>(); // sounds close together each get their own
     private MediaPlayer player;
     volatile boolean on;
+
+    private static final class Taking {
+        final File target;
+        final ByteArrayOutputStream sound = new ByteArrayOutputStream();
+        int left = AFTER;
+        Taking(File target) { this.target = target; }
+    }
 
     Clips(Context context) {
         folder = new File(context.getFilesDir(), "clips");
@@ -34,12 +41,13 @@ final class Clips {
 
     /** Called from the microphone thread. */
     synchronized void add(short[] chunk, int n) {
-        if (!on) { recent.clear(); taking = null; return; }
+        if (!on) { recent.clear(); taking.clear(); return; }
         short[] copy = Arrays.copyOf(chunk, n);
-        if (taking != null) {
-            write(taking, copy);
-            if (--left <= 0) { save(taking.toByteArray()); taking = null; }
+        for (Taking t : taking) {
+            write(t.sound, copy);
+            if (--t.left <= 0) save(t.target, t.sound.toByteArray());
         }
+        taking.removeIf(t -> t.left <= 0);
         recent.add(copy);
         if (recent.size() > BEFORE) recent.remove();
     }
@@ -50,18 +58,19 @@ final class Clips {
     }
 
     synchronized void trigger(long moment) {
-        if (!on || taking != null || of(moment).exists()) return;
-        target = of(moment);
-        taking = new ByteArrayOutputStream();
-        for (short[] chunk : recent) write(taking, chunk);
-        left = AFTER;
+        File target = of(moment);
+        if (!on || target.exists()) return;
+        for (Taking t : taking) if (t.target.equals(target)) return;
+        Taking next = new Taking(target);
+        for (short[] chunk : recent) write(next.sound, chunk);
+        taking.add(next);
     }
 
     private static void write(ByteArrayOutputStream out, short[] samples) {
         for (short s : samples) { out.write(s & 255); out.write((s >> 8) & 255); }
     }
 
-    private void save(byte[] data) {
+    private void save(File target, byte[] data) {
         ByteBuffer head = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
         head.put("RIFF".getBytes()).putInt(36 + data.length).put("WAVEfmt ".getBytes()).putInt(16)
                 .putShort((short) 1).putShort((short) 1).putInt(RATE).putInt(RATE * 2)
