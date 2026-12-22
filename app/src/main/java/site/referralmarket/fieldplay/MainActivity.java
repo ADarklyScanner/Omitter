@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
             bar.addView(tells[i], Look.cell(this, 0, 1));
         }
         page.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        button(page, "It happened", this::happened);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -415,6 +416,18 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    /** A change only the person can notice. */
+    private void happened() {
+        if (finder.running()) { finder.changed(Finder.MANUAL); return; }
+        Config suspect = engine.recent(10000);
+        String text = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "  It happened (marked by you)";
+        changes.add(0, new Change(Finder.MANUAL, text, suspect));
+        if (changes.size() > 100) changes.remove(changes.size() - 1);
+        lastChange.setText(text + "\nRunning: " + suspect.names());
+        save(text + " | running: " + suspect.describe());
+        toast(suspect.mask == 0 ? "Marked. Nothing was running" : "Marked: " + suspect.names());
+    }
+
     private void showChanges() {
         if (changes.isEmpty()) { toast("No changes noticed yet"); return; }
         String[] rows = new String[changes.size()];
@@ -427,13 +440,17 @@ public class MainActivity extends Activity {
 
     private void confirmFind(Change change) {
         if (change.suspect.mask == 0) { toast("Nothing was running then"); return; }
-        if (!watcher.running()) { toast("Start watching first"); return; }
+        if (change.signal != Finder.MANUAL && !watcher.running()) { toast("Start watching first"); return; }
         if (change.suspect.has(Config.COIL) && engine.plugged() == null) { showHowTo(); return; }
         new AlertDialog.Builder(this)
                 .setTitle("Find the cause")
                 .setMessage(change.text + "\n\nSuspects: " + change.suspect.describe()
-                        + "\n\nIt repeats them many times, mixed with blank runs. Each test takes 2 minutes and "
-                        + "the whole search can take 20 or more. Leave the phone where it was and keep this screen open.")
+                        + "\n\nIt repeats them many times, mixed with blank runs. "
+                        + (change.signal == Finder.MANUAL
+                        ? "Tap It happened each time you notice it, or tap the screen while it is flashing. "
+                        + "Each test takes about 3 minutes and the whole search can take 30 or more. "
+                        : "Each test takes 2 minutes and the whole search can take 20 or more. ")
+                        + "Leave the phone where it was and keep this screen open.")
                 .setPositiveButton("Start", (d, w) -> {
                     stopAll();
                     finder.start(change.signal, change.suspect);
@@ -458,7 +475,8 @@ public class MainActivity extends Activity {
         if (flash == null) {
             flash = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
             flashView = new View(this);
-            flashView.setOnClickListener(v -> stopAll()); // tap the screen to stop
+            // tap to stop; while you are the sensor, a tap marks it instead (Back still stops)
+            flashView.setOnClickListener(v -> { if (finder.manual()) happened(); else stopAll(); });
             flash.setContentView(flashView);
             flash.setOnCancelListener(d -> stopAll());
             flash.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

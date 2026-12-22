@@ -13,7 +13,8 @@ import java.util.function.Consumer;
  * Then drops outputs that are not needed and tries different settings.
  */
 final class Finder {
-    private static final int TRIALS = 6, QUIET_MS = 4000, LIVE_MS = 6000;
+    static final int MANUAL = -1; // changes only the person can see or hear
+    private static final int TRIALS = 6, QUIET_MS = 4000, LIVE_MS = 6000, MANUAL_LIVE_MS = 10000, GRACE_MS = 1500;
 
     private final Engine engine;
     private final Watcher watcher;
@@ -33,6 +34,8 @@ final class Finder {
 
     boolean running() { return running; }
 
+    boolean manual() { return running && signal == MANUAL; }
+
     void changed(int which) { if (which == signal) hit = true; }
 
     void start(int which, Config suspect) {
@@ -41,7 +44,7 @@ final class Finder {
         signal = which;
         cause = suspect.copy();
         report.setLength(0);
-        report.append("Looking for what changes: ").append(watcher.signals.get(which).name).append('\n');
+        report.append("Looking for what changes: ").append((which == MANUAL ? "what you saw" : watcher.signals.get(which).name)).append('\n');
         compare("All suspects", cause, (with, blank) -> {
             if (!convincing(with, blank)) {
                 finish("Could not repeat it. The change does not follow these outputs more often than doing nothing.");
@@ -106,16 +109,20 @@ final class Finder {
             return;
         }
         boolean live = order.get(index);
-        status.accept("Finding: " + label + ", trial " + (index + 1) + " of " + order.size() + ". Hold still.");
+        status.accept("Finding: " + label + ", trial " + (index + 1) + " of " + order.size()
+                + (signal == MANUAL ? ". Tap It happened when you notice it." : ". Hold still."));
         engine.stop();
         handler.postDelayed(() -> {
             hit = false;
             if (live) engine.apply(config);
             handler.postDelayed(() -> {
-                if (hit) hits[live ? 0 : 1]++;
                 engine.stop();
-                trial(label, config, order, index + 1, hits, result);
-            }, LIVE_MS);
+                // a late reaction still counts
+                handler.postDelayed(() -> {
+                    if (hit) hits[live ? 0 : 1]++;
+                    trial(label, config, order, index + 1, hits, result);
+                }, signal == MANUAL ? GRACE_MS : 0);
+            }, signal == MANUAL ? MANUAL_LIVE_MS : LIVE_MS);
         }, QUIET_MS);
     }
 
