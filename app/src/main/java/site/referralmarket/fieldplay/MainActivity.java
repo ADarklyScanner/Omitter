@@ -514,7 +514,6 @@ public class MainActivity extends Activity {
         if (signal == Watcher.MOVE || signal == Watcher.TURN) return c.has(Config.VIBRATE);
         if (signal == Watcher.SOUND) return c.has(Config.SPEAKER) || c.has(Config.VIBRATE);
         if (signal == Watcher.LIGHT) return c.has(Config.SCREEN) || c.has(Config.TORCH);
-        if (signal == Watcher.BLUETOOTH || signal == Watcher.WIFI) return c.has(Config.HOTSPOT);
         return false;
     }
 

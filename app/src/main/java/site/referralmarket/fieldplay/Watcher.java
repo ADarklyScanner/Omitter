@@ -146,7 +146,7 @@ final class Watcher implements SensorEventListener {
     private final ScanCallback scan = new ScanCallback() {
         @Override public void onScanResult(int type, ScanResult result) {
             devices.put(result.getDevice().getAddress(), SystemClock.elapsedRealtime());
-            strongest = Math.max(strongest, result.getRssi());
+            if (result.getRssi() != 127) strongest = Math.max(strongest, result.getRssi());
             String name = result.getScanRecord() == null ? null : result.getScanRecord().getDeviceName();
             heard("Bluetooth", result.getDevice().getAddress(), name, result.getRssi());
         }
@@ -165,6 +165,7 @@ final class Watcher implements SensorEventListener {
 
     private void heard(String kind, String address, String name, int strength) {
         if (!running) return;
+        if (strength == 127) strength = -100;
         long t = SystemClock.elapsedRealtime();
         Device d = found.get(kind + address);
         boolean fresh = d == null;
