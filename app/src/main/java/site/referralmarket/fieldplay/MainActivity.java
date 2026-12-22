@@ -121,7 +121,8 @@ public class MainActivity extends Activity {
             if (turn % 10 == 0) { paintExtras(); updateService(); }
             if (turn % 300 == 299) saveHistory();
             if (turn % 10 == 0) autoNext();
-            if (turn++ % 5 == 0) { paintSignals(); paintTells(); }
+            if (turn % 10 == 0) paintSignals(); // once a second is as fast as anyone can read
+            if (turn++ % 5 == 0) paintTells();
             handler.postDelayed(this, 100);
         }
     };

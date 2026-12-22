@@ -10,7 +10,7 @@ def adb(*args, out=False):
     return r.stdout if out else r.returncode
 
 def screen():
-    for attempt in range(4):
+    for attempt in range(8):
         adb('shell', 'rm', '-f', '/sdcard/ui.xml')
         said = adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', out=True)
         xml = adb('exec-out', 'cat', '/sdcard/ui.xml', out=True).decode(errors='ignore')
