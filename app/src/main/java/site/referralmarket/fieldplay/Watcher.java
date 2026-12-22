@@ -3,6 +3,10 @@ package site.referralmarket.fieldplay;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.le.ScanSettings;
+import android.content.BroadcastReceiver;
+import java.util.function.Consumer;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
@@ -53,6 +57,19 @@ final class Watcher implements SensorEventListener {
         long first, last, quietUntil, changedAt;
         Signal(String name, String unit, float floor) { this.name = name; this.unit = unit; this.floor = floor; }
     }
+
+    static final class Device {
+        final String kind, address;
+        String name = "";
+        int strength;
+        long firstSeen, lastSeen;
+        Device(String kind, String address) { this.kind = kind; this.address = address; }
+    }
+
+    /** Everything heard since watching started. */
+    final Map<String, Device> found = new HashMap<>();
+    Consumer<Device> arrival = d -> { };
+    private long lastDiscovery;
 
     final List<Signal> signals = new ArrayList<>();
     private final Map<Sensor, Integer> sensorIndex = new HashMap<>();
@@ -130,8 +147,37 @@ final class Watcher implements SensorEventListener {
         @Override public void onScanResult(int type, ScanResult result) {
             devices.put(result.getDevice().getAddress(), SystemClock.elapsedRealtime());
             strongest = Math.max(strongest, result.getRssi());
+            String name = result.getScanRecord() == null ? null : result.getScanRecord().getDeviceName();
+            heard("Bluetooth", result.getDevice().getAddress(), name, result.getRssi());
         }
     };
+
+    // older-style Bluetooth (many headphones and speakers) needs its own search
+    private final BroadcastReceiver classic = new BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        @Override public void onReceive(Context c, Intent intent) {
+            BluetoothDevice d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if (d == null) return;
+            String name = allowed(Manifest.permission.BLUETOOTH_CONNECT) ? d.getName() : null;
+            heard("Bluetooth", d.getAddress(), name, intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, (short) -100));
+        }
+    };
+
+    private void heard(String kind, String address, String name, int strength) {
+        if (!running) return;
+        long t = SystemClock.elapsedRealtime();
+        Device d = found.get(kind + address);
+        boolean fresh = d == null;
+        if (fresh) {
+            d = new Device(kind, address);
+            d.firstSeen = t;
+            found.put(kind + address, d);
+        }
+        if (name != null && !name.isEmpty()) d.name = name;
+        d.strength = strength;
+        d.lastSeen = t;
+        if (fresh) arrival.accept(d);
+    }
 
     @SuppressLint("MissingPermission")
     void start() {
@@ -139,6 +185,9 @@ final class Watcher implements SensorEventListener {
         running = true;
         startedAt = SystemClock.elapsedRealtime();
         for (Signal g : signals) { g.seen = false; g.changedAt = 0; }
+        found.clear();
+        lastDiscovery = 0;
+        context.registerReceiver(classic, new IntentFilter(BluetoothDevice.ACTION_FOUND));
         SensorManager sensors = context.getSystemService(SensorManager.class);
         for (Sensor sensor : sensorIndex.keySet()) {
             sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);
@@ -153,7 +202,10 @@ final class Watcher implements SensorEventListener {
         if (allowed(Manifest.permission.BLUETOOTH_SCAN)) {
             BluetoothAdapter adapter = context.getSystemService(BluetoothManager.class).getAdapter();
             scanner = adapter != null && adapter.isEnabled() ? adapter.getBluetoothLeScanner() : null;
-            if (scanner != null) scanner.startScan(scan);
+            if (scanner != null) {
+                scanner.startScan(null, new ScanSettings.Builder()
+                        .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan);
+            }
         }
         if (allowed(Manifest.permission.RECORD_AUDIO)) listen();
         lastWifiScan = 0;
@@ -165,6 +217,9 @@ final class Watcher implements SensorEventListener {
         if (!running) return;
         running = false;
         handler.removeCallbacks(poll);
+        context.unregisterReceiver(classic);
+        BluetoothAdapter bluetooth = context.getSystemService(BluetoothManager.class).getAdapter();
+        if (bluetooth != null && allowed(Manifest.permission.BLUETOOTH_SCAN)) bluetooth.cancelDiscovery();
         context.getSystemService(SensorManager.class).unregisterListener(this);
         try { if (scanner != null) scanner.stopScan(scan); } catch (IllegalStateException ignored) { }
         devices.clear();
@@ -213,14 +268,23 @@ final class Watcher implements SensorEventListener {
                 if (t - startedAt > 10000) feed(BLUETOOTH, devices.size());
                 if (strongest > -200) { feed(BT_STRENGTH, strongest); strongest = -200; }
             }
+            BluetoothAdapter bluetooth = context.getSystemService(BluetoothManager.class).getAdapter();
+            if (bluetooth != null && bluetooth.isEnabled() && allowed(Manifest.permission.BLUETOOTH_SCAN)
+                    && t - lastDiscovery > 30000) {
+                bluetooth.startDiscovery();
+                lastDiscovery = t;
+            }
             if (allowed(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
                 if (t - lastWifiScan > 31000) { wifi.startScan(); lastWifiScan = t; } // Android limits scans
                 if (t - startedAt > 3000) {
-                    List<android.net.wifi.ScanResult> found = wifi.getScanResults();
-                    feed(WIFI, found.size());
+                    List<android.net.wifi.ScanResult> nets = wifi.getScanResults();
+                    if (!nets.isEmpty()) feed(WIFI, nets.size()); // nothing yet is not a change
                     int best = -200;
-                    for (android.net.wifi.ScanResult r : found) best = Math.max(best, r.level);
+                    for (android.net.wifi.ScanResult r : nets) {
+                        best = Math.max(best, r.level);
+                        heard("Wi-Fi", r.BSSID, r.SSID, r.level);
+                    }
                     if (best > -200) feed(WIFI_STRENGTH, best);
                 }
             }

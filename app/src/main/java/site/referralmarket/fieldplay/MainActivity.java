@@ -62,7 +62,9 @@ public class MainActivity extends Activity {
     private Finder finder;
     private Sweep sweep;
     private int runSec, meter = Watcher.MAGNETIC;
-    private Button watchButton, allButton;
+    private Button watchButton, allButton, devicesButton;
+    private TextView summary;
+    private boolean showAll, asked, startAllPending;
     private final TextView[] tells = new TextView[4];
     private TextView[] tiles;
     private long lastOutputChange, watchStarted;
@@ -86,15 +88,20 @@ public class MainActivity extends Activity {
         }
     };
 
+    /** Quiet unless something changed: steady signals stay hidden until asked for. */
     private void paintSignals() {
         long now = SystemClock.elapsedRealtime();
+        int steady = 0, changed = 0;
         for (int i = 0; i < tiles.length; i++) {
             Watcher.Signal g = watcher.signals.get(i);
             boolean live = watcher.running() && g.seen;
             long since = now - g.changedAt;
-            int color = !live ? Look.GREY : g.changedAt > 0 && since < 8000 ? Look.RED
-                    : g.changedAt > 0 && since < 20000 ? Look.AMBER : Look.GREEN;
-            tiles[i].setText(g.name + "\n" + (live ? String.format(Locale.US, "%.2f %s", g.value, g.unit) : "—"));
+            boolean recent = live && g.changedAt > 0 && since < 20000;
+            int color = !live ? Look.GREY : recent && since < 8000 ? Look.RED : recent ? Look.AMBER : Look.GREY;
+            if (recent) changed++; else if (live) steady++;
+            tiles[i].setVisibility(showAll || recent || (live && i == meter) ? View.VISIBLE : View.GONE);
+            if (tiles[i].getVisibility() == View.GONE) continue;
+            tiles[i].setText(g.name + "   " + (live ? String.format(Locale.US, "%.2f %s", g.value, g.unit) : "—"));
             Integer old = (Integer) tiles[i].getTag();
             int key = color + (i == meter ? 1 : 0);
             if (old == null || old != key) {
@@ -102,6 +109,25 @@ public class MainActivity extends Activity {
                 Look.press(this, tiles[i], color == Look.RED ? 0xE65A1F1F : Look.CARD, color, i == meter ? 3 : 1.5f);
             }
         }
+        summary.setText(watcher.running() ? changed + " changed   •   " + steady + " steady" : "Not watching");
+        devicesButton.setText("Devices heard: " + watcher.found.size());
+    }
+
+    private void showDevices() {
+        if (watcher.found.isEmpty()) { toast("Nothing heard yet. Start watching"); return; }
+        long now = SystemClock.elapsedRealtime();
+        List<Watcher.Device> list = new ArrayList<>(watcher.found.values());
+        list.sort((x, y) -> y.strength - x.strength);
+        String[] rows = new String[list.size()];
+        for (int i = 0; i < rows.length; i++) {
+            Watcher.Device d = list.get(i);
+            String near = d.strength > -55 ? "very close" : d.strength > -70 ? "near" : d.strength > -85 ? "far" : "faint";
+            String age = now - d.lastSeen > 30000 ? "  (gone quiet)" : now - d.firstSeen < 20000 ? "  NEW" : "";
+            rows[i] = (d.name.isEmpty() ? "Unnamed" : d.name) + age + "\n" + d.kind + "  •  " + near
+                    + " (" + d.strength + " dBm)  •  " + d.address;
+        }
+        new AlertDialog.Builder(this).setTitle(rows.length + " heard, closest first")
+                .setItems(rows, null).setPositiveButton("Close", null).show();
     }
 
     /** The phone's own tells. Red means wait. */
@@ -121,7 +147,9 @@ public class MainActivity extends Activity {
         long wait = 0;
         if (watcher.running()) {
             long latest = lastOutputChange;
-            for (Watcher.Signal g : watcher.signals) latest = Math.max(latest, g.changedAt);
+            // only outputs and handling count, so high sensitivity cannot hold this red forever
+            latest = Math.max(latest, watcher.signals.get(Watcher.MOVE).changedAt);
+            latest = Math.max(latest, watcher.signals.get(Watcher.TURN).changedAt);
             wait = Math.max(latest + 8000 - now, watchStarted + 10000 - now);
         }
         if (!watcher.running()) tell(2, "Senses\noff", Look.GREY);
@@ -142,6 +170,8 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         engine = new Engine(this, this::showFlash, this::toast);
         watcher = new Watcher(this, this::noticed);
+        watcher.arrival = d -> save("Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
+                + " " + d.address + " (" + d.strength + " dBm)");
         finder = new Finder(engine, watcher, text -> status.setText(text), this::found);
         sweep = new Sweep(engine, watcher, text -> status.setText(text), report -> { stopAll(); found(report); });
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -226,27 +256,36 @@ public class MainActivity extends Activity {
 
         root.addView(Look.heading(this, "SIGNALS"));
         watchButton = button(root, "Start watching", this::watch);
+        devicesButton = button(root, "Devices heard: 0", this::showDevices);
+        summary = text(root, "Not watching");
         reading = text(root, "");
         graph = new Graph(this);
         root.addView(graph, new LinearLayout.LayoutParams(-1, Look.dp(this, 130)));
-        slider(root, 30, 10, p -> watcher.sensitivity = Math.max(1, p) / 10f,
+        slider(root, 50, 20, p -> watcher.sensitivity = Math.max(1, p) / 10f,
                 () -> "Sensitivity: " + watcher.sensitivity);
         lastChange = text(root, "");
         button(root, "Sweep", this::startSweep);
         button(root, "Changes / find the cause", this::showChanges);
         button(root, "Share log", this::shareLog);
 
+        Button[] all = new Button[1];
+        all[0] = button(root, "Show all signals", () -> {
+            showAll = !showAll;
+            all[0].setText(showAll ? "Show only changes" : "Show all signals");
+            paintSignals();
+        });
+
         tiles = new TextView[watcher.signals.size()];
         for (int i = 0; i < tiles.length; i++) {
             final int signal = i;
-            if (i % 2 == 0) row = row(root);
             tiles[i] = Look.text(this, "", 13, Look.CREAM);
             tiles[i].setGravity(Gravity.CENTER);
             tiles[i].setPadding(Look.dp(this, 6), Look.dp(this, 10), Look.dp(this, 6), Look.dp(this, 10));
             tiles[i].setOnClickListener(v -> { meter = signal; reading.setText(""); graph.clear(); });
-            row.addView(tiles[i], Look.cell(this, 0, 1));
+            LinearLayout.LayoutParams each = new LinearLayout.LayoutParams(-1, -2);
+            each.setMargins(Look.dp(this, 4), Look.dp(this, 3), Look.dp(this, 4), Look.dp(this, 3));
+            root.addView(tiles[i], each);
         }
-        if (tiles.length % 2 == 1) row.addView(new View(this), Look.cell(this, 0, 1));
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
@@ -309,18 +348,34 @@ public class MainActivity extends Activity {
     /** Everything that can run right now. Screen flash is left out because it hides the app. */
     private void startAll() {
         List<String> missing = new ArrayList<>();
+        if (!watcher.running()) {
+            for (String p : new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_SCAN,
+                    Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}) {
+                if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+            }
+        }
         String[] needed = Build.VERSION.SDK_INT >= 33
                 ? new String[]{Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.NEARBY_WIFI_DEVICES}
                 : new String[]{Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION};
         for (String p : needed) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
-        if (!missing.isEmpty()) { requestPermissions(missing.toArray(new String[0]), 1); return; }
+        // ask once; after that, run with whatever was allowed
+        if (!missing.isEmpty() && !asked) {
+            asked = true;
+            startAllPending = true;
+            requestPermissions(missing.toArray(new String[0]), 1);
+            return;
+        }
+        if (!watcher.running()) startWatching();
         BluetoothAdapter adapter = getSystemService(BluetoothManager.class).getAdapter();
-        config.mask = 1 << Config.SPEAKER | 1 << Config.TORCH | 1 << Config.HOTSPOT;
+        config.mask = 1 << Config.SPEAKER | 1 << Config.TORCH;
+        if (Build.VERSION.SDK_INT >= 33 ? granted(Manifest.permission.NEARBY_WIFI_DEVICES)
+                : granted(Manifest.permission.ACCESS_FINE_LOCATION)) config.mask |= 1 << Config.HOTSPOT;
         if (engine.plugged() != null) config.mask |= 1 << Config.COIL;
         if (engine.hasVibrator()) config.mask |= 1 << Config.VIBRATE;
         if (engine.nfc != null && engine.nfc.isEnabled()) config.mask |= 1 << Config.NFC;
-        if (adapter != null && adapter.isEnabled()) config.mask |= 1 << Config.BLUETOOTH;
+        if (adapter != null && adapter.isEnabled() && granted(Manifest.permission.BLUETOOTH_ADVERTISE)) config.mask |= 1 << Config.BLUETOOTH;
         for (int i = 0; i < buttons.length; i++) paint(i);
         changedSettings();
     }
@@ -379,6 +434,10 @@ public class MainActivity extends Activity {
     }
 
     /** Requests anything missing. Returns true if it had to ask. */
+    private boolean granted(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private boolean ask(String... permissions) {
         for (String p : permissions) {
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
@@ -398,6 +457,7 @@ public class MainActivity extends Activity {
             return;
         }
         String[] wanted = {Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
                 Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
         if (!ask(wanted)) startWatching();
     }
@@ -411,6 +471,7 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         if (permissions.length == 0) return;
+        if (startAllPending) { startAllPending = false; startAll(); return; }
         boolean watching = false;
         for (String p : permissions) watching |= p.equals(Manifest.permission.RECORD_AUDIO);
         if (watching) startWatching(); // watches with whatever was allowed
