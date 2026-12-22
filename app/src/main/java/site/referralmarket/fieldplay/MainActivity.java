@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     private Watcher watcher;
     private Finder finder;
     private int runSec, meter = Watcher.MAGNETIC;
-    private Button watchButton;
+    private Button watchButton, allButton;
     private final TextView[] tells = new TextView[4];
     private TextView[] tiles;
     private long lastOutputChange, watchStarted;
@@ -199,7 +199,7 @@ public class MainActivity extends Activity {
             paint(i);
         }
         status = text(root, "");
-        button(root, "Stop all", this::stopAll);
+        allButton = button(root, "Start all", () -> { if (config.mask != 0 || finder.running()) stopAll(); else startAll(); });
 
         root.addView(Look.heading(this, "TIMING AND TONE"));
         slider(root, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On: " + config.onMs + " ms");
@@ -303,6 +303,25 @@ public class MainActivity extends Activity {
         changedSettings();
     }
 
+    /** Everything that can run right now. Screen flash is left out because it hides the app. */
+    private void startAll() {
+        List<String> missing = new ArrayList<>();
+        String[] needed = Build.VERSION.SDK_INT >= 33
+                ? new String[]{Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.NEARBY_WIFI_DEVICES}
+                : new String[]{Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION};
+        for (String p : needed) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+        if (!missing.isEmpty()) { requestPermissions(missing.toArray(new String[0]), 1); return; }
+        BluetoothAdapter adapter = getSystemService(BluetoothManager.class).getAdapter();
+        config.mask = 1 << Config.SPEAKER | 1 << Config.TORCH | 1 << Config.HOTSPOT;
+        if (engine.plugged() != null) config.mask |= 1 << Config.COIL;
+        if (engine.hasVibrator()) config.mask |= 1 << Config.VIBRATE;
+        if (engine.nfc != null && engine.nfc.isEnabled()) config.mask |= 1 << Config.NFC;
+        if (adapter != null && adapter.isEnabled()) config.mask |= 1 << Config.BLUETOOTH;
+        for (int i = 0; i < buttons.length; i++) paint(i);
+        changedSettings();
+    }
+
     private void changedSettings() {
         if (finder.running()) return;
         engine.apply(config);
@@ -319,6 +338,7 @@ public class MainActivity extends Activity {
         config.mask = 0;
         engine.stop();
         for (int i = 0; i < buttons.length; i++) paint(i);
+        allButton.setText("Start all");
         status.setText("");
         keepScreenOn();
     }
@@ -547,6 +567,7 @@ public class MainActivity extends Activity {
 
     private void paint(int mode) {
         boolean on = config.has(mode);
+        if (allButton != null) allButton.setText(config.mask != 0 ? "Stop all" : "Start all");
         buttons[mode].setText(Config.NAMES[mode] + (on ? "\nON" : "\noff"));
         buttons[mode].setTextColor(on ? Look.CREAM : 0xFFC9D9D4);
         Look.press(this, buttons[mode], on ? Look.TEAL : Look.CARD, on ? Look.GOLD : 0x60D9B66F, on ? 3 : 1);
