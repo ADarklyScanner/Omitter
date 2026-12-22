@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private Engine engine;
     private Watcher watcher;
     private Finder finder;
+    private Sweep sweep;
     private int runSec, meter = Watcher.MAGNETIC;
     private Button watchButton, allButton;
     private final TextView[] tells = new TextView[4];
@@ -142,6 +143,7 @@ public class MainActivity extends Activity {
         engine = new Engine(this, this::showFlash, this::toast);
         watcher = new Watcher(this, this::noticed);
         finder = new Finder(engine, watcher, text -> status.setText(text), this::found);
+        sweep = new Sweep(engine, watcher, text -> status.setText(text), report -> { stopAll(); found(report); });
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         buildScreen();
         getSystemService(AudioManager.class).registerAudioDeviceCallback(new AudioDeviceCallback() {
@@ -230,6 +232,7 @@ public class MainActivity extends Activity {
         slider(root, 30, 10, p -> watcher.sensitivity = Math.max(1, p) / 10f,
                 () -> "Sensitivity: " + watcher.sensitivity);
         lastChange = text(root, "");
+        button(root, "Sweep", this::startSweep);
         button(root, "Changes / find the cause", this::showChanges);
         button(root, "Share log", this::shareLog);
 
@@ -296,7 +299,7 @@ public class MainActivity extends Activity {
     }
 
     private void toggle(int mode) {
-        if (finder.running()) { stopAll(); return; }
+        if (finder.running() || sweep.running()) { stopAll(); return; }
         if (!config.has(mode) && !ready(mode)) return;
         config.mask ^= 1 << mode;
         paint(mode);
@@ -323,7 +326,7 @@ public class MainActivity extends Activity {
     }
 
     private void changedSettings() {
-        if (finder.running()) return;
+        if (finder.running() || sweep.running()) return;
         engine.apply(config);
         lastOutputChange = SystemClock.elapsedRealtime();
         handler.removeCallbacks(timeUp);
@@ -333,6 +336,7 @@ public class MainActivity extends Activity {
 
     private void stopAll() {
         finder.cancel();
+        sweep.cancel();
         handler.removeCallbacks(timeUp);
         if (config.mask != 0) lastOutputChange = SystemClock.elapsedRealtime();
         config.mask = 0;
@@ -344,7 +348,7 @@ public class MainActivity extends Activity {
     }
 
     private void keepScreenOn() {
-        if (config.mask != 0 || watcher.running() || finder.running()) {
+        if (config.mask != 0 || watcher.running() || finder.running() || sweep.running()) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -415,6 +419,7 @@ public class MainActivity extends Activity {
 
     private void noticed(int signal, float from, float to) {
         finder.changed(signal);
+        sweep.changed(signal);
         if (finder.running()) return;
         Config suspect = engine.recent(10000);
         Watcher.Signal g = watcher.signals.get(signal);
@@ -446,6 +451,16 @@ public class MainActivity extends Activity {
         lastChange.setText(text + "\nRunning: " + suspect.names());
         save(text + " | running: " + suspect.describe());
         toast(suspect.mask == 0 ? "Marked. Nothing was running" : "Marked: " + suspect.names());
+    }
+
+    private void startSweep() {
+        if (!watcher.running()) { toast("Start watching first"); return; }
+        if (config.mask == 0) { toast("Turn on the outputs to sweep first"); return; }
+        finder.cancel();
+        handler.removeCallbacks(timeUp);
+        sweep.start(config);
+        status.setText("Sweeping. Stop all ends it.");
+        keepScreenOn();
     }
 
     private void showChanges() {
