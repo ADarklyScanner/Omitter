@@ -957,6 +957,7 @@ public class MainActivity extends Activity {
     };
 
     private void showStatus(String text) {
+        if (autoTesting() && !text.isEmpty()) text += "\nTap this box to skip.";
         status.setText(testing == null || text.isEmpty() ? text : "NOW TESTING\n" + testing.text + "\n\n" + text);
         status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
@@ -986,7 +987,6 @@ public class MainActivity extends Activity {
                 c.verdict = "▶ testing now";
                 handler.removeCallbacks(timeUp);
                 finder.start(c.signal, c.suspect);
-                showStatus(status.getText() + "\nTap this box to skip.");
                 keepScreenOn();
                 renderLog();
                 return;
