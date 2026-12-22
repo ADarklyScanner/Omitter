@@ -28,6 +28,7 @@ import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -277,7 +278,9 @@ final class Watcher implements SensorEventListener {
             }
             if (allowed(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
-                if (t - lastWifiScan > 31000) { wifi.startScan(); lastWifiScan = t; } // Android limits scans
+                // Android limits scans unless "Wi-Fi scan throttling" is off in Developer options
+                long gap = Build.VERSION.SDK_INT >= 30 && !wifi.isScanThrottleEnabled() ? 5000 : 31000;
+                if (t - lastWifiScan > gap) { wifi.startScan(); lastWifiScan = t; }
                 if (t - startedAt > 3000) {
                     List<android.net.wifi.ScanResult> nets = wifi.getScanResults();
                     if (!nets.isEmpty()) feed(WIFI, nets.size()); // nothing yet is not a change

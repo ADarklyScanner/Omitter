@@ -52,7 +52,7 @@ final class Engine {
     private Config now = new Config();
     private BluetoothLeAdvertiser advertiser;
     private WifiManager.LocalOnlyHotspotReservation hotspot;
-    private boolean phaseOn, hotspotOn, hotspotWanted;
+    private boolean phaseOn, hotspotOn, hotspotWanted, hotspotPending;
     private int hotspotRun;
     private long nextAt;
 
@@ -245,24 +245,29 @@ final class Engine {
         @Override public void run() {
             if (!hotspotWanted) return;
             hotspotOn = !hotspotOn;
-            if (hotspotOn) openHotspot(); else closeHotspot();
+            if (hotspotOn) openHotspot(); else closeHotspot(); // a late start is closed on arrival
             handler.postDelayed(this, Math.max(hotspotOn ? now.onMs : now.offMs, HOTSPOT_MIN_MS));
         }
     };
 
     private void openHotspot() {
         final int run = ++hotspotRun;
+        if (hotspotPending || hotspot != null) return; // still waiting on the last one
+        hotspotPending = true;
         try {
             wifi.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
                 @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
-                    if (run == hotspotRun) hotspot = reservation; else reservation.close();
+                    hotspotPending = false;
+                    if (hotspotWanted && hotspotOn) hotspot = reservation; else reservation.close();
                 }
                 @Override public void onFailed(int reason) {
+                    hotspotPending = false;
                     problem.accept("Hotspot could not start (error " + reason + ")");
                 }
             }, handler);
         } catch (IllegalStateException | SecurityException e) {
-            problem.accept("Hotspot could not start: allow permissions and turn Location on");
+            hotspotPending = false;
+            problem.accept("Hotspot could not start: " + e.getMessage());
         }
     }
 

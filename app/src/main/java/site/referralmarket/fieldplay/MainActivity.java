@@ -651,7 +651,8 @@ public class MainActivity extends Activity {
     private boolean checkable(int signal) {
         if (signal >= Watcher.BLUETOOTH && signal <= Watcher.VOLTAGE) return false;
         String name = watcher.signals.get(signal).name;
-        return !name.contains("Uncalibrated") && !name.equals("linear_acceleration");
+        return !name.contains("Uncalibrated") && !name.equals("linear_acceleration")
+                && !name.contains("Light Strm");
     }
 
     /** Re-tests the oldest unchecked change, one signal at a time, while outputs are on. */
@@ -887,7 +888,7 @@ public class MainActivity extends Activity {
         try (BufferedReader in = new BufferedReader(new FileReader(log()))) {
             for (String line; (line = in.readLine()) != null; ) {
                 lines.add(line);
-                if (lines.size() > 500) lines.remove(0);
+                if (lines.size() > 1500) lines.remove(0);
             }
         } catch (IOException e) {
             toast("Could not read the log");
