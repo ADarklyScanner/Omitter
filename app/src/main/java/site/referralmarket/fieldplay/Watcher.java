@@ -14,7 +14,6 @@ import android.bluetooth.le.ScanResult;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -98,6 +97,8 @@ final class Watcher implements SensorEventListener {
         @Override public void onLocationChanged(Location l) { }
         @Override public void onProviderEnabled(String provider) { }
         @Override public void onProviderDisabled(String provider) { }
+        @SuppressWarnings("deprecation")
+        @Override public void onStatusChanged(String provider, int status, android.os.Bundle extras) { }
     };
 
     Watcher(Context context, Listener listener) {
@@ -252,7 +253,7 @@ final class Watcher implements SensorEventListener {
     }
 
     private boolean allowed(String permission) {
-        return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+        return Compat.granted(context, permission);
     }
 
     @SuppressLint("MissingPermission")
@@ -261,12 +262,18 @@ final class Watcher implements SensorEventListener {
         int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord record = new AudioRecord(MediaRecorder.AudioSource.UNPROCESSED, rate,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 8192));
-        if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); return; }
+        if (record.getState() != AudioRecord.STATE_INITIALIZED) { // not every phone offers raw sound
+            record.release();
+            record = new AudioRecord(MediaRecorder.AudioSource.MIC, rate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 8192));
+            if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); return; }
+        }
+        final AudioRecord mic = record;
         microphone = new Thread(() -> {
             short[] buf = new short[4096]; // about a tenth of a second; only the loudness is kept
-            record.startRecording();
+            mic.startRecording();
             while (running) {
-                int n = record.read(buf, 0, buf.length);
+                int n = mic.read(buf, 0, buf.length);
                 if (n <= 0) break;
                 if (clips != null) clips.add(buf, n);
                 double sum = 0;
@@ -274,7 +281,7 @@ final class Watcher implements SensorEventListener {
                 float db = (float) (20 * Math.log10(Math.sqrt(sum / n) + 1));
                 handler.post(() -> feed(SOUND, db));
             }
-            record.release();
+            mic.release();
         });
         microphone.start();
     }
@@ -322,10 +329,12 @@ final class Watcher implements SensorEventListener {
             int current = context.getSystemService(BatteryManager.class)
                     .getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
             if (current != Integer.MIN_VALUE) feed(CURRENT, Math.abs(current) > 20000 ? current / 1000f : current);
-            SignalStrength cell = context.getSystemService(TelephonyManager.class).getSignalStrength();
-            if (cell != null && !cell.getCellSignalStrengths().isEmpty()) {
-                int dbm = cell.getCellSignalStrengths().get(0).getDbm();
-                if (dbm != Integer.MAX_VALUE) feed(CELL, dbm);
+            if (Build.VERSION.SDK_INT >= 29) {
+                SignalStrength cell = context.getSystemService(TelephonyManager.class).getSignalStrength();
+                if (cell != null && !cell.getCellSignalStrengths().isEmpty()) {
+                    int dbm = cell.getCellSignalStrengths().get(0).getDbm();
+                    if (dbm != Integer.MAX_VALUE) feed(CELL, dbm);
+                }
             }
             handler.postDelayed(this, 1000);
         }

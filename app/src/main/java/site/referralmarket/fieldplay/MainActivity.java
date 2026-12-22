@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
         Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         float temp = battery == null ? 0 : battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
         int level = battery == null ? 100 : battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 100);
-        int thermal = getSystemService(PowerManager.class).getCurrentThermalStatus();
+        int thermal = Build.VERSION.SDK_INT >= 29 ? getSystemService(PowerManager.class).getCurrentThermalStatus() : 0;
         int heat = temp >= 42 || thermal >= PowerManager.THERMAL_STATUS_MODERATE ? Look.RED
                 : temp >= 38 || thermal == PowerManager.THERMAL_STATUS_LIGHT ? Look.AMBER : Look.GREEN;
         tell(0, "Heat\n" + Math.round(temp) + "°C", heat);
@@ -353,8 +353,14 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-            v.setPadding(Look.dp(this, 12) + bars.left, bars.top, Look.dp(this, 12) + bars.right, bars.bottom);
+            int side = Look.dp(this, 12);
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                v.setPadding(side + bars.left, bars.top, side + bars.right, bars.bottom);
+            } else {
+                v.setPadding(side + insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                        side + insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
             return insets;
         });
 
@@ -664,14 +670,14 @@ public class MainActivity extends Activity {
             for (String p : new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_SCAN,
                     Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_COARSE_LOCATION}) {
-                if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+                if (!granted(p)) missing.add(p);
             }
         }
         String[] needed = Build.VERSION.SDK_INT >= 33
                 ? new String[]{Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.NEARBY_WIFI_DEVICES}
                 : new String[]{Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION};
-        for (String p : needed) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+        missing.addAll(Compat.missing(this, needed));
         // ask once; after that, run with whatever was allowed
         if (!missing.isEmpty() && !asked) {
             asked = true;
@@ -776,17 +782,14 @@ public class MainActivity extends Activity {
 
     /** Requests anything missing. Returns true if it had to ask. */
     private boolean granted(String permission) {
-        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+        return Compat.granted(this, permission);
     }
 
     private boolean ask(String... permissions) {
-        for (String p : permissions) {
-            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(permissions, 1);
-                return true;
-            }
-        }
-        return false;
+        List<String> missing = Compat.missing(this, permissions);
+        if (missing.isEmpty()) return false;
+        requestPermissions(missing.toArray(new String[0]), 1);
+        return true;
     }
 
     private void watch() {

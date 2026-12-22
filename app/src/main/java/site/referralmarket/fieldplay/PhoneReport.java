@@ -15,7 +15,6 @@ import android.media.AudioManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Vibrator;
-import android.os.VibratorManager;
 
 import java.util.Arrays;
 import java.util.Locale;
@@ -40,7 +39,7 @@ final class PhoneReport {
                     .append(" | ").append(Arrays.toString(d.getSampleRates())).append('\n');
         }
 
-        Vibrator v = c.getSystemService(VibratorManager.class).getDefaultVibrator();
+        Vibrator v = Compat.vibrator(c);
         b.append("\nVIBRATION strength control: ").append(v.hasAmplitudeControl()).append('\n');
         if (Build.VERSION.SDK_INT >= 34) b.append("Resonant frequency: ").append(v.getResonantFrequency()).append(" Hz\n");
 
@@ -80,7 +79,7 @@ final class PhoneReport {
             PackageInfo p = c.getPackageManager().getPackageInfo(c.getPackageName(), PackageManager.GET_PERMISSIONS);
             for (String name : p.requestedPermissions) {
                 b.append(name.replace("android.permission.", "")).append(": ")
-                        .append(c.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED ? "yes" : "no").append('\n');
+                        .append(Compat.granted(c, name) ? "yes" : "no").append('\n');
             }
         } catch (PackageManager.NameNotFoundException e) {
             b.append("unreadable\n");

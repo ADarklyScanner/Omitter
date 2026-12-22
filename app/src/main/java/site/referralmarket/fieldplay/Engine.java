@@ -19,7 +19,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.os.VibratorManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -68,7 +67,7 @@ final class Engine {
         this.screen = screen;
         this.problem = problem;
         audio = activity.getSystemService(AudioManager.class);
-        vibrator = activity.getSystemService(VibratorManager.class).getDefaultVibrator();
+        vibrator = Compat.vibrator(activity);
         nfc = NfcAdapter.getDefaultAdapter(activity);
         cameras = activity.getSystemService(CameraManager.class);
         wifi = activity.getApplicationContext().getSystemService(WifiManager.class);

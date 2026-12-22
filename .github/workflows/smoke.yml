@@ -3,6 +3,10 @@ on: [push, workflow_dispatch]
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 29, 30, 34]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,10 +21,10 @@ jobs:
           pip install --quiet pillow
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           profile: pixel_6
           script: python3 ci/smoke.py
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: screens, path: shots }
+        with: { name: screens-${{ matrix.api }}, path: shots }

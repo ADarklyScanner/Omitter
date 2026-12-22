@@ -7,8 +7,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 
@@ -18,7 +18,7 @@ public class KeepService extends Service {
     static boolean up;
     private PowerManager.WakeLock awake;
 
-    private boolean has(String permission) { return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED; }
+    private boolean has(String permission) { return Compat.granted(this, permission); }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         NotificationManager notes = getSystemService(NotificationManager.class);
@@ -32,11 +32,17 @@ public class KeepService extends Service {
                 .addAction(new Notification.Action.Builder(null, "Stop",
                         PendingIntent.getActivity(this, 1, new Intent(open).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)).build())
                 .build();
-        int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
-        if (has(Manifest.permission.RECORD_AUDIO)) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-        if (has(Manifest.permission.ACCESS_FINE_LOCATION)) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
         try {
-            startForeground(1, note, types);
+            if (Build.VERSION.SDK_INT >= 29) {
+                int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+                if (Build.VERSION.SDK_INT >= 30 && has(Manifest.permission.RECORD_AUDIO)) {
+                    types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                }
+                if (has(Manifest.permission.ACCESS_FINE_LOCATION)) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+                startForeground(1, note, types);
+            } else {
+                startForeground(1, note);
+            }
         } catch (RuntimeException e) {
             stopSelf();
             return START_NOT_STICKY;
