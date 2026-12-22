@@ -33,6 +33,25 @@ def tap(label, anywhere=False):
     print('NOT FOUND:', label)
     return False
 
+def find(words):
+    """True when the words are on screen or further down."""
+    for look in range(8):
+        if words in screen():
+            return True
+        adb('shell', 'input', 'swipe', '540', '1600', '540', '900', '400')
+        time.sleep(1)
+    return False
+
+def refuse():
+    """Says no to whatever Android is asking for."""
+    for look in range(4):
+        spot = re.search(r'resource-id="[^"]*permission_deny[^"]*"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
+        if not spot:
+            return
+        x1, y1, x2, y2 = map(int, spot.groups())
+        adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+        time.sleep(3)
+
 def sensor(name, value):
     adb('emu', 'sensor', 'set', name, value)
 
@@ -83,6 +102,17 @@ ok &= tap('Camera watch'); time.sleep(6); shot('11-camera'); ok &= tap('Camera w
 ok &= tap('Devices'); shot('12-devices')
 ok &= tap('Devices heard'); shot('13-list'); back()
 ok &= tap('More'); shot('14-more')
+# a mark made while a check is running must be kept
+ok &= tap('Make'); ok &= tap('Speaker'); time.sleep(12); sensor('light', '40')
+for wait in range(20):
+    if 'NOW TESTING' in screen(): break
+    time.sleep(3)
+time.sleep(6); testing = 'NOW TESTING' in screen(); shot('16-testing')
+ok &= tap('It happened'); ok &= tap('Stop all')
+ok &= tap('Watch'); ok &= tap('Sessions'); ok &= tap(' change', True)
+kept = find('During a test'); shot('17-kept')
+print('check: automatic test ran', testing, '| mark during a test kept', kept); ok &= testing and kept
+back(); back()
 ok &= tap('Home'); ok &= tap('Keep running'); ok &= tap('Start all'); time.sleep(5)
 adb('shell', 'input', 'keyevent', '3'); time.sleep(8)  # home button, app keeps running
 held = b'KeepService' in adb('shell', 'dumpsys', 'activity', 'services', APP, out=True)
@@ -90,6 +120,16 @@ print('kept running in the background:', held)
 ok &= held
 adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4); shot('15-back')
 ok &= tap('Stop all')
+
+# watching has to start for someone who allowed the microphone but not location
+for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'):
+    adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
+time.sleep(2)
+adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(6)
+ok &= tap('Watch'); ok &= tap('Start watching'); refuse(); time.sleep(4); shot('18-refused')
+text = screen()
+started = 'Stop watching' in text and 'not allowed' in text
+print('check: watches without location', started); ok &= started
 
 log = adb('logcat', '-d', out=True).decode(errors='ignore')
 crash = [l for l in log.splitlines() if 'AndroidRuntime' in l or 'FATAL' in l]

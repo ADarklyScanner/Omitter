@@ -43,6 +43,38 @@ public class RulesTest {
         assertTrue(Rules.result(0, 0, -1, -1, 6).startsWith("SEEN ONCE"));
     }
 
+    /** Alerts in an hour of steady random noise, 50 readings a second. */
+    private static int alerts(float floor, double noise, float sensitivity) {
+        java.util.Random random = new java.util.Random(7);
+        Watcher.Signal s = new Watcher.Signal("test", "", floor);
+        int n = 0;
+        for (int i = 0; i < 180000; i++) {
+            float x = (float) (45 + noise * random.nextGaussian());
+            if (s.step(x, 1000 + i * 20L, Rules.threshold(floor, s.spread, sensitivity), false)) n++;
+        }
+        return n;
+    }
+
+    @Test public void steadyNoiseIsNotNews() {
+        for (float sensitivity : new float[]{0.5f, 1, 2, 5}) {
+            for (double noise : new double[]{0.3, 0.6, 1.5}) {
+                int n = alerts(3, noise, sensitivity);
+                assertTrue(n + " alerts at sensitivity " + sensitivity + ", noise " + noise, n <= 10);
+            }
+        }
+    }
+
+    @Test public void higherSensitivityNoticesSmallerJumps() {
+        for (float sensitivity : new float[]{1, 2}) {
+            Watcher.Signal s = new Watcher.Signal("test", "", 3);
+            boolean noticed = false;
+            for (int i = 0; i < 1000; i++) {
+                noticed |= s.step(i < 500 ? 45 : 47, 1000 + i * 20L, Rules.threshold(3, s.spread, sensitivity), false);
+            }
+            assertEquals(sensitivity == 2, noticed);
+        }
+    }
+
     @Test public void strongerIsNotCalledCloser() {
         assertFalse(Rules.plain("Strongest Bluetooth", -80, -50).contains("closer"));
     }

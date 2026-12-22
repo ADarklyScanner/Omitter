@@ -18,19 +18,20 @@ final class Finder {
 
     private final Engine engine;
     private final Watcher watcher;
-    private final Consumer<String> status, done;
+    private final Consumer<String> status, done, note;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final StringBuilder report = new StringBuilder();
     private int signal;
     private Config cause;
-    private boolean running, hit, linked;
-    private String verdict = "";
+    private boolean running, hit, linked, quick;
+    private String verdict = "", step = "";
 
-    Finder(Engine engine, Watcher watcher, Consumer<String> status, Consumer<String> done) {
+    Finder(Engine engine, Watcher watcher, Consumer<String> status, Consumer<String> done, Consumer<String> note) {
         this.engine = engine;
         this.watcher = watcher;
         this.status = status;
         this.done = done;
+        this.note = note;
     }
 
     boolean running() { return running; }
@@ -48,8 +49,13 @@ final class Finder {
 
     void changed(int which) { if (which == signal) hit = true; }
 
-    void start(int which, Config suspect) {
+    /** Which trial is under way, for the record. */
+    String step() { return step; }
+
+    /** quick answers only whether the outputs did it, without looking for the smallest cause. */
+    void start(int which, Config suspect, boolean quick) {
         cancel();
+        this.quick = quick;
         running = true;
         signal = which;
         cause = suspect.copy();
@@ -66,7 +72,7 @@ final class Finder {
             compare("All suspects, second pass", cause, (again, quiet) -> {
                 verdict = Rules.result(with, blank, again, quiet, TRIALS);
                 linked = Rules.convincing(again, quiet);
-                if (linked) trim(0); else finish(verdict);
+                if (linked && !quick) trim(0); else finish(verdict);
             });
         });
     }
@@ -123,6 +129,9 @@ final class Finder {
             return;
         }
         boolean live = order.get(index);
+        String name = label + ", trial " + (index + 1) + " of " + order.size();
+        String which = name + (live ? ", with it" : ", with nothing");
+        step = "the pause before " + name;
         int each = QUIET_MS + (signal == MANUAL ? MANUAL_LIVE_MS + GRACE_MS : LIVE_MS);
         status.accept("Finding: " + label + ", trial " + (index + 1) + " of " + order.size()
                 + "\n" + Rules.progress(index, order.size()) + "  about " + (order.size() - index) * each / 1000 + " s left in this round\n"
@@ -131,12 +140,14 @@ final class Finder {
         engine.stop();
         handler.postDelayed(() -> {
             hit = false;
+            step = which;
             if (live) engine.apply(config);
             handler.postDelayed(() -> {
                 engine.stop();
                 // a late reaction still counts
                 handler.postDelayed(() -> {
                     if (hit) hits[live ? 0 : 1]++;
+                    note.accept(which + ": " + (hit ? "changed" : "no change"));
                     trial(label, config, order, index + 1, hits, result);
                 }, signal == MANUAL ? GRACE_MS : 0);
             }, signal == MANUAL ? MANUAL_LIVE_MS : LIVE_MS);

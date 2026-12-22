@@ -80,7 +80,7 @@ public class MainActivity extends Activity {
     private boolean keep, leavingForDriver, thrifting, tooHot;
     private long lastTouch;
     private Config thriftConfig;
-    private String thriftName = "";
+    private String thriftName = "", notAllowed = "";
     private int thriftStep;
     private TextView summary;
     private boolean showAll, asked, startAllPending, manualStart, autoCheck = true;
@@ -158,7 +158,8 @@ public class MainActivity extends Activity {
                 Look.press(this, tiles[i], color == Look.RED ? 0xE65A1F1F : Look.CARD, color, i == meter ? 3 : 1.5f);
             }
         }
-        put(summary, watcher.running() ? changed + " changed   •   " + steady + " steady" : "Not watching");
+        put(summary, watcher.running() ? changed + " changed   •   " + steady + " steady"
+                + (notAllowed.isEmpty() ? "" : "\nOff, not allowed: " + notAllowed) : "Not watching");
         put(devicesButton, "Devices heard: " + watcher.found.size());
     }
 
@@ -317,7 +318,8 @@ public class MainActivity extends Activity {
             @Override public void level(float db) { watcher.external(watcher.radio, db); }
             @Override public void stopped(String why) { toast(why); }
         });
-        finder = new Finder(engine, watcher, this::showStatus, this::found);
+        finder = new Finder(engine, watcher, this::showStatus, this::found,
+                text -> timeline.add(Timeline.TEST, 0, text));
         sweep = new Sweep(engine, watcher, this::showStatus, report -> { stopAll(); found(report); });
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         known = new Known(this);
@@ -325,6 +327,7 @@ public class MainActivity extends Activity {
         buildScreen();
         for (Change c : Change.load(this, "changes.tsv", watcher.signals)) {
             if (c.verdict == null && c.signal >= 0) c.verdict = "from before, not checked";
+            if (Rules.LIKELY_ITSELF.equals(c.verdict)) c.verdict += " (from before, not checked)";
             changes.add(c);
         }
         renderLog();
@@ -768,7 +771,7 @@ public class MainActivity extends Activity {
         if (config.mask != 0) lastOutputChange = SystemClock.elapsedRealtime();
         config.mask = 0;
         engine.stop();
-        if (testing != null) { testing.verdict = null; testing = null; renderLog(); }
+        if (testing != null) { testing.verdict = atOnce(testing); testing = null; renderLog(); }
         for (int i = 0; i < buttons.length; i++) paint(i);
         allButton.setText("Start all");
         showStatus("");
@@ -841,14 +844,28 @@ public class MainActivity extends Activity {
         String[] wanted = {Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_CONNECT,
                 Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
-        if (!ask(wanted)) startWatching();
+        List<String> missing = Compat.missing(this, wanted);
+        if (missing.isEmpty()) startWatching();
+        else requestPermissions(missing.toArray(new String[0]), 5); // starts either way once answered
     }
 
     private void openMoment(long id) { MomentScreen.show(this, recorder, clips, id, this::share); }
 
+    /** What cannot be heard because the person said no. */
+    private String refused() {
+        List<String> off = new ArrayList<>();
+        boolean place = granted(Manifest.permission.ACCESS_FINE_LOCATION);
+        if (!granted(Manifest.permission.RECORD_AUDIO)) off.add("sound");
+        // before Android 12 hearing Bluetooth hung on location
+        if (!granted(Manifest.permission.BLUETOOTH_SCAN) || (Build.VERSION.SDK_INT < 31 && !place)) off.add("Bluetooth");
+        if (!place) off.add("Wi-Fi and satellites (need precise location)");
+        return String.join(", ", off);
+    }
+
     private void startWatching() {
+        notAllowed = refused();
         timeline.begin("Started watching. " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
-                + ", Liminal " + version() + ", sensitivity " + watcher.sensitivity);
+                + ", Liminal " + version() + ", sensitivity " + watcher.sensitivity + (notAllowed.isEmpty() ? "" : ". Off, not allowed: " + notAllowed));
         watcher.start();
         watchStarted = SystemClock.elapsedRealtime();
         watchButton.setText("Stop watching");
@@ -862,26 +879,26 @@ public class MainActivity extends Activity {
             return;
         }
         if (startAllPending) { startAllPending = false; startAll(); return; }
-        boolean watching = false;
-        for (String p : permissions) watching |= p.equals(Manifest.permission.RECORD_AUDIO);
-        if (watching) startWatching(); // watches with whatever was allowed
+        if (code == 5) { if (!watcher.running()) startWatching(); } // watches with whatever was allowed
         else toast("Tap it again");
     }
 
     private void noticed(int signal, float from, float to) {
         finder.changed(signal);
         sweep.changed(signal);
-        if (finder.running()) return;
         Config suspect = engine.recent(10000);
         Watcher.Signal g = watcher.signals.get(signal);
         String what = String.format(Locale.US, "%s\n%s %.2f → %.2f %s",
                 Rules.plain(g.name, from, to), g.name, from, to, g.unit);
-        long moment = 0;
-        if (Rules.self(g.name, suspect.mask)) {
-            what += " (likely the phone sensing itself)";
-        } else {
-            moment = recorder.mark(g.name);
-            clips.trigger(moment);
+        boolean own = Rules.self(g.name, suspect.mask);
+        if (own) what += " (likely the phone sensing itself)";
+        long moment = recorder.mark(g.name, own); // kept either way, so a wrong guess can be looked at
+        if (!own) clips.trigger(moment);
+        if (finder.running()) { // on the record, but not one more thing to test
+            what += "\nDuring a test: " + finder.step();
+            timeline.add(Timeline.CHANGE, moment, what);
+            save(LogStore.time() + "  " + what.replace("\n", " | ") + " | running: " + suspect.describe());
+            return;
         }
         timeline.add(Timeline.CHANGE, moment, what);
         String text = LogStore.time() + "  " + what;
@@ -896,15 +913,21 @@ public class MainActivity extends Activity {
 
     /** A change only the person can notice. */
     private void happened() {
-        if (finder.running()) { finder.changed(Finder.MANUAL); return; }
+        if (finder.manual()) { // this tap is the answer to a trial; do not give away what is running
+            finder.changed(Finder.MANUAL);
+            if (watcher.running()) timeline.add(Timeline.YOU, recorder.mark("", false), "It happened. During a test: " + finder.step());
+            toast("Counted");
+            return;
+        }
         if (thrifting) { keepFind(); return; }
         Config suspect = engine.recent(10000);
         String text = LogStore.time() + "  It happened (marked by you)";
         Change change = new Change(Finder.MANUAL, text, suspect);
         if (watcher.running()) {
-            change.moment = recorder.mark("");
+            change.moment = recorder.mark("", false);
             clips.trigger(change.moment);
-            timeline.add(Timeline.YOU, change.moment, "It happened. Running: " + suspect.describe());
+            timeline.add(Timeline.YOU, change.moment, "It happened. Running: " + suspect.describe()
+                    + (finder.running() ? "\nDuring a test: " + finder.step() : ""));
         }
         changes.add(0, change);
         if (changes.size() > 100) changes.remove(changes.size() - 1);
@@ -1044,7 +1067,7 @@ public class MainActivity extends Activity {
     private String atOnce(Change c) {
         if (c.signal < 0) return null; // only you can judge your own marks
         if (c.suspect.mask == 0) return "SEEN" + times(c) + ": nothing was running";
-        if (Rules.self(watcher.signals.get(c.signal).name, c.suspect.mask)) return "EXPLAINED: the phone sensing itself";
+        if (Rules.self(watcher.signals.get(c.signal).name, c.suspect.mask)) return Rules.LIKELY_ITSELF;
         if (!checkable(c.signal)) return "SEEN" + times(c) + ": this kind cannot be tested quickly";
         return null;
     }
@@ -1060,27 +1083,35 @@ public class MainActivity extends Activity {
     private void autoNext() {
         if (SystemClock.elapsedRealtime() - lastTouch < 20000) return; // wait until hands are off
         if (!autoCheck || shuffling || thrifting || hunting != null || !watcher.running() || finder.running() || sweep.running() || config.mask == 0) return;
+        if (!checkNext(false)) checkNext(true); // real suspects first, then what is probably the phone itself
+    }
+
+    /** Starts the oldest check of one kind. False when there was none. */
+    private boolean checkNext(boolean own) {
+        boolean copied = false;
         for (int i = changes.size() - 1; i >= 0; i--) {
             Change c = changes.get(i);
-            if (c.verdict != null || c.signal < 0) continue; // "It happened" needs you, so it waits for a tap
-            if (checked.containsKey(c.signal + ":" + c.suspect.mask)) c.verdict = checked.get(c.signal + ":" + c.suspect.mask);
-            else if (!c.suspect.has(Config.COIL) || engine.plugged() != null) {
-                testing = c;
-                manualStart = false;
-                c.verdict = "▶ testing now";
-                handler.removeCallbacks(timeUp);
-                finder.start(c.signal, c.suspect);
-                keepScreenOn();
-                renderLog();
-                return;
-            } else continue;
+            if (c.signal < 0) continue; // "It happened" needs you, so it waits for a tap
+            if (own ? !Rules.LIKELY_ITSELF.equals(c.verdict) || !checkable(c.signal) : c.verdict != null) continue;
+            String key = c.signal + ":" + c.suspect.mask;
+            if (checked.containsKey(key)) { c.verdict = checked.get(key); copied = true; continue; }
+            if (c.suspect.has(Config.COIL) && engine.plugged() == null) continue;
+            testing = c;
+            manualStart = false;
+            c.verdict = "▶ testing now";
+            handler.removeCallbacks(timeUp);
+            finder.start(c.signal, c.suspect, own);
+            keepScreenOn();
             renderLog();
+            return true;
         }
+        if (copied) renderLog();
+        return false;
     }
 
     private void stopTest() {
         finder.cancel();
-        if (testing != null) testing.verdict = null;
+        if (testing != null) testing.verdict = atOnce(testing);
         testing = null;
         showStatus("");
         renderLog();
@@ -1217,7 +1248,7 @@ public class MainActivity extends Activity {
                     stopAll();
                     testing = change;
                     manualStart = true;
-                    finder.start(change.signal, change.suspect);
+                    finder.start(change.signal, change.suspect, false);
                     keepScreenOn();
                 })
                 .setNegativeButton("Cancel", null)
@@ -1226,25 +1257,29 @@ public class MainActivity extends Activity {
 
     private void found(String report) {
         showStatus("");
+        boolean own = testing != null && testing.signal >= 0 && finder.linked()
+                && Rules.self(watcher.signals.get(testing.signal).name, finder.cause().mask);
+        String maybe = own ? "\n   Could be the phone sensing itself" : "";
+        report += maybe;
         save(report);
         timeline.add(Timeline.RESULT, 0, (testing == null ? "" : testing.signal < 0 ? "What you saw: " : watcher.signals.get(testing.signal).name + ": ")
                 + report.trim());
         if (testing != null && finder.linked()) confirmed.put(testing.signal, finder.cause());
         if (testing != null && !manualStart) { // automatic: note the answer and carry on, no pop-up
-            String answer = finder.verdict() + (finder.linked() ? "\n   Smallest: " + finder.cause().names() : "");
+            String answer = finder.verdict() + (finder.linked() ? "\n   " + (own ? "With: " : "Smallest: ") + finder.cause().names() : "") + maybe;
             testing.verdict = answer;
             checked.put(testing.signal + ":" + testing.suspect.mask, answer);
             int confirmedSignal = testing.signal;
             testing = null;
             renderLog();
             changedSettings();
-            if (finder.linked()) {
+            if (finder.linked() && !own) {
                 newEffect(watcher.signals.get(confirmedSignal).name, answer);
             }
             return;
         }
         keepScreenOn();
-        if (testing != null) { testing.verdict = finder.verdict(); testing = null; renderLog(); }
+        if (testing != null) { testing.verdict = finder.verdict() + maybe; testing = null; renderLog(); }
         new AlertDialog.Builder(this).setTitle("Result").setMessage(report).setPositiveButton("OK", null).show();
     }
 

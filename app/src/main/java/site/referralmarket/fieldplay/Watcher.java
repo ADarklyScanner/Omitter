@@ -52,7 +52,7 @@ final class Watcher implements SensorEventListener {
     static final class Signal {
         final String name, unit;
         final float floor;
-        float value, mean, spread;
+        float value, mean, spread, before;
         boolean seen;
         long first, last, quietUntil, changedAt;
         private float peak = Float.NaN; // the biggest jump since the recorder last looked
@@ -64,6 +64,38 @@ final class Watcher implements SensorEventListener {
             return v;
         }
         Signal(String name, String unit, float floor) { this.name = name; this.unit = unit; this.floor = floor; }
+
+        /** Takes one reading. True when it jumped; before is then what was usual until now. */
+        boolean step(float x, long t, float threshold, boolean spike) {
+            value = x;
+            if (!seen) {
+                seen = true; mean = x; spread = 0; first = t; last = t; quietUntil = 0;
+                return false;
+            }
+            if (Float.isNaN(peak) || Math.abs(x - mean) > Math.abs(peak - mean)) peak = x;
+            float dt = Math.min(1f, (t - last) / 1000f);
+            last = t;
+            float off = Math.abs(x - mean);
+            boolean ready = t - first > 4000 && off > threshold;
+            if (spike && x > mean && ready) {
+                if (t <= quietUntil) return false; // a burst must not become the new normal
+                quietUntil = t + 2000;
+                changedAt = t;
+                before = mean;
+                return true;
+            }
+            if (!spike && ready && t > quietUntil) {
+                before = mean;
+                mean = x;
+                quietUntil = t + 2000;
+                changedAt = t;
+                return true;
+            }
+            float k = Math.min(1f, dt / 3f); // baseline follows over about three seconds
+            mean += (x - mean) * k;
+            spread += (off - spread) * k;
+            return false;
+        }
     }
 
     static final class Device {
@@ -157,7 +189,7 @@ final class Watcher implements SensorEventListener {
         float floor = g.floor;
         if (i == LIGHT) floor = Math.max(floor, g.mean * 0.2f);
         if (i > VOLTAGE && i != camera && i != radio) floor = Math.max(floor, Math.abs(g.mean) * 0.15f);
-        return Math.max(floor, g.spread * 6) / sensitivity;
+        return Rules.threshold(floor, g.spread, sensitivity);
     }
 
     private final ScanCallback scan = new ScanCallback() {
@@ -359,37 +391,10 @@ final class Watcher implements SensorEventListener {
 
     private void feed(int i, float x) {
         if (!running || Float.isNaN(x) || Float.isInfinite(x)) return;
-        long t = SystemClock.elapsedRealtime();
         Signal g = signals.get(i);
-        g.value = x;
-        if (!g.seen) {
-            g.seen = true; g.mean = x; g.spread = 0; g.first = t; g.last = t; g.quietUntil = 0;
-            return;
+        if (g.step(x, SystemClock.elapsedRealtime(), threshold(i), i == camera || i == radio)) {
+            listener.changed(i, g.before, x);
         }
-        if (Float.isNaN(g.peak) || Math.abs(x - g.mean) > Math.abs(g.peak - g.mean)) g.peak = x;
-        float dt = Math.min(1f, (t - g.last) / 1000f);
-        g.last = t;
-        float off = Math.abs(x - g.mean);
-        boolean spike = i == camera || i == radio;
-        if (spike && x > g.mean && t - g.first > 4000 && off > threshold(i)) {
-            if (t > g.quietUntil) {
-                g.quietUntil = t + 2000;
-                g.changedAt = t;
-                listener.changed(i, g.mean, x);
-            }
-            return; // a burst must not become the new normal
-        }
-        if (!spike && t - g.first > 4000 && t > g.quietUntil && off > threshold(i)) {
-            float before = g.mean;
-            g.mean = x;
-            g.quietUntil = t + 2000;
-            g.changedAt = t;
-            listener.changed(i, before, x);
-            return;
-        }
-        float k = Math.min(1f, dt / 3f); // baseline follows over about three seconds
-        g.mean += (x - g.mean) * k;
-        g.spread += (off - g.spread) * k;
     }
 
     @Override public void onSensorChanged(SensorEvent e) {

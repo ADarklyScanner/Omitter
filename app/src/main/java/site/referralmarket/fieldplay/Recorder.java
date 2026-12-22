@@ -14,7 +14,7 @@ import java.util.Locale;
 
 /** Remembers every reading for a few seconds, and keeps the stretch around anything that changes. */
 final class Recorder {
-    private static final int BEFORE_MS = 10000, AFTER_MS = 5000, TOGETHER_MS = 2000, KEEP = 400;
+    private static final int BEFORE_MS = 10000, AFTER_MS = 5000, TOGETHER_MS = 2000, KEEP = 800, KEEP_OWN = 200;
     private static final int SLOTS = 180; // about 18 seconds, a little more than one moment needs
 
     /** One saved stretch. */
@@ -29,11 +29,12 @@ final class Recorder {
     private static final class Pending {
         final long id;
         final List<String> changed = new ArrayList<>();
+        boolean own = true; // nothing here but the phone probably sensing itself
         Pending(long id) { this.id = id; }
     }
 
     private final Watcher watcher;
-    private final File folder;
+    private final File folder, ownFolder; // kept apart so the many likely ones cannot push out the rest
     private final long[] times = new long[SLOTS];
     private final float[][] ring;
     private final List<Pending> pending = new ArrayList<>();
@@ -43,6 +44,8 @@ final class Recorder {
         this.watcher = watcher;
         folder = new File(context.getFilesDir(), "moments");
         folder.mkdirs();
+        ownFolder = new File(context.getFilesDir(), "moments-own");
+        ownFolder.mkdirs();
         ring = new float[SLOTS][watcher.signals.size()];
     }
 
@@ -56,7 +59,7 @@ final class Recorder {
     }
 
     /** Keeps the readings around now. Changes within two seconds of each other share one moment. */
-    long mark(String signal) {
+    long mark(String signal, boolean own) {
         long now = System.currentTimeMillis();
         Pending last = pending.isEmpty() ? null : pending.get(pending.size() - 1);
         if (last == null || now - last.id > TOGETHER_MS) {
@@ -64,6 +67,7 @@ final class Recorder {
             pending.add(last);
         }
         if (!signal.isEmpty() && !last.changed.contains(signal)) last.changed.add(signal);
+        last.own &= own;
         return last.id;
     }
 
@@ -78,10 +82,13 @@ final class Recorder {
         return false;
     }
 
-    private File file(long id) { return new File(folder, id + ".tsv"); }
+    private File file(long id) {
+        File main = new File(folder, id + ".tsv");
+        return main.exists() ? main : new File(ownFolder, id + ".tsv");
+    }
 
     private void save(Pending p) {
-        try (PrintWriter out = new PrintWriter(file(p.id))) {
+        try (PrintWriter out = new PrintWriter(new File(p.own ? ownFolder : folder, p.id + ".tsv"))) {
             out.println("changed\t" + String.join("\t", p.changed));
             StringBuilder line = new StringBuilder("seconds");
             for (Watcher.Signal s : watcher.signals) line.append('\t').append(s.name).append(s.unit.isEmpty() ? "" : " (" + s.unit + ")");
@@ -96,10 +103,15 @@ final class Recorder {
                 out.println(line);
             }
         } catch (IOException ignored) { }
+        trim(folder, KEEP);
+        trim(ownFolder, KEEP_OWN);
+    }
+
+    private static void trim(File folder, int keep) {
         File[] all = folder.listFiles();
-        if (all == null || all.length <= KEEP) return;
+        if (all == null || all.length <= keep) return;
         Arrays.sort(all, (a, b) -> a.getName().compareTo(b.getName()));
-        for (int i = 0; i < all.length - KEEP; i++) all[i].delete();
+        for (int i = 0; i < all.length - keep; i++) all[i].delete();
     }
 
     /** The saved table as text, or null if it is gone. */
@@ -139,7 +151,7 @@ final class Recorder {
     }
 
     void clear() {
-        File[] all = folder.listFiles();
-        if (all != null) for (File f : all) f.delete();
+        trim(folder, 0);
+        trim(ownFolder, 0);
     }
 }

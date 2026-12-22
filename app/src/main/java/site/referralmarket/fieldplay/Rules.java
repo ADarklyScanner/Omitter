@@ -11,6 +11,16 @@ final class Rules {
         return false;
     }
 
+    static final String LIKELY_ITSELF = "LIKELY ITSELF: the phone sensing its own outputs";
+
+    /**
+     * How far a reading must jump to count. Sensitivity lowers the floor only: the margin over the
+     * reading's own noise stays, or steady noise would count as change after change.
+     */
+    static float threshold(float floor, float spread, float sensitivity) {
+        return Math.max(floor / sensitivity, spread * 6 / Math.min(1, sensitivity));
+    }
+
     /** True when the outputs that were on could move this reading all by themselves. */
     static boolean self(String signal, int mask) {
         String s = signal.toLowerCase(Locale.US);
