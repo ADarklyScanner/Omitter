@@ -87,4 +87,5 @@ else:
 crash = crashes()
 alive = adb('shell', 'pidof', APP) == 0
 print('check: still running', alive, '| crash', bool(crash))
+adb('uninstall', APP)  # the next test starts from a new app, not from these settings
 sys.exit(0 if ok and alive and not crash else 1)
