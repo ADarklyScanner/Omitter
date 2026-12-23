@@ -1,0 +1,160 @@
+package site.referralmarket.liminalmap;
+
+import static org.junit.Assert.*;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+
+/** Whole walks through made-up homes, from sound to finished map. */
+public class MapperTest {
+    static PretendHome room(long seed) {
+        double[][] all = Arrays.copyOf(PretendHome.room(5, 4, 2.5), 7);
+        all[6] = new double[]{1.8, 1.6, 0, 3.0, 2.3, 0.8}; // a table
+        return new PretendHome(seed, all);
+    }
+
+    static void lap(Walk w, int lap) {
+        double o = lap % 3 * 0.15;
+        w.to(4 - o, 0.9 + o); w.sweep(); w.to(4 - o, 3 - o); w.sweep();
+        w.to(1 + o, 3 - o); w.sweep(); w.to(1 + o, 1 + o); w.sweep();
+    }
+
+    static Mapper map(Walk w) {
+        Mapper m = new Mapper();
+        for (String line : w.lines) m.line(line);
+        return m;
+    }
+
+    /** The turn and shift that best lay the map over the real home: x, y, turn, and how far off steps are on average. */
+    static double[] lay(Walk w, Mapper m) {
+        int n = w.truth.size();
+        double mx = 0, my = 0, tx = 0, ty = 0, c = 0, s = 0, miss = 0;
+        for (int i = 0; i < n; i++) { double[] p = m.laps.place(i), t = w.truth.get(i); mx += p[0] / n; my += p[1] / n; tx += t[0] / n; ty += t[1] / n; }
+        for (int i = 0; i < n; i++) {
+            double[] p = m.laps.place(i), t = w.truth.get(i);
+            double a = p[0] - mx, b = p[1] - my, d = t[0] - tx, e = t[1] - ty;
+            c += a * d + b * e; s += a * e - b * d;
+        }
+        double r = Math.atan2(s, c), co = Math.cos(r), si = Math.sin(r);
+        double[] lay = {tx - (mx * co - my * si), ty - (mx * si + my * co), r, 0};
+        for (int i = 0; i < n; i++) { double[] p = m.laps.place(i), q = home(lay, p[0], p[1]), t = w.truth.get(i); miss += Math.hypot(q[0] - t[0], q[1] - t[1]) / n; }
+        lay[3] = miss;
+        return lay;
+    }
+
+    static double[] home(double[] lay, double x, double y) {
+        double c = Math.cos(lay[2]), s = Math.sin(lay[2]);
+        return new double[]{x * c - y * s + lay[0], x * s + y * c + lay[1]};
+    }
+
+    /** Share of wall dots within 20 cm of something solid, and how many. */
+    static double[] judge(Walk w, Mapper m, float[] walls) {
+        double[] lay = lay(w, m);
+        int near = 0;
+        for (int i = 0; i < walls.length; i += 4) {
+            double[] p = home(lay, walls[i], walls[i + 1]);
+            double best = 9;
+            for (double[] b : w.home.blocks) {
+                double dx = Math.max(Math.max(b[0] - p[0], p[0] - b[3]), 0), dy = Math.max(Math.max(b[1] - p[1], p[1] - b[4]), 0), dz = Math.max(Math.max(b[2] - walls[i + 2], walls[i + 2] - b[5]), 0);
+                best = Math.min(best, Math.sqrt(dx * dx + dy * dy + dz * dz));
+            }
+            if (best < 0.2) near++;
+        }
+        return new double[]{near / Math.max(1.0, walls.length / 4), walls.length / 4};
+    }
+
+    @Test public void moreLapsMakeItCleaner() {
+        double once = 0, often = 0;
+        for (long seed = 1; seed < 4; seed++) {
+            Walk a = new Walk(room(seed), 1, 1), b = new Walk(room(seed), 1, 1);
+            lap(a, 0);
+            for (int i = 0; i < 7; i++) lap(b, i);
+            Mapper ma = map(a), mb = map(b);
+            double[] ja = judge(a, ma, ma.picture(true).walls), jb = judge(b, mb, mb.picture(true).walls);
+            assertTrue("hardly any walls: " + ja[1] + ", " + jb[1], ja[1] > 300 && jb[1] > ja[1]);
+            once += ja[0] / 3;
+            often += jb[0] / 3;
+        }
+        System.out.printf("wall dots in the right place: %.0f%% after one lap, %.0f%% after seven%n", once * 100, often * 100);
+        assertTrue(once > 0.65 && often > 0.8 && often > once + 0.05);
+    }
+
+    @Test public void lapsLineUp() {
+        double raw = 0, fixed = 0;
+        for (long seed = 1; seed < 9; seed++) {
+            Walk w = new Walk(new PretendHome(seed, PretendHome.room(9, 7, 2.5)), 1, 1);
+            w.pocket = true;
+            for (int i = 0; i < 8; i++) { w.to(8, 1); w.to(8, 6); w.to(5, 6); w.to(5, 3); w.to(1, 3); if (i % 3 == 2) { w.to(5, 3); w.to(1, 3); } w.to(1, 1); }
+            Mapper with = new Mapper(), without = new Mapper();
+            with.line(Mapper.pocket(0, true));
+            for (String l : w.lines) { with.line(l); if (l.startsWith("S")) without.line(l); }
+            double f = lay(w, with)[3];
+            assertTrue("seed " + seed + " off by " + f, f < 0.5);
+            fixed += f / 8;
+            raw += lay(w, without)[3] / 8;
+        }
+        System.out.printf("eight laps: steps alone %.2f m off, lined up %.2f m off%n", raw, fixed);
+        assertTrue(fixed < raw * 0.5);
+    }
+
+    @Test public void nothingToRecogniseMeansNothingMoved() {
+        PretendHome flat = new PretendHome(2, PretendHome.room(9, 7, 2.5));
+        for (double[] i : flat.iron) i[3] = i[4] = i[5] = 0;
+        Walk w = new Walk(flat, 1, 1);
+        w.pocket = true;
+        for (int i = 0; i < 4; i++) { w.to(8, 1); w.to(8, 6); w.to(1, 6); w.to(1, 1); }
+        assertEquals(0, map(w).laps.matches.size());
+    }
+
+    @Test public void aSecondWalkLandsOnTheFirst() {
+        double all = 0;
+        for (long seed = 1; seed < 9; seed++) {
+            PretendHome h = new PretendHome(seed, PretendHome.room(9, 7, 2.5));
+            Walk a = new Walk(h, 1, 1), b = new Walk(h, 1.2, 0.9); // not quite the same spot
+            b.drift = 1.1; // and the phone's idea of north is new each time
+            for (Walk w : new Walk[]{a, b}) { w.pocket = true; for (int i = 0; i < 3; i++) { w.to(8, 1); w.to(8, 6); w.to(1, 6); w.to(1, 1); } }
+            Mapper m = map(a);
+            m.line(Mapper.again());
+            for (String l : b.lines) m.line(l);
+            double[] lay = lay(a, m);
+            double miss = 0;
+            for (int i = 0; i < b.truth.size(); i++) {
+                double[] p = m.laps.place(a.truth.size() + i), q = home(lay, p[0], p[1]);
+                miss += Math.hypot(q[0] - b.truth.get(i)[0], q[1] - b.truth.get(i)[1]) / b.truth.size();
+            }
+            assertTrue("seed " + seed + ": second walk " + miss + " m off", miss < 1);
+            all += miss / 8;
+        }
+        System.out.printf("a second walk lands %.2f m off on average%n", all);
+        assertTrue(all < 0.6);
+    }
+
+    @Test public void quietAndBusySpots() {
+        PretendHome h = new PretendHome(1, PretendHome.room(9, 7, 2.5));
+        h.appliance = new double[]{8.5, 6, 1};
+        Walk w = new Walk(h, 1, 1);
+        w.pocket = true;
+        w.devices = new String[][]{{"Wi-Fi", "aa", "Router", "8", "1", "1", "-35"}, {"Bluetooth", "bb", "Speaker", "7.5", "1.5", "1", "-50"}};
+        for (int i = 0; i < 6; i++) { w.to(8, 1); w.to(8, 6); w.to(1, 6); w.to(1, 1); }
+        Mapper m = map(w);
+        Mapper.Picture p = m.picture(true);
+        double[] lay = lay(w, m);
+        for (String kind : new String[]{Signals.ALL, Signals.WIFI, Signals.BLUETOOTH}) {
+            float[] v = p.signals.get(kind);
+            int[] ends = Signals.ends(v, 0.01);
+            double[] low = home(lay, v[ends[0]], v[ends[0] + 1]), high = home(lay, v[ends[1]], v[ends[1] + 1]);
+            assertTrue(kind + " busiest at " + Arrays.toString(high), Math.hypot(high[0] - 7.8, high[1] - 1.2) < 2);
+            assertTrue(kind + " quietest at " + Arrays.toString(low), Math.hypot(low[0] - 7.8, low[1] - 1.2) > 5);
+        }
+        int[] hum = Signals.ends(p.hum, 0.5);
+        double[] at = home(lay, p.hum[hum[1]], p.hum[hum[1] + 1]);
+        assertTrue("hum at " + Arrays.toString(at), Math.hypot(at[0] - 8.2, at[1] - 6) < 1.2);
+    }
+
+    @Test public void brokenLinesAreSkipped() {
+        Mapper m = new Mapper();
+        for (String l : new String[]{"", "S", "S\tx\t1\t1", "E\t1\t1\t0\t0\t5\t!!", "M\t1\t1", "W", "D\t1\tWi-Fi\taa\t-40", "Q\t9", "E\t1\t1\t0\t0\t5\tAAAA"}) m.line(l);
+        assertEquals(0, m.picture(true).steps);
+    }
+}

@@ -1,0 +1,112 @@
+package site.referralmarket.liminalmap;
+
+/** Turns shaking into steps and turning into a direction. World axes: z is up, the rest is wherever the phone started. */
+final class Walker {
+    interface Listener { void step(long ms, double heading, double length); }
+
+    private final Listener listener;
+    private boolean pocket;
+    private double smooth, high, low, turn, offset, heading, gravity = 9.81;
+    private boolean rising, haveTurn, haveHeading;
+    private float[] last;
+    private long lastAccel, lastStep, settleAt;
+    private int streak;
+    private final long[] heldAt = new long[4];
+    private final double[] heldLength = new double[4];
+    // the last second or so of directions, so arm and leg swing average out
+    private static final int HISTORY = 128;
+    private final long[] when = new long[HISTORY];
+    private final double[] east = new double[HISTORY], north = new double[HISTORY], turns = new double[HISTORY];
+    private int next;
+    private double turning;
+
+    Walker(Listener listener) { this.listener = listener; }
+
+    boolean moving(long ms) { return turning > 0.25 || ms - lastStep < 1000; }
+
+    double heading() { return heading; }
+
+    /** In a pocket the phone no longer points where the person goes, so only its turning counts. */
+    void pocket(boolean in, long ms) {
+        if (in == pocket) return;
+        pocket = in;
+        streak = 0;
+        settleAt = ms + 1500;
+    }
+
+    /** r is Android's rotation matrix, phone to world. */
+    void rotation(long ms, float[] r) {
+        if (last != null) {
+            // how much of the change was turning around the vertical
+            double xx = r[0] * last[0] + r[1] * last[1] + r[2] * last[2], yy = r[3] * last[3] + r[4] * last[4] + r[5] * last[5];
+            double yx = r[3] * last[0] + r[4] * last[1] + r[5] * last[2], xy = r[0] * last[3] + r[1] * last[4] + r[2] * last[5];
+            double d = Math.atan2(yx - xy, xx + yy);
+            turn += d;
+        }
+        last = r.clone();
+        haveTurn = true;
+        int before = (next + HISTORY - 1) % HISTORY;
+        if (when[before] != 0 && ms - when[before] < 15) return; // about 60 a second is plenty
+        when[next] = ms;
+        east[next] = -r[1]; // the charging port end
+        north[next] = -r[4];
+        turns[next] = turn;
+        next = (next + 1) % HISTORY;
+        double from = turn;
+        for (int i = 0; i < HISTORY; i++) if (when[i] != 0 && ms - when[i] < 500 && ms - when[i] > 400) from = turns[i];
+        turning = Math.abs(turn - from) / 0.45;
+    }
+
+    private void aim(long ms) {
+        double e = 0, n = 0, t = 0;
+        int count = 0;
+        for (int i = 0; i < HISTORY; i++) {
+            if (when[i] == 0 || ms - when[i] > 1100) continue;
+            e += east[i]; n += north[i]; t += turns[i];
+            count++;
+        }
+        if (count == 0) return;
+        if (pocket) {
+            if (ms < settleAt || !haveHeading) { offset = heading - t / count; haveHeading = true; }
+            heading = t / count + offset;
+        } else if (Math.hypot(e, n) / count > 0.4) { // not pointing at the floor or the ceiling
+            heading = Math.atan2(n, e);
+            haveHeading = true;
+        }
+    }
+
+    /** up is acceleration along the vertical, gravity included. */
+    void accel(long ms, double up) {
+        double dt = lastAccel == 0 ? 0.02 : Math.min(0.1, (ms - lastAccel) / 1000.0);
+        lastAccel = ms;
+        gravity += (up - gravity) * Math.min(1, dt / 4);
+        smooth += (up - gravity - smooth) * Math.min(1, dt / 0.05);
+        if (smooth > high) high = smooth;
+        if (smooth < low) low = smooth;
+        if (!rising && smooth > low + 1.1 && low < -0.35) { rising = true; high = smooth; }
+        if (rising && smooth < high - 1.1 && high > 0.45) { // one full bounce
+            rising = false;
+            double bounce = high - low;
+            low = smooth;
+            bounce(ms, bounce);
+        }
+        if (ms - lastStep > 1500) { high *= 0.98; low *= 0.98; }
+    }
+
+    private void bounce(long ms, double size) {
+        long gap = ms - lastStep;
+        if (gap < 280) return;
+        if (gap > 1400) streak = 0;
+        lastStep = ms;
+        if (!haveTurn || !pocket && turning > 1.3) { streak = 0; return; } // sweeping an arm around, not walking
+        aim(ms);
+        double length = Math.max(0.35, Math.min(0.95, (pocket ? 0.40 : 0.44) * Math.pow(size, 0.25)));
+        if (streak < 3) { // a single bump is not walking; three in a row are
+            heldAt[streak] = ms;
+            heldLength[streak++] = length;
+            if (streak == 3) for (int i = 0; i < 3; i++) listener.step(heldAt[i], heading, heldLength[i]);
+            return;
+        }
+        listener.step(ms, heading, length);
+    }
+}

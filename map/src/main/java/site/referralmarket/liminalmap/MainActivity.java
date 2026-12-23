@@ -1,0 +1,354 @@
+package site.referralmarket.liminalmap;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+public class MainActivity extends Activity {
+    private static final String[] WANTED = {Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS};
+    private static final String[] LAYERS = {Mapper.MAGNETIC, Mapper.HUM, Mapper.SOUND, Mapper.HIGH,
+            Signals.ALL, Signals.WIFI, Signals.BLUETOOTH, Signals.CELL};
+    private static final String ALL_SIGNALS = "All signals";
+    private static File showing, adding; // the saved map on screen, and the one a walk is being added to
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private SharedPreferences saved;
+    private MapView map;
+    private TextView title, status;
+    private Button layerButton, walkButton, mapsButton;
+    private String layer = Mapper.MAGNETIC, device = "", deviceName = "";
+    private boolean front;
+    private File copying, afterAsking;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        saved = getSharedPreferences("settings", MODE_PRIVATE);
+        layer = saved.getString("layer", Mapper.MAGNETIC);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Look.NIGHT);
+        page.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } else {
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
+        int side = Look.dp(this, 16);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout heads = new LinearLayout(this);
+        heads.setOrientation(LinearLayout.VERTICAL);
+        heads.setPadding(side, Look.dp(this, 10), 0, Look.dp(this, 8));
+        title = Look.text(this, "", 19, Look.PALE);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status = Look.text(this, "", 14, Look.DIM);
+        status.setMinLines(2);
+        heads.addView(title);
+        heads.addView(status);
+        top.addView(heads, new LinearLayout.LayoutParams(0, -2, 1));
+        Button more = Look.button(this, "More", false);
+        more.setOnClickListener(v -> more());
+        LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(-2, -2);
+        m.setMargins(Look.dp(this, 8), 0, Look.dp(this, 8), 0);
+        top.addView(more, m);
+        page.addView(top);
+        map = new MapView(this);
+        map.setContentDescription("Map");
+        page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
+        layerButton = Look.button(this, "", false);
+        layerButton.setOnClickListener(v -> chooseLayer());
+        walkButton = Look.button(this, "", true);
+        walkButton.setOnClickListener(v -> { if (walking()) stop(); else askWhere(); });
+        mapsButton = Look.button(this, "Maps", false);
+        mapsButton.setOnClickListener(v -> maps());
+        LinearLayout first = new LinearLayout(this), second = new LinearLayout(this);
+        first.addView(layerButton, Look.cell(this, 1));
+        second.addView(walkButton, Look.cell(this, 2));
+        second.addView(mapsButton, Look.cell(this, 1));
+        first.setPadding(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), 0);
+        second.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), Look.dp(this, 4));
+        page.addView(first);
+        page.addView(second);
+        setContentView(page);
+        if (Session.current == null) {
+            File rescued = Maps.rescue(this);
+            if (rescued != null) toast("Kept the walk that got cut off");
+            List<File> all = Maps.all(this);
+            open(all.isEmpty() ? null : all.get(0));
+        } else if (walking()) hold(true);
+        handle(getIntent());
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    private static boolean walking() { return Session.current != null && Session.current.walking; }
+
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); handle(intent); }
+
+    private void handle(Intent intent) {
+        if (intent != null && WalkService.STOP.equals(intent.getAction())) { intent.setAction(null); if (walking()) stop(); }
+    }
+
+    @Override protected void onResume() { super.onResume(); front = true; draw.run(); }
+
+    @Override protected void onPause() { front = false; handler.removeCallbacks(draw); super.onPause(); }
+
+    private final Runnable draw = new Runnable() {
+        @Override public void run() {
+            handler.removeCallbacks(this);
+            if (!front) return;
+            refresh();
+            handler.postDelayed(this, walking() || !Session.current.ready ? 200 : 1000);
+        }
+    };
+
+    private void refresh() {
+        Session s = Session.current;
+        Mapper.Picture p = s.picture;
+        map.show(p, layer, device, s.walking);
+        title.setText(s.walking ? (adding == null ? "New map" : Maps.name(this, adding)) : showing == null ? "Example home (made up)" : Maps.name(this, showing));
+        String line = s.walking ? s.status : !s.ready ? "Opening" : Math.round(p.metres * 3.281) + " ft walked"
+                + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet" : "");
+        if (s.ready && !s.walking && empty(p)) line = "Nothing on this map for " + name().toLowerCase(java.util.Locale.US);
+        if (!line.contentEquals(status.getText())) status.setText(line);
+        layerButton.setText("Showing: " + name());
+        walkButton.setText(s.walking ? "Stop" : "Start walking");
+        mapsButton.setEnabled(!s.walking);
+        mapsButton.setAlpha(s.walking ? 0.4f : 1);
+    }
+
+    private boolean empty(Mapper.Picture p) { return device.isEmpty() && p.layer(layer).length == 0; }
+
+    private String name() { return !device.isEmpty() ? deviceName : layer.equals(Signals.ALL) ? ALL_SIGNALS : layer; }
+
+    private void open(File file) {
+        if (Session.current != null) Session.current.close();
+        showing = file;
+        device = "";
+        Session s = Session.current = new Session(this);
+        try {
+            InputStream in = file == null ? getAssets().open("example.map") : new FileInputStream(file);
+            s.open(in);
+        } catch (IOException e) {
+            s.ready = true;
+            toast("That map won't open");
+        }
+        map.again();
+        if (front) draw.run();
+    }
+
+    // walking
+
+    private void askWhere() {
+        if (showing == null) { begin(null); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("Where does this walk go?")
+                .setMessage("To add to this map, stand where its first walk began and face the same way.")
+                .setPositiveButton("Add to this map", (d, w) -> begin(showing))
+                .setNegativeButton("New map", (d, w) -> begin(null))
+                .show();
+    }
+
+    private void begin(File old) {
+        if (!saved.getBoolean("shown", false)) {
+            howTo(() -> { saved.edit().putBoolean("shown", true).apply(); begin(old); });
+            return;
+        }
+        List<String> missing = Phone.missing(this, WANTED);
+        if (!missing.isEmpty() && !saved.getBoolean("asked", false)) {
+            saved.edit().putBoolean("asked", true).apply();
+            afterAsking = old;
+            requestPermissions(missing.toArray(new String[0]), 1);
+            return;
+        }
+        if (!Phone.granted(this, Manifest.permission.RECORD_AUDIO)) toast("Without the microphone there are no walls, only the floor");
+        adding = old;
+        device = "";
+        Session.current.close();
+        Session s = Session.current = new Session(this);
+        s.walk(old, saved.getInt("chirps", Ears.AUTO));
+        startForegroundService(new Intent(this, WalkService.class));
+        hold(true);
+        draw.run();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 1) begin(afterAsking); // starts either way, with what was allowed
+        if (code == 2 && !Phone.granted(this, Manifest.permission.RECORD_AUDIO)) settings();
+    }
+
+    private void settings() {
+        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+    }
+
+    /** While walking the phone is held the other way up, so the speaker and microphone face the room. */
+    private void hold(boolean walking) {
+        setRequestedOrientation(walking ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        if (walking) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void stop() {
+        Session.current.stop(file -> {
+            File kept = file == null ? null : Maps.keep(getApplicationContext(), file, adding);
+            if (kept != null) showing = kept;
+            else toast(file == null ? "Nothing was mapped" : "Couldn't save this walk");
+            if (kept == null) open(showing);
+            if (front) refresh();
+        });
+        stopService(new Intent(this, WalkService.class));
+        hold(false);
+        refresh();
+    }
+
+    // choices
+
+    private void chooseLayer() {
+        List<String> names = new ArrayList<>();
+        for (String l : LAYERS) names.add(l.equals(Signals.ALL) ? ALL_SIGNALS : l);
+        names.add("One device");
+        new AlertDialog.Builder(this).setTitle("Show")
+                .setItems(names.toArray(new String[0]), (d, i) -> {
+                    if (i == LAYERS.length) { chooseDevice(); return; }
+                    device = "";
+                    layer = LAYERS[i];
+                    saved.edit().putString("layer", layer).apply();
+                    refresh();
+                }).show();
+    }
+
+    private void chooseDevice() {
+        List<Mapper.Device> list = new ArrayList<>();
+        for (Mapper.Device d : Session.current.picture.devices) if (!d.kind.equals(Signals.CELL)) list.add(d);
+        if (list.isEmpty()) { toast("No devices on this map"); return; }
+        String[] rows = new String[list.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = call(list.get(i)) + "\n" + list.get(i).kind + ", " + list.get(i).best + " dBm at its strongest";
+        new AlertDialog.Builder(this).setTitle("Device").setItems(rows, (d, i) -> {
+            device = list.get(i).kind + list.get(i).address;
+            deviceName = call(list.get(i));
+            Session.current.choose(device);
+            refresh();
+        }).show();
+    }
+
+    private static String call(Mapper.Device d) { return d.name.isEmpty() ? "Unnamed " + d.address : d.name; }
+
+    private void maps() {
+        List<File> all = Maps.all(this);
+        List<String> names = new ArrayList<>();
+        for (File f : all) names.add(Maps.name(this, f));
+        names.add("Example home (made up)");
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Maps")
+                .setItems(names.toArray(new String[0]), (d, i) -> open(i < all.size() ? all.get(i) : null));
+        if (showing != null) b.setNeutralButton("Change this one", (d, w) -> change());
+        b.setNegativeButton("Close", null).show();
+    }
+
+    private void change() {
+        File f = showing;
+        new AlertDialog.Builder(this).setTitle(Maps.name(this, f))
+                .setItems(new String[]{"Rename", "Save a copy", "Delete"}, (d, i) -> {
+                    if (i == 0) rename(f);
+                    if (i == 1) {
+                        copying = f;
+                        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("application/gzip").putExtra(Intent.EXTRA_TITLE, "liminal-map.gz"), 3);
+                    }
+                    if (i == 2) new AlertDialog.Builder(this).setTitle("Delete " + Maps.name(this, f) + "?")
+                            .setPositiveButton("Delete", (x, w) -> {
+                                Maps.delete(this, f);
+                                List<File> left = Maps.all(this);
+                                open(left.isEmpty() ? null : left.get(0));
+                            })
+                            .setNegativeButton("Cancel", null).show();
+                }).show();
+    }
+
+    private void rename(File f) {
+        EditText text = new EditText(this);
+        text.setText(Maps.name(this, f));
+        text.setSingleLine(true);
+        text.selectAll();
+        LinearLayout box = new LinearLayout(this);
+        int pad = Look.dp(this, 20);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(text, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle("Rename").setView(box)
+                .setPositiveButton("Save", (d, w) -> { if (text.length() > 0) { Maps.rename(this, f, text.getText().toString()); refresh(); } })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != 3 || result != RESULT_OK || data == null || data.getData() == null || copying == null) return;
+        try (InputStream in = new FileInputStream(copying); OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+            byte[] block = new byte[65536];
+            for (int n; (n = in.read(block)) > 0; ) out.write(block, 0, n);
+            toast("Copy saved");
+        } catch (IOException | NullPointerException e) {
+            toast("Couldn't save the copy");
+        }
+    }
+
+    private void more() {
+        String[] kinds = {"automatic", "silent", "audible"};
+        new AlertDialog.Builder(this).setTitle("More").setItems(new String[]{"How to walk a map",
+                "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Permissions"}, (d, i) -> {
+            if (i == 0) howTo(null);
+            if (i == 1) chirps();
+            if (i == 2) settings();
+        }).show();
+    }
+
+    private void chirps() {
+        new AlertDialog.Builder(this).setTitle("Chirps").setSingleChoiceItems(new String[]{"Automatic: silent if this phone can",
+                "Silent: too high for most adults, but pets may hear it", "Audible: reaches further"}, saved.getInt("chirps", Ears.AUTO), (d, i) -> {
+            saved.edit().putInt("chirps", i).apply();
+            d.dismiss();
+            if (walking()) toast("Starts with the next walk");
+        }).show();
+    }
+
+    private void howTo(Runnable then) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("How to walk a map")
+                .setMessage("For walls: turn the phone around so the charging port points away from you. The screen flips to match. "
+                        + "The bottom edge works like a flashlight for sound. Walk facing where you're going, stop every few steps, "
+                        + "and slowly point it all around, then up and down.\n\n"
+                        + "For everything else: put it in your pocket and walk laps. It sees no walls in there, but each lap over the same ground "
+                        + "makes the floor map cleaner.\n\n"
+                        + "Electric hum only shows where current is flowing. It can't tell you whether wiring or an appliance is safe.")
+                .setPositiveButton(then == null ? "Close" : "Start", (d, w) -> { if (then != null) then.run(); });
+        b.show();
+    }
+}

@@ -1,0 +1,289 @@
+package site.referralmarket.liminalmap;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Shader;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+
+import java.util.Arrays;
+import java.util.Locale;
+
+/** The map in 3D. Drag to spin, pinch to zoom, two fingers to slide. */
+final class MapView extends View {
+    private Mapper.Picture picture = new Mapper.Picture();
+    private String layer = Mapper.MAGNETIC, device = "";
+    private boolean live;
+    private double yaw = -0.5, tilt = 0.95, zoom = 1, slideX, slideY; // tilt: 0 from the side, a quarter turn from above
+    private double cx, cy, cz, reach = 3;
+    private double sinY, cosY, sinT, cosT, scale, midX, midY;
+    private float[] pinned; // the layer the pins were worked out for
+    private int[] pins;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), words = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final ScaleGestureDetector pinch;
+    private float lastX, lastY;
+    private int fingers;
+    private static final int SHADES = 8, SOLIDS = 4;
+    private final float[][] batch = new float[SHADES * SOLIDS][256];
+    private final int[] filled = new int[SHADES * SOLIDS];
+
+    MapView(Context context) {
+        super(context);
+        words.setTextSize(Look.dp(context, 13));
+        pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector d) {
+                zoom = Math.max(0.3, Math.min(12, zoom * d.getScaleFactor()));
+                invalidate();
+                return true;
+            }
+        });
+    }
+
+    void show(Mapper.Picture p, String layer, String device, boolean live) {
+        if (live && !this.live || p.steps == 0 && picture.steps > 0) again();
+        picture = p;
+        this.layer = layer;
+        this.device = device;
+        this.live = live;
+        fit();
+        invalidate();
+    }
+
+    void again() { yaw = -0.5; tilt = 0.95; zoom = 1; slideX = slideY = 0; }
+
+    /** Keeps everything in view as it grows, until the person takes over. */
+    private void fit() {
+        float x1 = 1e9f, y1 = 1e9f, z1 = 1e9f, x2 = -1e9f, y2 = -1e9f, z2 = -1e9f;
+        for (int pass = 0; pass < 2; pass++) {
+            float[] v = pass == 0 ? picture.path : picture.walls;
+            int each = pass == 0 ? 3 : 4;
+            for (int i = 0; i + 2 < v.length; i += each) {
+                x1 = Math.min(x1, v[i]); x2 = Math.max(x2, v[i]);
+                y1 = Math.min(y1, v[i + 1]); y2 = Math.max(y2, v[i + 1]);
+                z1 = Math.min(z1, v[i + 2]); z2 = Math.max(z2, v[i + 2]);
+            }
+        }
+        if (x2 < x1) return;
+        double ease = live ? 0.2 : 1;
+        cx += ((x1 + x2) / 2 - cx) * ease;
+        cy += ((y1 + y2) / 2 - cy) * ease;
+        cz += ((z1 + z2) / 2 - cz) * ease;
+        reach += (Math.max(2.5, Math.hypot(x2 - x1, y2 - y1) / 2 + 0.6) - reach) * ease;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        pinch.onTouchEvent(e);
+        float x = 0, y = 0;
+        int n = e.getPointerCount(), lifted = e.getActionMasked() == MotionEvent.ACTION_POINTER_UP ? e.getActionIndex() : -1, count = 0;
+        for (int i = 0; i < n; i++) if (i != lifted) { x += e.getX(i); y += e.getY(i); count++; }
+        x /= count; y /= count;
+        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && count == fingers) {
+            if (count == 1) {
+                yaw += (x - lastX) / getWidth() * 4;
+                tilt = Math.max(0.05, Math.min(Math.PI / 2, tilt + (y - lastY) / getHeight() * 3));
+            } else {
+                slideX += x - lastX;
+                slideY += y - lastY;
+            }
+            invalidate();
+        }
+        fingers = count;
+        lastX = x; lastY = y;
+        if (e.getActionMasked() == MotionEvent.ACTION_UP) performClick();
+        return true;
+    }
+
+    @Override public boolean performClick() { return super.performClick(); }
+
+    private float sx(double x, double y) { return (float) (midX + ((x - cx) * cosY - (y - cy) * sinY) * scale); }
+
+    private float sy(double x, double y, double z) {
+        return (float) (midY - (((x - cx) * sinY + (y - cy) * cosY) * sinT + (z - cz) * cosT) * scale);
+    }
+
+    @Override protected void onDraw(Canvas c) {
+        int w = getWidth(), h = getHeight();
+        sinY = Math.sin(yaw); cosY = Math.cos(yaw); sinT = Math.sin(tilt); cosT = Math.cos(tilt);
+        scale = Math.min(w, h) / 2.0 / reach * zoom;
+        midX = w / 2.0 + slideX; midY = h / 2.0 + slideY;
+        grid(c);
+        Mapper.Device chosen = null;
+        for (Mapper.Device d : picture.devices) if ((d.kind + d.address).equals(device)) chosen = d;
+        float[] v = chosen != null ? around(chosen) : picture.layer(layer);
+        float[] ends = floor(c, v, chosen != null ? 0.25f : v == picture.magnetic || v == picture.hum || v == picture.sound || v == picture.high ? 0.125f : 0.25f);
+        trail(c);
+        walls(c);
+        if (ends != null) pins(c, v, ends, chosen);
+        if (chosen != null && chosen.place != null) ring(c, chosen);
+        if (live) phone(c);
+        if (ends != null) legend(c, ends);
+    }
+
+    private void grid(Canvas c) {
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1);
+        paint.setColor(0x24A99BC4);
+        int r = (int) Math.ceil(reach) + 1;
+        double x0 = Math.round(cx), y0 = Math.round(cy), z = picture.path.length > 2 ? picture.path[2] : 0;
+        for (int i = -r; i <= r; i++) {
+            c.drawLine(sx(x0 + i, y0 - r), sy(x0 + i, y0 - r, z), sx(x0 + i, y0 + r), sy(x0 + i, y0 + r, z), paint);
+            c.drawLine(sx(x0 - r, y0 + i), sy(x0 - r, y0 + i, z), sx(x0 + r, y0 + i), sy(x0 + r, y0 + i, z), paint);
+        }
+    }
+
+    /** One device's strength where it was heard, in half metre spots. */
+    private static float[] around(Mapper.Device d) {
+        java.util.Map<Long, float[]> spots = new java.util.HashMap<>();
+        for (int i = 0; i + 3 < d.heard.length; i += 4) {
+            long a = Math.round(d.heard[i] * 2), b = Math.round(d.heard[i + 1] * 2), k = Math.round(d.heard[i + 2] / 2);
+            float[] s = spots.computeIfAbsent((a + 4096) << 32 | (b + 4096) << 8 | k + 64, key -> new float[]{a / 2f, b / 2f, 0, 0, 0});
+            s[2] += d.heard[i + 2]; s[3] += d.heard[i + 3]; s[4]++;
+        }
+        float[] out = new float[spots.size() * 5];
+        int n = 0;
+        for (float[] s : spots.values()) {
+            out[n++] = s[0]; out[n++] = s[1]; out[n++] = s[2] / s[4]; out[n++] = s[3] / s[4]; out[n++] = Math.min(1, 0.4f + s[4] * 0.1f);
+        }
+        return out;
+    }
+
+    /** Coloured tiles. Gives back the lowest and highest colour values, or null when there is nothing. */
+    private float[] floor(Canvas c, float[] v, float half) {
+        int n = v.length / 5;
+        if (n == 0) return null;
+        float[] sorted = new float[n];
+        for (int i = 0; i < n; i++) sorted[i] = v[i * 5 + 3];
+        Arrays.sort(sorted);
+        float low = sorted[(int) ((n - 1) * 0.02)], high = sorted[(int) ((n - 1) * 0.98)];
+        paint.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < v.length; i += 5) {
+            float x = v[i], y = v[i + 1], z = v[i + 2] - 1.1f;
+            path.rewind();
+            path.moveTo(sx(x - half, y - half), sy(x - half, y - half, z));
+            path.lineTo(sx(x + half, y - half), sy(x + half, y - half, z));
+            path.lineTo(sx(x + half, y + half), sy(x + half, y + half, z));
+            path.lineTo(sx(x - half, y + half), sy(x - half, y + half, z));
+            path.close();
+            paint.setColor(Look.ramp((v[i + 3] - low) / Math.max(1e-6f, high - low)) & 0xFFFFFF | (int) (70 + 170 * v[i + 4]) << 24);
+            c.drawPath(path, paint);
+        }
+        return new float[]{low, high};
+    }
+
+    private void trail(Canvas c) {
+        float[] p = picture.path;
+        if (p.length < 6) return;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Look.dp(getContext(), 1.2f));
+        paint.setColor(0x60E9E1F7);
+        path.rewind();
+        path.moveTo(sx(p[0], p[1]), sy(p[0], p[1], p[2]));
+        for (int i = 3; i < p.length; i += 3) path.lineTo(sx(p[i], p[i + 1]), sy(p[i], p[i + 1], p[i + 2]));
+        c.drawPath(path, paint);
+    }
+
+    private void walls(Canvas c) {
+        float[] v = picture.walls;
+        if (v.length == 0) return;
+        Arrays.fill(filled, 0);
+        float base = picture.path.length > 2 ? picture.path[2] : 0;
+        for (int i = 0; i < v.length; i += 4) {
+            float over = v[i + 2] - base;
+            over -= Math.floor((over + 0.3f) / 2.8f) * 2.8f; // height above the nearest floor
+            if (over > 1.9f && tilt > 0.6) continue; // looking down, the ceiling would hide the rooms
+            int shade = Math.max(0, Math.min(SHADES - 1, (int) ((over + 0.1f) / 2.6f * SHADES)));
+            int b = shade * SOLIDS + Math.min(SOLIDS - 1, (int) (v[i + 3] * SOLIDS));
+            if (filled[b] + 2 > batch[b].length) batch[b] = Arrays.copyOf(batch[b], batch[b].length * 2);
+            batch[b][filled[b]++] = sx(v[i], v[i + 1]);
+            batch[b][filled[b]++] = sy(v[i], v[i + 1], v[i + 2]);
+        }
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth((float) Math.max(2.5, scale * 0.075));
+        for (int b = 0; b < batch.length; b++) {
+            if (filled[b] == 0) continue;
+            int color = Look.mix(0xFF5A3F8F, 0xFFF1EAFF, b / SOLIDS / (float) (SHADES - 1));
+            paint.setColor(color & 0xFFFFFF | (50 + 50 * (b % SOLIDS)) << 24);
+            c.drawPoints(batch[b], 0, filled[b], paint);
+        }
+        paint.setStrokeCap(Paint.Cap.BUTT);
+    }
+
+    private void label(Canvas c, float x, float y, String text, int color) {
+        float w = words.measureText(text), pad = Look.dp(getContext(), 6), up = Look.dp(getContext(), 26);
+        x = Math.max(w / 2 + pad, Math.min(getWidth() - w / 2 - pad, x));
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xE60B0714);
+        c.drawRoundRect(x - w / 2 - pad, y - up - words.getTextSize() - pad / 2, x + w / 2 + pad, y - up + pad, pad, pad, paint);
+        paint.setColor(color);
+        c.drawRect(x - 1.5f, y - up + pad, x + 1.5f, y, paint);
+        words.setColor(color);
+        words.setTextAlign(Paint.Align.CENTER);
+        c.drawText(text, x, y - up, words);
+    }
+
+    private void pins(Canvas c, float[] v, float[] ends, Mapper.Device chosen) {
+        if (pinned != v && chosen == null || chosen != null) pins = Signals.ends(Signals.smooth(v), layer.equals(Signals.ALL) && chosen == null ? 0.05 : layer.equals(Mapper.HUM) ? 0.15 : 3);
+        pinned = v;
+        int[] at = pins;
+        if (at == null) return;
+        String[] names = chosen != null ? new String[]{"Weakest", "Strongest"}
+                : layer.equals(Mapper.MAGNETIC) ? new String[]{"Lowest", "Highest"}
+                : layer.equals(Mapper.SOUND) || layer.equals(Mapper.HIGH) ? new String[]{"Quietest", "Loudest"}
+                : layer.equals(Mapper.HUM) ? new String[]{"Least", "Most"} : new String[]{"Quietest", "Busiest"};
+        for (int i = 0; i < 2; i++) {
+            float x = v[at[i]], y = v[at[i] + 1], z = v[at[i] + 2] - 1.1f;
+            label(c, sx(x, y), sy(x, y, z), names[i], i == 0 ? 0xFFB7A6FF : 0xFFFBE58A);
+        }
+    }
+
+    private void ring(Canvas c, Mapper.Device d) {
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Look.dp(getContext(), 2));
+        paint.setColor(Look.PALE);
+        path.rewind();
+        double r = d.place[2], z = d.height - 1.1;
+        for (int i = 0; i <= 40; i++) {
+            double x = d.place[0] + r * Math.cos(i * Math.PI / 20), y = d.place[1] + r * Math.sin(i * Math.PI / 20);
+            if (i == 0) path.moveTo(sx(x, y), sy(x, y, z)); else path.lineTo(sx(x, y), sy(x, y, z));
+        }
+        c.drawPath(path, paint);
+        label(c, sx(d.place[0], d.place[1]), sy(d.place[0], d.place[1], z), "About here, within " + Math.max(2, Math.round(r * 3.281)) + " ft", Look.PALE);
+    }
+
+    private void phone(Canvas c) {
+        float[] m = picture.me;
+        float x = sx(m[0], m[1]), y = sy(m[0], m[1], m[2]);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Look.dp(getContext(), 3));
+        paint.setColor(0xFFFBE58A);
+        c.drawLine(x, y, sx(m[0] + m[3] * 0.9, m[1] + m[4] * 0.9), sy(m[0] + m[3] * 0.9, m[1] + m[4] * 0.9, m[2] + m[5] * 0.9), paint);
+        paint.setStyle(Paint.Style.FILL);
+        c.drawCircle(x, y, Look.dp(getContext(), 6), paint);
+    }
+
+    private void legend(Canvas c, float[] ends) {
+        float pad = Look.dp(getContext(), 12), wide = Look.dp(getContext(), 120), tall = Look.dp(getContext(), 8), y = getHeight() - pad - tall;
+        int[] ramp = Look.ramp();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFF000000);
+        paint.setShader(new LinearGradient(pad, 0, pad + wide, 0, ramp, null, Shader.TileMode.CLAMP));
+        c.drawRoundRect(pad, y, pad + wide, y + tall, tall / 2, tall / 2, paint);
+        paint.setShader(null);
+        String unit = !device.isEmpty() ? " dBm" : layer.equals(Mapper.MAGNETIC) || layer.equals(Mapper.HUM) ? " µT"
+                : layer.equals(Mapper.SOUND) || layer.equals(Mapper.HIGH) ? " dB" : " dBm";
+        boolean order = device.isEmpty() && layer.equals(Signals.ALL);
+        String form = layer.equals(Mapper.HUM) && device.isEmpty() ? "%.1f" : "%.0f";
+        words.setColor(Look.DIM);
+        words.setTextAlign(Paint.Align.LEFT);
+        String low = order ? "Quiet" : String.format(Locale.US, form, ends[0]), high = order ? "Busy" : String.format(Locale.US, form, ends[1]) + unit;
+        c.drawText(low, pad, y - Look.dp(getContext(), 6), words);
+        words.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(high, pad + wide, y - Look.dp(getContext(), 6), words);
+    }
+}

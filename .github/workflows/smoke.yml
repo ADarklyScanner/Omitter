@@ -1,5 +1,7 @@
 name: Try it on a virtual phone
-on: [push, workflow_dispatch]
+on:
+  push: { branches-ignore: [map-app] } # Liminal Map has its own
+  workflow_dispatch:
 jobs:
   smoke:
     runs-on: ubuntu-latest

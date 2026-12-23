@@ -1,0 +1,158 @@
+package site.referralmarket.liminalmap;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.SystemClock;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+
+/** One map: opened from a file, being walked, or both when a walk is added to an old map. */
+final class Session {
+    static Session current; // outlives the screen, so walking goes on in a pocket
+
+    volatile Mapper.Picture picture = new Mapper.Picture();
+    volatile String status = "";
+    volatile boolean walking, ready;
+    private final Context context;
+    private final HandlerThread thread = new HandlerThread("map");
+    private final Handler handler;
+    private final Handler screen = new Handler(Looper.getMainLooper());
+    private Mapper mapper = new Mapper();
+    private Mapper.Picture full = new Mapper.Picture();
+    private Writer out;
+    private Senses senses;
+    private long started, fullAt, fullTook;
+    private boolean deaf, pocket, tilted;
+    private int unsaved;
+
+    Session(Context context) {
+        this.context = context.getApplicationContext();
+        thread.start();
+        handler = new Handler(thread.getLooper());
+    }
+
+    /** Reads a map back, one line at a time, the way it was walked. */
+    void open(InputStream from) {
+        handler.post(() -> {
+            read(from, mapper::line);
+            redraw(true);
+            ready = true;
+        });
+    }
+
+    static void read(InputStream from, Consumer<String> each) {
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new GZIPInputStream(from), StandardCharsets.UTF_8))) {
+            for (String line; (line = in.readLine()) != null; ) each.accept(line);
+        } catch (IOException ignored) { } // cut short: keep what there was
+    }
+
+    /** old is the map to add to, or null for a new one. */
+    void walk(File old, int chirps) {
+        walking = true;
+        ready = true;
+        started = SystemClock.elapsedRealtime();
+        senses = new Senses(context, handler, chirps, new Senses.Listener() {
+            @Override public void line(String line) { if (walking) mapper.line(line); }
+            @Override public void state(boolean cannotHear, boolean inPocket, boolean unsure) { deaf = cannotHear; pocket = inPocket; tilted = unsure; }
+        });
+        handler.post(() -> {
+            try {
+                out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(Maps.unfinished(context)), 4096, true), StandardCharsets.UTF_8);
+                if (old != null) read(new FileInputStream(old), this::write);
+            } catch (IOException e) {
+                status = "No room to save this walk";
+            }
+            mapper.log = this::write;
+            if (old != null) mapper.line(Mapper.again());
+            write("I\t" + Build.MANUFACTURER + " " + Build.MODEL + "\tAndroid " + Build.VERSION.RELEASE);
+            senses.start(started);
+            tick.run();
+        });
+    }
+
+    private void write(String line) {
+        if (out == null) return;
+        try {
+            out.write(line);
+            out.write('\n');
+            if (++unsaved > 200) { out.flush(); unsaved = 0; } // so a crash loses seconds, not the walk
+        } catch (IOException e) {
+            status = "No room to save this walk";
+            out = null;
+        }
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (!walking) return;
+            long now = SystemClock.elapsedRealtime();
+            // the full picture takes longer as the map grows, so it is drawn less often; nobody is looking in a pocket
+            boolean all = now - fullAt > Math.max(pocket ? 15000 : 1500, fullTook * 6);
+            redraw(all);
+            status = say();
+            handler.postDelayed(this, 200);
+        }
+    };
+
+    private String say() {
+        if (!senses.works) return "This phone has no turn sensor, so it can't make maps";
+        if (pocket) return "In your pocket. Chirps are off, still mapping";
+        if (deaf) return "Can't hear its own chirps. Is something covering the bottom edge?";
+        if (tilted) return "The magnetic sensor is off. Wave the phone in a figure 8";
+        Mapper.Picture p = picture;
+        if (p.steps == 0) return p.echoes < 20 ? "Point the bottom edge at the walls" : "Good. Now walk, and stop every few steps to point around";
+        String s = Math.round(p.metres * 3.281) + " ft walked";
+        return p.laps > 0 ? s + ", lined up with earlier laps " + p.laps + (p.laps == 1 ? " time" : " times") : s;
+    }
+
+    private void redraw(boolean all) {
+        long t = SystemClock.elapsedRealtime();
+        Mapper.Picture p = mapper.picture(all);
+        if (all) { full = p; fullAt = SystemClock.elapsedRealtime(); fullTook = fullAt - t; }
+        else p.borrow(full);
+        picture = p;
+    }
+
+    /** Picks the one device to show. */
+    void choose(String id) {
+        handler.post(() -> { mapper.chosen = id; redraw(true); });
+    }
+
+    /** Ends the walk. done gets the finished file, or null when there was nothing worth keeping. */
+    void stop(Consumer<File> done) {
+        if (!walking) return;
+        walking = false;
+        handler.post(() -> {
+            handler.removeCallbacks(tick);
+            senses.stop();
+            write("I\t" + senses.about());
+            redraw(true);
+            File file = null;
+            try {
+                if (out != null) out.close();
+                if (picture.steps > 0 || picture.echoes > 0) file = Maps.unfinished(context);
+            } catch (IOException ignored) { }
+            out = null;
+            mapper.log = line -> { };
+            File result = file;
+            screen.post(() -> done.accept(result));
+        });
+    }
+
+    void close() { thread.quitSafely(); }
+}

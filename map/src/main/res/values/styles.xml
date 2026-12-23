@@ -1,0 +1,11 @@
+<resources>
+    <style name="Night" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#B79CF0</item>
+        <item name="android:windowBackground">#0B0714</item>
+        <item name="android:colorBackgroundFloating">#1B1030</item>
+        <item name="android:textColorPrimary">#E9E1F7</item>
+        <item name="android:textColorSecondary">#A99BC4</item>
+        <item name="android:statusBarColor">#0B0714</item>
+        <item name="android:navigationBarColor">#0B0714</item>
+    </style>
+</resources>

@@ -1,5 +1,7 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push: { branches-ignore: [map-app] } # Liminal Map has its own
+  workflow_dispatch:
 jobs:
   apk:
     runs-on: ubuntu-latest

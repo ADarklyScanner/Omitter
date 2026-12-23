@@ -1,0 +1,81 @@
+"""Uses Liminal Map on a virtual phone the way a person would, and fails on any crash or dead button."""
+import subprocess, sys, time
+
+import phone
+from phone import adb, back, crashes, screen, sensor, shot, tap
+
+phone.APP = APP = 'site.referralmarket.liminalmap'
+bad = []
+
+def check(what, ok):
+    print('check:', what, 'ok' if ok else 'FAILED')
+    if not ok: bad.append(what)
+
+def says(words, wait=15):
+    for look in range(wait):
+        if words in screen(): return True
+        time.sleep(1)
+    return False
+
+def walk(steps):
+    """Bounces the phone like someone walking."""
+    for i in range(steps):
+        for up in ('13.2', '6.4'):
+            sensor('acceleration', f'0:{up}:0'); time.sleep(0.2)
+
+adb('install', '-r', '-g', 'map-debug.apk')
+adb('logcat', '-c')
+adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
+check('example opens', says('ft walked', 40)); shot('1-example')
+for layer in ('Electric hum', 'Sound', 'Sound too high to hear', 'All signals', 'Wi-Fi', 'Bluetooth', 'Cell'):
+    tap('Showing'); check('layer ' + layer, tap(layer, wait=2) and says('Showing: ' + layer, 5)); shot('2-' + layer.replace(' ', '-'))
+tap('Showing'); tap('One device'); shot('3-devices')
+check('one device', tap('Home router', wait=4) and says('Showing: Home router', 5)); shot('4-router')
+adb('shell', 'input', 'swipe', '540', '1200', '850', '700', '500'); time.sleep(1); shot('5-turned')
+tap('Showing'); tap('Magnetic field')
+tap('More'); check('how to', tap('How to walk a map') and says('charging port', 5)); shot('6-how-to'); tap('Close')
+tap('More'); tap('Chirps'); check('chirps', tap('Audible') is True); tap('More'); check('chirps kept', says('Chirps: audible', 5)); shot('7-more'); back()
+
+sensor('proximity', '1')
+check('start', tap('Start walking', wait=4)); check('how to comes first', says('charging port', 5)); tap('Start', wait=12)
+shot('8-walking')
+check('says it hears nothing here', says("Can't hear its own chirps") or says('Point the bottom edge', 2))
+walk(14); time.sleep(2); shot('9-walked')
+stepped = 'ft walked' in screen() or 'hear its own' in screen(); check('walking screen alive', stepped)
+sensor('proximity', '0'); time.sleep(4)
+adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
+dump = adb('shell', 'dumpsys', 'activity', 'services', APP, out=True).decode(errors='ignore')
+check('keeps going in a pocket', 'WalkService' in dump and 'isForeground=true' in dump)
+walk(10)
+sensor('proximity', '1'); time.sleep(4); adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); time.sleep(2); shot('10-out-again')
+adb('shell', 'input', 'keyevent', '3'); time.sleep(3)
+adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4)
+check('still walking after leaving', says('Stop', 5))
+check('stop', tap('Stop', wait=6)); shot('11-saved')
+steps = 'ft walked' in screen(); check('saved', steps and 'Example home' not in screen())
+check('really walked', ' 0 ft walked' not in screen() and '"0 ft walked' not in screen())
+
+tap('Start walking'); check('asks where it goes', tap('Add to this map', wait=8)); walk(8); shot('12-adding')
+check('stop again', tap('Stop', wait=6)); check('two walks', says('in 2 walks', 6)); shot('13-two-walks')
+tap('Maps'); shot('14-maps'); check('change', tap('Change this one')); check('rename', tap('Rename'))
+adb('shell', 'input', 'text', 'Kitchen'); time.sleep(1); shot('15-rename'); tap('Save'); check('renamed', says('Kitchen', 5))
+adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
+check('there after closing', says('Kitchen', 20) and says('in 2 walks', 10)); shot('16-reopened')
+tap('Maps'); tap('Change this one'); tap('Delete'); check('delete', tap('Delete', wait=4)); check('gone', says('Example home', 15))
+
+# a walk that gets cut off is kept
+tap('Start walking', wait=8); walk(16); time.sleep(8)
+adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
+check('cut off walk is kept', says('ft walked', 20) and 'Example home' not in screen()); shot('17-rescued')
+
+# saying no to everything still works
+adb('shell', 'pm', 'clear', APP)
+for p in ('RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'BLUETOOTH_SCAN', 'POST_NOTIFICATIONS'):
+    adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
+adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(8)
+tap('Start walking'); tap('Start', wait=4); phone.refuse(); time.sleep(5); shot('18-refused')
+check('walks without permissions', says('Stop', 10)); tap('Stop', wait=5)
+
+crashed = crashes()
+print('failed:', bad, '| crashes:', len(crashed) > 0)
+sys.exit(1 if bad or crashed else 0)

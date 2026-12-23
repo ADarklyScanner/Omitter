@@ -1,0 +1,321 @@
+package site.referralmarket.liminalmap;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.ParcelUuid;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.telephony.SignalStrength;
+import android.telephony.TelephonyManager;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Everything the phone can sense on a walk, written down one line at a time. Runs on the map's own thread. */
+final class Senses implements SensorEventListener {
+    interface Listener { void line(String line); void state(boolean deaf, boolean pocket, boolean unsure); }
+
+    volatile boolean works = true;
+    private final Context context;
+    private final Handler handler;
+    private final Listener listener;
+    private final SensorManager sensors;
+    private final Ears ears;
+    private final Walker walker;
+    private long started;
+    private boolean on, deaf, pocket, unsure, near, dark;
+    private long changeAt = -1; // since when hand or pocket has looked different
+
+    private final float[] turn = new float[9];
+    private boolean turned;
+    private float[] aim = {1, 0, 0};
+    private static final int PAST = 256;
+    private final long[] when = new long[PAST];
+    private final float[][] aims = new float[PAST][];
+    private int next;
+
+    private double fieldSum, upSum, humSum;
+    private int fields, hums, humCount;
+    private final float[][] lately = new float[2][];
+    private long magneticAt, humFrom;
+
+    private double height, base = Double.NaN, floor, saidFloor, slow;
+    private long pressureAt, stillSince;
+    private boolean climbing;
+
+    private BluetoothLeScanner scanner;
+    private long scanAt, wifiAt, cellAt;
+    private final Map<String, Long> said = new HashMap<>();
+    private PowerManager.WakeLock nearLock;
+
+    Senses(Context context, Handler handler, int chirps, Listener listener) {
+        this.context = context;
+        this.handler = handler;
+        this.listener = listener;
+        sensors = context.getSystemService(SensorManager.class);
+        walker = new Walker((ms, heading, length) -> listener.line(Mapper.step(ms - started, heading, length)));
+        ears = new Ears(context, chirps, new Ears.Listener() {
+            @Override public void ping(long ms, double quiet, double high, byte[] profile) { handler.post(() -> heard(ms, quiet, high, profile)); }
+            @Override public void deaf(boolean is) { handler.post(() -> { deaf = is; tell(); }); }
+        });
+    }
+
+    private void tell() { listener.state(deaf, pocket, unsure); }
+
+    private boolean listen(int type, int micros) {
+        Sensor s = sensors.getDefaultSensor(type);
+        return s != null && sensors.registerListener(this, s, micros, handler);
+    }
+
+    void start(long at) {
+        started = at;
+        on = true;
+        works = listen(Sensor.TYPE_GAME_ROTATION_VECTOR, 10000) || listen(Sensor.TYPE_ROTATION_VECTOR, 10000);
+        works &= listen(Sensor.TYPE_ACCELEROMETER, 10000);
+        listen(Sensor.TYPE_MAGNETIC_FIELD, 5000); // as fast as Android gives without asking, to catch the flicker of house current
+        listen(Sensor.TYPE_PRESSURE, 100000);
+        listen(Sensor.TYPE_PROXIMITY, 200000);
+        PowerManager power = context.getSystemService(PowerManager.class);
+        dark = !power.isInteractive();
+        if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) { // so cloth can't press buttons
+            nearLock = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "liminalmap:near");
+            nearLock.acquire(4 * 60 * 60 * 1000L);
+        }
+        IntentFilter wanted = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        wanted.addAction(Intent.ACTION_SCREEN_ON);
+        wanted.addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION);
+        context.registerReceiver(news, wanted, null, handler);
+        listener.line(Mapper.pocket(0, false));
+        ears.start();
+        poll.run();
+    }
+
+    void stop() {
+        if (!on) return;
+        on = false;
+        handler.removeCallbacks(poll);
+        ears.stop();
+        sensors.unregisterListener(this);
+        context.unregisterReceiver(news);
+        scan(false);
+        if (nearLock != null && nearLock.isHeld()) nearLock.release();
+    }
+
+    /** For the end of the file, so an odd map can be looked into. */
+    String about() {
+        double seconds = Math.max(1, (magneticAt - humFrom) / 1000.0);
+        return "magnetic " + Math.round(humCount / seconds) + " a second\t" + ears.about;
+    }
+
+    private long now() { return SystemClock.elapsedRealtime() - started; }
+
+    private void heard(long ms, double quiet, double high, byte[] profile) {
+        if (!on || pocket) return;
+        float[] best = aim;
+        long off = Long.MAX_VALUE;
+        for (int i = 0; i < PAST; i++) { // where it pointed when that chirp went out
+            if (aims[i] != null && Math.abs(when[i] - ms) < off) { off = Math.abs(when[i] - ms); best = aims[i]; }
+        }
+        if (turned) listener.line(Mapper.ping(ms - started, best, quiet, high, profile));
+    }
+
+    @Override public void onSensorChanged(SensorEvent e) {
+        if (!on) return;
+        long ms = e.timestamp / 1000000;
+        if (Math.abs(ms - SystemClock.elapsedRealtime()) > 5000) ms = SystemClock.elapsedRealtime(); // some phones count from elsewhere
+        float[] v = e.values;
+        switch (e.sensor.getType()) {
+            case Sensor.TYPE_GAME_ROTATION_VECTOR:
+            case Sensor.TYPE_ROTATION_VECTOR:
+                SensorManager.getRotationMatrixFromVector(turn, v);
+                turned = true;
+                aim = new float[]{-turn[1], -turn[4], -turn[7]};
+                when[next] = ms;
+                aims[next] = aim;
+                next = (next + 1) % PAST;
+                walker.rotation(ms, turn);
+                break;
+            case Sensor.TYPE_ACCELEROMETER:
+                if (turned) walker.accel(ms, turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2]);
+                break;
+            case Sensor.TYPE_MAGNETIC_FIELD: magnetic(ms, v); break;
+            case Sensor.TYPE_PRESSURE: pressure(ms, v[0]); break;
+            case Sensor.TYPE_PROXIMITY:
+                near = v[0] < Math.min(5, e.sensor.getMaximumRange());
+                break;
+            default:
+        }
+    }
+
+    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        if (sensor.getType() != Sensor.TYPE_MAGNETIC_FIELD) return;
+        unsure = accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE;
+        tell();
+    }
+
+    private void magnetic(long ms, float[] v) {
+        if (humCount++ == 0) humFrom = magneticAt = ms;
+        fieldSum += Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        upSum += turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2];
+        fields++;
+        float[] one = lately[1], two = lately[0];
+        if (two != null) { // turning the phone changes readings slowly; what flips from one to the next is current
+            for (int i = 0; i < 3; i++) { double d = (v[i] - 2 * one[i] + two[i]) / 4; humSum += d * d; }
+            hums++;
+        }
+        lately[0] = one;
+        lately[1] = v.clone();
+        if (ms - magneticAt < 250 || !turned) return;
+        listener.line(Mapper.magnet(ms - started, aim, fieldSum / fields, upSum / fields, hums == 0 ? 0 : Math.sqrt(humSum / hums)));
+        fieldSum = upSum = humSum = 0;
+        fields = hums = 0;
+        magneticAt = ms;
+    }
+
+    /** Only a real change of floor counts; doors and weather move the pressure too. */
+    private void pressure(long ms, float hpa) {
+        double h = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, hpa);
+        double dt = pressureAt == 0 ? 0 : Math.min(1, (ms - pressureAt) / 1000.0);
+        pressureAt = ms;
+        if (Double.isNaN(base)) { base = height = slow = h; return; }
+        height += (h - height) * dt / 1.5;
+        slow += (height - slow) * dt / 3;
+        double off = height - base - floor;
+        if (!climbing) {
+            if (Math.abs(off) > 1.2) { climbing = true; stillSince = ms; }
+            else base += off * dt / 60;
+        } else {
+            floor += off;
+            if (Math.abs(height - slow) > 0.25) stillSince = ms;
+            if (ms - stillSince > 4000) climbing = false;
+        }
+        if (Math.abs(floor - saidFloor) > 0.15) { saidFloor = floor; listener.line(Mapper.floor(ms - started, floor)); }
+    }
+
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (!on) return;
+            long t = SystemClock.elapsedRealtime();
+            boolean in = near || dark;
+            if (in == pocket) changeAt = -1;
+            else if (changeAt < 0) changeAt = t;
+            else if (t - changeAt >= 1000) {
+                pocket = in;
+                changeAt = -1;
+                walker.pocket(in, t);
+                ears.rest(in);
+                listener.line(Mapper.pocket(now(), in));
+                tell();
+            }
+            if (t > scanAt) scan(true);
+            wifi(t);
+            cell(t);
+            handler.postDelayed(this, 250);
+        }
+    };
+
+    private final BroadcastReceiver news = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent intent) {
+            if (!on) return;
+            if (WifiManager.SCAN_RESULTS_AVAILABLE_ACTION.equals(intent.getAction())) { networks(); return; }
+            dark = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
+            scanAt = Math.max(scanAt - 5 * 60000 + 7000, SystemClock.elapsedRealtime() + 500); // Android allows 5 starts in 30 s
+        }
+    };
+
+    private final ScanCallback found = new ScanCallback() {
+        @Override public void onScanResult(int type, ScanResult r) {
+            if (r.getRssi() >= 0 || r.getRssi() < -120) return;
+            String name = r.getScanRecord() == null ? null : r.getScanRecord().getDeviceName(), address = r.getDevice().getAddress();
+            int strength = r.getRssi();
+            handler.post(() -> say(Signals.BLUETOOTH, address, strength, name, 1500));
+        }
+    };
+
+    private void say(String kind, String address, int strength, String name, int apart) {
+        long t = now();
+        Long last = said.get(address);
+        if (!on || last != null && t - last < apart) return;
+        said.put(address, t);
+        listener.line(Mapper.device(t, kind, address, strength, name));
+    }
+
+    /** With the screen off Android only answers scans that say what they are looking for. */
+    private static List<ScanFilter> commonKinds() {
+        List<ScanFilter> kinds = new ArrayList<>();
+        for (int maker : new int[]{76, 117, 6, 224, 89, 301, 158, 135, 911}) { // Apple, Samsung, Microsoft, Google, Nordic, Sony, Bose, Garmin, Xiaomi
+            kinds.add(new ScanFilter.Builder().setManufacturerData(maker, new byte[0]).build());
+        }
+        for (String service : new String[]{"feed", "feec", "fd5a", "fe2c", "feaa"}) { // Tile, Samsung tags, Google pairing, beacons
+            kinds.add(new ScanFilter.Builder().setServiceData(ParcelUuid.fromString("0000" + service + "-0000-1000-8000-00805f9b34fb"), new byte[0]).build());
+        }
+        return kinds;
+    }
+
+    @SuppressLint("MissingPermission")
+    private void scan(boolean go) {
+        scanAt = SystemClock.elapsedRealtime() + 5 * 60000; // Android quietly stops listening for a scan left on for long
+        if (!Phone.granted(context, Manifest.permission.BLUETOOTH_SCAN)) return;
+        try {
+            if (scanner != null) scanner.stopScan(found);
+            scanner = null;
+            BluetoothManager manager = context.getSystemService(BluetoothManager.class);
+            BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
+            if (!go || adapter == null || !adapter.isEnabled()) return;
+            scanner = adapter.getBluetoothLeScanner();
+            if (scanner != null) scanner.startScan(dark ? commonKinds() : null,
+                    new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), found);
+        } catch (IllegalStateException | SecurityException e) {
+            scanner = null; // switched off just now
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void wifi(long t) {
+        if (!Phone.granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) return;
+        WifiManager wifi = context.getSystemService(WifiManager.class);
+        if (wifi == null) return;
+        // Android limits this unless "Wi-Fi scan throttling" is off in Developer options
+        long gap = Build.VERSION.SDK_INT >= 30 && !wifi.isScanThrottleEnabled() ? 4000 : 31000;
+        if (t - wifiAt > gap) { wifiAt = t; wifi.startScan(); }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void networks() {
+        if (!Phone.granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) return;
+        long micros = SystemClock.elapsedRealtime() * 1000;
+        for (android.net.wifi.ScanResult r : context.getSystemService(WifiManager.class).getScanResults()) {
+            if (micros - r.timestamp < 6000000L) say(Signals.WIFI, r.BSSID, r.level, r.SSID, 1000);
+        }
+    }
+
+    private void cell(long t) {
+        if (Build.VERSION.SDK_INT < 29 || t - cellAt < 2000) return;
+        cellAt = t;
+        TelephonyManager phone = context.getSystemService(TelephonyManager.class);
+        SignalStrength s = phone == null ? null : phone.getSignalStrength();
+        if (s == null || s.getCellSignalStrengths().isEmpty()) return;
+        int dbm = s.getCellSignalStrengths().get(0).getDbm();
+        if (dbm < 0 && dbm > -200) say(Signals.CELL, "cell", dbm, "Cell signal", 0);
+    }
+}
