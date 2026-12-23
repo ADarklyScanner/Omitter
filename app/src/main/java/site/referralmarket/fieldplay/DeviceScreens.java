@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.widget.ArrayAdapter;
@@ -66,17 +67,23 @@ final class DeviceScreens {
         ListView view = new ListView(activity);
         box.addView(view, new LinearLayout.LayoutParams(-1, 0, 1));
         List<Watcher.Device> shown = new ArrayList<>();
+        List<String> written = new ArrayList<>();
         ArrayAdapter<String> rows = new ArrayAdapter<>(activity, android.R.layout.simple_list_item_1, new ArrayList<>());
         view.setAdapter(rows);
 
         Runnable fill = () -> {
             String want = search.getText().toString().toLowerCase(Locale.US);
-            shown.clear();
+            List<Watcher.Device> fits = new ArrayList<>();
             List<String> text = new ArrayList<>();
             for (Watcher.Device d : heard()) {
                 String line = row(d);
-                if (line.toLowerCase(Locale.US).contains(want)) { shown.add(d); text.add(line); }
+                if (line.toLowerCase(Locale.US).contains(want)) { fits.add(d); text.add(line); }
             }
+            if (fits.equals(shown) && text.equals(written)) return; // redrawing would swallow a tap
+            shown.clear();
+            shown.addAll(fits);
+            written.clear();
+            written.addAll(text);
             rows.setNotifyOnChange(false);
             rows.clear();
             rows.addAll(text);
@@ -88,8 +95,10 @@ final class DeviceScreens {
             @Override public void afterTextChanged(Editable s) { }
         });
         // refreshes slowly so a row does not jump away under a finger
+        long[] touched = {0};
+        view.setOnTouchListener((v, e) -> { touched[0] = SystemClock.elapsedRealtime(); return false; });
         Runnable tick = new Runnable() {
-            @Override public void run() { fill.run(); handler.postDelayed(this, 4000); }
+            @Override public void run() { if (SystemClock.elapsedRealtime() - touched[0] > 2000) fill.run(); handler.postDelayed(this, 4000); }
         };
         tick.run();
 
