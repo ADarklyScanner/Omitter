@@ -106,7 +106,7 @@ def change():
 press('Test a change', 'It got'); press('It got brighter', 'Find what causes it', anywhere=True, name='A change in the list')
 press('Readings', 'Every reading'); press('Every reading', 'Only what changed'); shot('f-moment'); back()
 check('A change on the page', change()); tap('I know what it was')
-adb('shell', 'input', 'text', 'fridge'); time.sleep(2); press('Save', 'You said: fridge')
+adb('shell', 'input', 'text', 'fridge'); time.sleep(2); check('Save', tap('Save') and find('You said: fridge'))  # newer changes may have pushed it down
 change(); press('Repeat it', 'Repeating Speaker'); shot('g-repeat'); press('Stop all', 'Start all')
 change(); press('Find what causes it', 'This runs it again'); shot('h-ask')
 press('Start', 'trial 1 of 12', name='Start the search'); shot('i-search'); press('Stop all', 'Start all', name='Stop the search')
