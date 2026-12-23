@@ -118,7 +118,7 @@ final class Session {
                 "Hum\t" + String.format(java.util.Locale.US, "%.1f µT", p.humNow),
                 "Sound\t" + (pocket ? off : deaf ? none : Math.round(p.soundNow) + " dB"),
                 "Too high to hear\t" + (pocket ? off : deaf ? none : Math.round(p.highNow) + " dB"),
-                "Wi-Fi\t" + (p.wifiNow == 0 && !s.wifiTrouble.isEmpty() ? s.wifiTrouble : p.wifiNow == 0 ? "scanning" : p.wifiNow + " networks"),
+                "Wi-Fi\t" + (p.wifiNow == 0 && !s.wifiTrouble.isEmpty() ? s.wifiTrouble : p.wifiNow == 0 ? "scanning" : p.wifiNow + (p.wifiNow == 1 ? " network" : " networks")),
                 "Bluetooth\t" + (p.bluetoothNow == 0 && !s.bluetoothTrouble.isEmpty() ? s.bluetoothTrouble : p.bluetoothNow == 0 ? "scanning" : p.bluetoothNow + (p.bluetoothNow == 1 ? " device" : " devices")),
                 "Cell\t" + (p.cellNow == 0 ? "no reading" : Math.round(p.cellNow) + " dBm")};
     }

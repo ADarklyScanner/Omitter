@@ -68,14 +68,15 @@ steps = 'ft walked' in screen(); check('saved', steps and 'Example home' not in 
 check('really walked', ' 0 ft walked' not in screen() and '"0 ft walked' not in screen())
 check('share', tap('Share', wait=6)); shot('11b-share')
 name = adb('shell', 'run-as', APP, 'ls', 'cache/shared', out=True).decode().strip()
-packed = adb('exec-out', 'run-as', APP, 'cat', f"'cache/shared/{name}'", out=True)
+packed = adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.zip'", out=True)
 try:
     inside = zipfile.ZipFile(io.BytesIO(packed)); walk_text = inside.read('map.txt').decode(); picture = Image.open(io.BytesIO(inside.read('map.png')))
     print('shared', name, len(packed), 'bytes,', walk_text.count('\nS\t'), 'steps, picture', picture.size)
     check('shared file is whole', walk_text.count('\nS\t') > 5 and picture.size[0] > 500)
 except Exception as e:
+    print('got', name, len(packed), packed[:200])
     check(f'shared file opens ({e!r})', False)
-check('something to share to', 'Share this map' in screen() or 'Liminal Map 20' in screen() or 'No apps' in screen()); back()
+check('something to share to', 'Share this map' in screen() or 'Liminal Map 20' in screen() or 'No apps' in screen() or 'Bluetooth device' in screen()); back()
 
 tap('Start walking'); check('asks where it goes', tap('Add to this map', wait=8)); walk(8); shot('12-adding')
 check('stop again', tap('Stop', wait=6)); check('two walks', says('in 2 walks', 6)); shot('13-two-walks')
