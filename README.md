@@ -19,6 +19,8 @@ They install side by side. Neither has accounts, ads or tracking, and neither up
 
 It also has a full scan for nearby devices you haven't marked as known, a warmer/colder finder, and a thrift store mode that cycles through sounds and lights to see what answers.
 
+**Export all** (under More) saves everything to one file: sessions, readings, sound clips, finds, known devices and settings. **Import** puts it back after a reset or on another phone. Like the log, that file holds nearby device names and addresses.
+
 ## Liminal Map
 
 1. Tap **Start walking** and choose whether to use the camera for tracking. The camera gives much better maps. No pictures are saved.

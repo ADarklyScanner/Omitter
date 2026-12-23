@@ -25,6 +25,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
+            python3 ci/backup.py
             python3 ci/smoke.py
             python3 ci/buttons.py
             python3 ci/sharing.py
