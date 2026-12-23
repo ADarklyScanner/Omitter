@@ -114,6 +114,7 @@ tab('Make'); tap('Speaker'); tab('Watch'); press('Sweep', 'Sweep, step'); shot('
 tab('Watch'); find('Show every signal'); switch('Show every signal'); shot('e-watch-all')
 press('Light', 'Light: ', name='Graph another signal')
 tab('Watch'); find('Show every signal'); switch('Show every signal'); time.sleep(20)
+adb('shell', 'input', 'swipe', '540', '1500', '540', '1200', '600'); time.sleep(2)  # at the very top new rows are meant to come in
 before = where('Show every signal'); sensor('light', '700'); time.sleep(3); after = where('Show every signal')
 check('The page holds still', before and before == after); print('at', before, after); shot('k-watch-lower')
 tab('Watch'); press('It happened'); time.sleep(6)
