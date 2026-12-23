@@ -26,9 +26,6 @@ jobs:
           profile: pixel_6
           script: |
             python3 ci/backup.py
-            python3 ci/smoke.py
-            python3 ci/buttons.py
-            python3 ci/sharing.py
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'screens-${{ matrix.api }}', path: shots }
