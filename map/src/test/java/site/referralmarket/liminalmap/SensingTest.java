@@ -19,7 +19,7 @@ public class SensingTest {
         List<double[]> found = new ArrayList<>();
         Echoes echoes = new Echoes();
         Sonar sonar = new Sonar(chirp, new Sonar.Listener() {
-            @Override public void ping(long at, double direct, double quiet, double high, byte[] profile) { found.add(echoes.pick(profile, true)); }
+            @Override public void ping(long at, double direct, double quiet, double high, byte[] profile) { found.add(echoes.pick(profile, false)); }
             @Override public void deaf() { fail("cannot hear itself"); }
         });
         for (int i = 0; i < 40; i++) {

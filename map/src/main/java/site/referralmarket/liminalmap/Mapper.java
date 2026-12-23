@@ -28,6 +28,8 @@ final class Mapper {
         float[] me = {0, 0, 1.2f, 1, 0, 0}; // where the phone is and where it points
         List<Device> devices = new ArrayList<>();
         int steps, laps, pings, echoes, walks;
+        float strengthNow, humNow, soundNow, highNow, cellNow; // for the list on screen while walking
+        int wifiNow, bluetoothNow;
         double metres;
 
         /** One coloured layer of floor: x, y, z, value, how solid. */
@@ -53,23 +55,29 @@ final class Mapper {
     static final class Device {
         String kind, address, name;
         int last, best = -200;
+        long at; // when it was last heard
         float[] heard = {}; // x, y, z, strength
         double[] place;     // x, y, give or take, or null
         double height;
     }
 
     private static final class Echo {
-        int step; float x, y, z; float[] far, loud; boolean pocket; long ms;
+        int step; float part, x, y, z; float[] far, loud; boolean pocket; long ms;
     }
     private static final class Reading {
-        int step; float x, y, z, strength, sound, high, hum; boolean pocket; long ms;
+        int step; float part, x, y, z, strength, sound, high, hum; boolean pocket; long ms;
     }
     private static final class Heard {
-        int step; float x, y, z; int strength; boolean pocket;
+        int step; float part, x, y, z; int strength; boolean pocket; long ms;
     }
 
     final Laps laps = new Laps();
-    private final Echoes echoes = new Echoes();
+    private Echoes echoes = new Echoes();
+    private Glide glide = new Glide();
+    private final List<Long> times = new ArrayList<>(); // of each step, the start first
+    private double slid, slidX, slidY;
+    private long glideAt;
+    private int idle, run;
     private final List<Echo> kept = new ArrayList<>();
     private final List<Reading> readings = new ArrayList<>();
     private final Map<String, List<Heard>> strengths = new HashMap<>();
@@ -80,7 +88,7 @@ final class Mapper {
     private double[] field;
     private int pings, walks = 1;
     private boolean pocket, haveFirst, starting;
-    private float sound = Float.NaN, high = Float.NaN;
+    private float sound = Float.NaN, high = Float.NaN, soundLast, highLast;
     private float[] aim = {1, 0, 0};
     private long lastStep = -9999, clock, shift, lastTurnAt;
     private float[] turnedFrom = {1, 0, 0};
@@ -110,11 +118,12 @@ final class Mapper {
             switch (p[0]) {
                 case "S": stepped(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])); break;
                 case "Z": floor = Double.parseDouble(p[2]); time(p[1]); break;
-                case "P": pocket = p[2].equals("1"); time(p[1]); field = null; lately.clear(); break;
+                case "P": pocket = p[2].equals("1"); glide = new Glide(); echoes = new Echoes(); time(p[1]); field = null; lately.clear(); break;
                 case "W": restart(); break;
                 case "E": echo(time(p[1]), aim(p), Float.parseFloat(p[5]), Float.parseFloat(p[6]), Base64.getDecoder().decode(p[7])); break;
                 case "M": magnetic(time(p[1]), aim(p), Double.parseDouble(p[5]), Double.parseDouble(p[6]), Float.parseFloat(p[7])); break;
                 case "D": device(p); break;
+                case "A": break; // raw shaking, kept in the file only
                 default: return;
             }
         } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
@@ -124,7 +133,11 @@ final class Mapper {
     }
 
     /** Later walks carry on from the clock of the ones before. */
-    private long time(String ms) { return clock = Long.parseLong(ms) + shift; }
+    private long time(String ms) {
+        clock = Long.parseLong(ms) + shift;
+        if (times.isEmpty()) times.add(clock);
+        return clock;
+    }
 
     private float[] aim(String[] p) {
         float x = Float.parseFloat(p[2]), y = Float.parseFloat(p[3]), z = Float.parseFloat(p[4]);
@@ -136,6 +149,11 @@ final class Mapper {
         if (laps.count() == 0) return;
         laps.again();
         heights.add(0f);
+        times.add(clock + 60000);
+        twist = 0;
+        glide = new Glide();
+        echoes = new Echoes();
+        slid = slidX = slidY = 0;
         floor = 0;
         shift = clock + 60000;
         walks++;
@@ -146,19 +164,59 @@ final class Mapper {
     }
 
     private void stepped(long ms, double heading, double length) {
+        lastStep = ms;
+        slid = slidX = slidY = 0; // a felt step already covers it
+        node(ms, heading + twist, length);
+    }
+
+    private void node(long ms, double heading, double length) {
         if (!haveFirst) { firstHeading = heading; haveFirst = true; }
-        if (starting) { twist = firstHeading - heading - laps.turned(laps.count()); starting = false; }
+        if (starting) {
+            double off = firstHeading - heading - laps.turned(laps.count());
+            twist += off;
+            heading += off;
+            turnBack(off);
+            starting = false;
+        }
         double strength = 0, up = 0;
         int n = 0;
         for (double[] f : lately) { // only while stepping, not while standing and pointing around
-            if (ms - f[0] > 700) continue;
+            if (Math.abs(ms - f[0]) > 700) continue;
             strength += f[1]; up += f[2]; n++;
         }
         if (n > 0) field = new double[]{strength / n, up / n};
-        lately.clear();
-        laps.step(heading + twist, length, field, pocket);
+        lately.removeIf(f -> f[0] < ms);
+        laps.step(heading, length, field, pocket);
         heights.add((float) floor);
-        lastStep = ms;
+        times.add(Math.max(ms, times.get(times.size() - 1)));
+    }
+
+    /** What a new walk heard before its first step was still in its own directions. */
+    private void turnBack(double off) {
+        float c = (float) Math.cos(off), s = (float) Math.sin(off);
+        for (Echo e : kept) if (e.ms >= shift) { float x = e.x; e.x = x * c - e.y * s; e.y = x * s + e.y * c; }
+        for (Reading e : readings) if (e.ms >= shift) { float x = e.x; e.x = x * c - e.y * s; e.y = x * s + e.y * c; }
+        for (List<Heard> l : strengths.values()) for (Heard e : l) if (e.ms >= shift) { float x = e.x; e.x = x * c - e.y * s; e.y = x * s + e.y * c; }
+    }
+
+    /** Movement too gentle to feel as steps, heard as walls coming closer. */
+    private void slide(long ms, float[] at, byte[] profile) {
+        double v = glide.add(ms, at, profile);
+        if (v < 0) return;
+        double dt = Math.max(0, Math.min(1000, glide.at - glideAt)) / 1000.0;
+        glideAt = glide.at;
+        if (v == 0 || Math.abs(at[2]) > 0.45) { // stopped, or pointing up or down; bits of nothing must not add up to a step
+            if (++idle > 1) { slid = slidX = slidY = 0; run = 0; }
+            return;
+        }
+        idle = 0;
+        run++;
+        if (Math.abs(glide.at - lastStep) < 2200 || glide.at <= times.get(times.size() - 1)) return;
+        slid += v * dt;
+        slidX += at[0]; slidY += at[1];
+        if (slid < 0.4 || run < 4) return;
+        node(glide.at, Math.atan2(slidY, slidX), slid);
+        slid = slidX = slidY = 0;
     }
 
     private boolean moving(long ms) {
@@ -171,8 +229,9 @@ final class Mapper {
     private void echo(long ms, float[] at, float quiet, float up, byte[] profile) {
         if (profile.length != Sonar.BINS) return;
         pings++;
-        sound = quiet;
-        high = up;
+        slide(ms, at, profile);
+        sound = soundLast = quiet;
+        high = highLast = up;
         double[] far = echoes.pick(profile, moving(ms));
         if (far.length == 0) return;
         Echo e = new Echo();
@@ -209,31 +268,77 @@ final class Mapper {
         int strength = Integer.parseInt(p[4]);
         if (!p[5].isEmpty()) d.name = p[5];
         d.last = strength;
+        d.at = clock;
         d.best = Math.max(d.best, strength);
         List<Heard> list = strengths.get(id);
         Heard h = new Heard();
-        h.step = laps.count(); h.x = aim[0]; h.y = aim[1]; h.z = aim[2]; h.strength = strength; h.pocket = pocket;
+        h.step = laps.count(); h.x = aim[0]; h.y = aim[1]; h.z = aim[2]; h.strength = strength; h.pocket = pocket; h.ms = clock;
         list.add(h);
     }
 
+    /** Finds the steps each thing was heard between. Movement heard as echoes is only known a moment later. */
+    private void place() {
+        int k = 0;
+        for (Echo e : kept) { k = after(e.ms, k); e.step = k; e.part = part(e.ms, k); }
+        k = 0;
+        for (Reading e : readings) { k = after(e.ms, k); e.step = k; e.part = part(e.ms, k); }
+        for (List<Heard> list : strengths.values()) {
+            k = 0;
+            for (Heard e : list) { k = after(e.ms, k); e.step = k; e.part = part(e.ms, k); }
+        }
+    }
+
+    /** Where the person was at a moment, counted from the start of the whole map. */
+    double[] where(long ms) {
+        int k = after(ms, 0);
+        double part = part(ms, k), a[] = laps.place(k), b[] = laps.place(k + 1);
+        return new double[]{a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part};
+    }
+
+    private int after(long ms, int from) {
+        while (from + 1 < times.size() && times.get(from + 1) <= ms) from++;
+        return from;
+    }
+
+    private float part(long ms, int step) {
+        if (step + 1 >= times.size()) return 0;
+        double next = times.get(step + 1), gap = Math.min(1500, Math.max(1, next - times.get(step))); // stood still, then stepped
+        return (float) Math.max(0, 1 - (next - ms) / gap);
+    }
+
     /** Where the phone was, and in gave[3..5] where it pointed once drift is taken out. */
-    private void put(int step, float x, float y, float z, boolean inPocket, double[] gave) {
-        double[] at = laps.place(step);
+    private void put(int step, float part, float x, float y, float z, boolean inPocket, double[] gave) {
+        double[] at = laps.place(step), then = laps.place(step + 1);
+        double px = at[0] + (then[0] - at[0]) * part, py = at[1] + (then[1] - at[1]) * part;
         double off = laps.turned(step), c = Math.cos(off), s = Math.sin(off);
         gave[3] = x * c - y * s;
         gave[4] = x * s + y * c;
         gave[5] = z;
         double arm = inPocket ? 0 : ARM;
-        gave[0] = at[0] + gave[3] * arm;
-        gave[1] = at[1] + gave[4] * arm;
+        gave[0] = px + gave[3] * arm;
+        gave[1] = py + gave[4] * arm;
         gave[2] = heights.get(Math.min(step, heights.size() - 1)) + (inPocket ? POCKET : HAND + z * arm);
     }
 
     Picture picture(boolean everything) {
         Picture out = new Picture();
+        place();
         out.steps = laps.count();
         out.laps = laps.matches.size() - (walks - 1);
         out.walks = walks;
+        if (!readings.isEmpty()) {
+            Reading r = readings.get(readings.size() - 1);
+            out.strengthNow = r.strength;
+            out.humNow = r.hum;
+        }
+        out.soundNow = soundLast;
+        out.highNow = highLast;
+        for (Device d : devices.values()) {
+            if (d.kind.equals(Signals.CELL)) out.cellNow = d.last;
+            else if (clock - d.at < (d.kind.equals(Signals.WIFI) ? 40000 : 10000)) {
+                if (d.kind.equals(Signals.WIFI)) out.wifiNow++; else out.bluetoothNow++;
+            }
+        }
         out.pings = pings;
         out.echoes = kept.size();
         out.path = new float[(laps.count() + 1) * 3];
@@ -243,7 +348,7 @@ final class Mapper {
             if (i > 0) out.metres += Math.hypot(p[0] - laps.place(i - 1)[0], p[1] - laps.place(i - 1)[1]);
         }
         double[] me = new double[6];
-        put(laps.count(), aim[0], aim[1], aim[2], pocket, me);
+        put(laps.count(), 0, aim[0], aim[1], aim[2], pocket, me);
         for (int i = 0; i < 6; i++) out.me[i] = (float) me[i];
         if (!everything) return out;
         out.magnetic = floorOf(r -> r.strength);
@@ -260,7 +365,7 @@ final class Mapper {
             List<double[]> spots = new ArrayList<>();
             int i = 0;
             for (Heard h : all) {
-                put(h.step, h.x, h.y, h.z, h.pocket, at);
+                put(h.step, h.part, h.x, h.y, h.z, h.pocket, at);
                 copy.heard[i++] = (float) at[0]; copy.heard[i++] = (float) at[1]; copy.heard[i++] = (float) at[2]; copy.heard[i++] = h.strength;
                 spots.add(new double[]{at[0], at[1], h.strength});
                 copy.height += at[2] / all.size();
@@ -281,7 +386,7 @@ final class Mapper {
         for (Reading r : readings) {
             float v = what.apply(r);
             if (Float.isNaN(v)) continue;
-            put(r.step, r.x, r.y, r.z, r.pocket, at);
+            put(r.step, r.part, r.x, r.y, r.z, r.pocket, at);
             long i = Math.round(at[0] / FLOOR), j = Math.round(at[1] / FLOOR), k = Math.round((at[2] - HAND) / 1.5);
             double[] c = cells.computeIfAbsent((i + 4096) << 32 | (j + 4096) << 8 | k + 64, key -> new double[]{i * FLOOR, j * FLOOR, 0, 0, 0, 0, -99999});
             c[2] += at[2]; c[3] += v; c[4]++;
@@ -308,7 +413,7 @@ final class Mapper {
     private float[] walls() {
         Grid dots = new Grid(CELL), empty = new Grid(CELL);
         double[][] from = new double[kept.size()][6];
-        for (int i = 0; i < from.length; i++) { Echo e = kept.get(i); put(e.step, e.x, e.y, e.z, e.pocket, from[i]); }
+        for (int i = 0; i < from.length; i++) { Echo e = kept.get(i); put(e.step, e.part, e.x, e.y, e.z, e.pocket, from[i]); }
         float[] share = share(from);
         for (int i = 0; i < from.length; i++) {
             Echo e = kept.get(i);

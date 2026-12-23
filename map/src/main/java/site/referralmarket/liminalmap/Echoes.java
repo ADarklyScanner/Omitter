@@ -3,49 +3,61 @@ package site.referralmarket.liminalmap;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Picks real echoes out of one ping. An echo counts only if the ping before had it too. */
+/** Picks real echoes out of one ping: ones that stand out, keep coming, and are not the floor, the ceiling or the person. */
 final class Echoes {
-    private static final int NEAREST = Sonar.bin(0.5), BODY = Sonar.bin(0.85), KEEP = 3;
-    private final double[] body = new double[BODY]; // what always echoes this close: the person holding the phone
-    private double[] before = new double[0], older = new double[0];
+    private static final int NEAREST = Sonar.bin(0.5), KEEP = 4, PAST = 42;
+    private static final float CLEAR = 8, WEAK = 0.45f; // dB above what is around it, and share of the strongest
+    private final float[][] memory = new float[PAST][];
+    private float[] still; // what has stayed at the same distance while the phone moved
+    private int remembered, sorted;
+    private final double[][] before = {{}, {}, {}};
 
-    /** Pairs of distance in metres and loudness with distance evened out. moving: the phone is turning or walking, so anything that stays put is attached to it. */
+    /** Pairs of distance in metres and loudness with distance evened out. moving: the phone is turning or walking. */
     double[] pick(byte[] profile, boolean moving) {
-        double[] v = new double[profile.length];
-        for (int i = 0; i < v.length; i++) {
-            v[i] = Sonar.unpack(profile[i]);
-            if (i < BODY) {
-                double heard = v[i];
-                v[i] = Math.max(0, v[i] - 1.4 * body[i]);
-                if (moving) body[i] += (heard - body[i]) * 0.03;
-            }
-        }
-        double[] tail = java.util.Arrays.copyOfRange(v, v.length - 60, v.length);
-        java.util.Arrays.sort(tail);
-        double noise = tail[tail.length / 2], strongest = 0;
-        for (int i = NEAREST; i < v.length; i++) strongest = Math.max(strongest, v[i] * i);
+        float[] v = Glide.standout(profile);
+        if (moving) memory[remembered++ % PAST] = v.clone();
+        if (remembered > 15 && remembered - sorted >= 5) learn();
+        if (still != null) for (int i = 0; i < v.length; i++) v[i] -= still[i];
+        double strongest = 0; // far echoes are fainter, so distance counts
+        for (int i = NEAREST; i < v.length; i++) if (v[i] >= CLEAR) strongest = Math.max(strongest, Sonar.unpack(profile[i]) * i);
         List<Double> now = new ArrayList<>();
-        for (int i = NEAREST; i < v.length - 1 && now.size() < 5; i++) {
-            if (v[i] < noise * 4 || v[i] * i < strongest * 0.3) continue; // far echoes are fainter, so distance counts
+        for (int i = NEAREST; i < v.length - 1; i++) {
+            if (v[i] < CLEAR || Sonar.unpack(profile[i]) * i < strongest * WEAK) continue;
             boolean top = true;
-            for (int j = Math.max(NEAREST, i - 6); j <= Math.min(v.length - 1, i + 6); j++) top &= v[j] < v[i] || j == i || v[j] == v[i] && j > i;
-            if (top) now.add(Sonar.metres(i));
+            for (int j = Math.max(NEAREST, i - 5); j <= Math.min(v.length - 1, i + 5); j++) top &= v[j] < v[i] || j == i || v[j] == v[i] && j > i;
+            if (top) now.add((double) i);
         }
-        double[] found = new double[now.size() * 2];
+        double[] found = new double[KEEP * 2];
         int n = 0;
-        for (double r : now) {
-            if (n >= KEEP * 2 || !near(before, r) && !near(older, r)) continue;
+        for (double bin : now) {
+            double r = Sonar.metres(bin);
+            int seen = 0;
+            for (double[] b : before) if (near(b, r)) seen++;
+            if (seen < 2 || n >= KEEP * 2) continue;
             found[n++] = r;
-            found[n++] = v[Math.min(v.length - 1, Sonar.bin(r + 0.001))] * r;
+            found[n++] = Sonar.unpack(profile[(int) bin]) * r;
         }
-        older = before;
-        before = new double[now.size()];
-        for (int i = 0; i < before.length; i++) before[i] = now.get(i);
+        before[2] = before[1];
+        before[1] = before[0];
+        before[0] = new double[now.size()];
+        for (int i = 0; i < now.size(); i++) before[0][i] = Sonar.metres(now.get(i));
         return java.util.Arrays.copyOf(found, n);
     }
 
+    private void learn() {
+        sorted = remembered;
+        int have = Math.min(remembered, PAST);
+        still = new float[Sonar.BINS];
+        float[] past = new float[have];
+        for (int i = 0; i < still.length; i++) {
+            for (int j = 0; j < have; j++) past[j] = memory[j][i];
+            java.util.Arrays.sort(past);
+            still[i] = 1.3f * Math.max(0, past[have * 2 / 5]);
+        }
+    }
+
     private static boolean near(double[] list, double r) {
-        for (double x : list) if (Math.abs(x - r) < 0.15) return true;
+        for (double x : list) if (Math.abs(x - r) < 0.12) return true;
         return false;
     }
 }

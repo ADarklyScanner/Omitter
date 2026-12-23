@@ -20,6 +20,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -48,6 +49,7 @@ public class MainActivity extends Activity {
     private SharedPreferences saved;
     private MapView map;
     private TextView title, status;
+    private final TextView[] now = new TextView[2]; // everything being recorded, and what it reads
     private Button layerButton, walkButton, shareButton, mapsButton;
     private String layer = Mapper.MAGNETIC, device = "", deviceName = "";
     private boolean front;
@@ -91,7 +93,17 @@ public class MainActivity extends Activity {
         page.addView(top);
         map = new MapView(this);
         map.setContentDescription("Map");
-        page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout middle = new FrameLayout(this);
+        middle.addView(map, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout list = new LinearLayout(this);
+        list.setPadding(side, 0, side, 0);
+        for (int i = 0; i < 2; i++) {
+            now[i] = Look.text(this, "", 13, i == 0 ? Look.DIM : Look.PALE);
+            now[i].setPadding(0, 0, Look.dp(this, 12), 0);
+            list.addView(now[i]);
+        }
+        middle.addView(list, new FrameLayout.LayoutParams(-2, -2));
+        page.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
         layerButton = Look.button(this, "", false);
         layerButton.setOnClickListener(v -> chooseLayer());
         walkButton = Look.button(this, "", true);
@@ -151,6 +163,12 @@ public class MainActivity extends Activity {
                 + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet" : "");
         if (s.ready && !s.walking && empty(p)) line = "Nothing on this map for " + name().toLowerCase(java.util.Locale.US);
         say(status, line);
+        String[] lines = s.walking ? s.now() : new String[0];
+        for (int c = 0; c < 2; c++) {
+            StringBuilder b = new StringBuilder();
+            for (String l : lines) b.append(b.length() == 0 ? "" : "\n").append(l.split("\t")[c]);
+            say(now[c], b.toString());
+        }
         say(layerButton, "Showing: " + name());
         say(walkButton, s.walking ? "Stop" : "Start walking");
         mapsButton.setEnabled(!s.walking);
@@ -390,8 +408,8 @@ public class MainActivity extends Activity {
     private void howTo(Runnable then) {
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("How to walk a map")
                 .setMessage("For walls: turn the phone around so the charging port points away from you. The screen flips to match. "
-                        + "The bottom edge works like a flashlight for sound. Walk facing where you're going, stop every few steps, "
-                        + "and slowly point it all around, then up and down.\n\n"
+                        + "The bottom edge works like a flashlight for sound. Point it where you're going while you walk. Every few steps, stop and "
+                        + "turn it slowly all the way around. Turning while you walk smears the walls.\n\n"
                         + "For everything else: put it in your pocket and walk laps. It sees no walls in there, but each lap over the same ground "
                         + "makes the floor map cleaner.\n\n"
                         + "Electric hum only shows where current is flowing. It can't tell you whether wiring or an appliance is safe.")

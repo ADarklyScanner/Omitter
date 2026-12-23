@@ -1,7 +1,7 @@
 name: Liminal Map
 on:
   push: { branches: [map-app] }
-  workflow_dispatch:
+  workflow_dispatch: # by hand also tries it on virtual phones, which uses far more of the month's free minutes
 concurrency: { group: map, cancel-in-progress: true }
 jobs:
   apk:
@@ -20,6 +20,7 @@ jobs:
         with: { name: Liminal-Map-apk, path: map/build/outputs/apk/debug/map-debug.apk }
   phone:
     needs: apk
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

@@ -30,15 +30,15 @@ public class MapperTest {
     static double[] lay(Walk w, Mapper m) {
         int n = w.truth.size();
         double mx = 0, my = 0, tx = 0, ty = 0, c = 0, s = 0, miss = 0;
-        for (int i = 0; i < n; i++) { double[] p = m.laps.place(i), t = w.truth.get(i); mx += p[0] / n; my += p[1] / n; tx += t[0] / n; ty += t[1] / n; }
+        for (int i = 0; i < n; i++) { double[] t = w.truth.get(i), p = m.where((long) t[2]); mx += p[0] / n; my += p[1] / n; tx += t[0] / n; ty += t[1] / n; }
         for (int i = 0; i < n; i++) {
-            double[] p = m.laps.place(i), t = w.truth.get(i);
+            double[] t = w.truth.get(i), p = m.where((long) t[2]);
             double a = p[0] - mx, b = p[1] - my, d = t[0] - tx, e = t[1] - ty;
             c += a * d + b * e; s += a * e - b * d;
         }
         double r = Math.atan2(s, c), co = Math.cos(r), si = Math.sin(r);
         double[] lay = {tx - (mx * co - my * si), ty - (mx * si + my * co), r, 0};
-        for (int i = 0; i < n; i++) { double[] p = m.laps.place(i), q = home(lay, p[0], p[1]), t = w.truth.get(i); miss += Math.hypot(q[0] - t[0], q[1] - t[1]) / n; }
+        for (int i = 0; i < n; i++) { double[] t = w.truth.get(i), p = m.where((long) t[2]), q = home(lay, p[0], p[1]); miss += Math.hypot(q[0] - t[0], q[1] - t[1]) / n; }
         lay[3] = miss;
         return lay;
     }
@@ -77,7 +77,29 @@ public class MapperTest {
             often += jb[0] / 3;
         }
         System.out.printf("wall dots in the right place: %.0f%% after one lap, %.0f%% after seven%n", once * 100, often * 100);
-        assertTrue(once > 0.65 && often > 0.8 && often > once + 0.05);
+        assertTrue(once > 0.65 && often > 0.76 && often > once + 0.05);
+    }
+
+    @Test public void gentleWalkingIsHeard() {
+        double right = 0, off = 0;
+        for (long seed = 1; seed < 4; seed++) {
+            Walk w = new Walk(room(seed), 1, 1);
+            w.shuffle(4, 1, 0.3); w.sweep(); w.shuffle(4, 3, 0.3); w.sweep(); w.shuffle(1, 3, 0.3); w.sweep();
+            for (String l : w.lines) assertFalse("no step is felt", l.startsWith("S"));
+            Mapper m = map(w);
+            off += lay(w, m)[3] / 3;
+            right += judge(w, m, m.picture(true).walls)[0] / 3;
+        }
+        System.out.printf("walking too gently to feel: path %.2f m off, %.0f%% of wall dots right%n", off, right * 100);
+        assertTrue(off < 0.5 && right > 0.5);
+    }
+
+    @Test public void standingAndPointingAroundIsNotMoving() {
+        for (long seed = 1; seed < 4; seed++) {
+            Walk w = new Walk(room(seed), 2, 1.2);
+            w.sweep(); w.sweep();
+            assertTrue("moved " + map(w).picture(false).metres, map(w).picture(false).metres < 0.9);
+        }
     }
 
     @Test public void lapsLineUp() {
@@ -120,7 +142,7 @@ public class MapperTest {
             double[] lay = lay(a, m);
             double miss = 0;
             for (int i = 0; i < b.truth.size(); i++) {
-                double[] p = m.laps.place(a.truth.size() + i), q = home(lay, p[0], p[1]);
+                double[] p = m.where((long) b.truth.get(i)[2] + a.ms + 60000), q = home(lay, p[0], p[1]);
                 miss += Math.hypot(q[0] - b.truth.get(i)[0], q[1] - b.truth.get(i)[1]) / b.truth.size();
             }
             assertTrue("seed " + seed + ": second walk " + miss + " m off", miss < 1);

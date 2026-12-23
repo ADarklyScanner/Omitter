@@ -17,6 +17,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.location.LocationManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
@@ -36,6 +37,7 @@ final class Senses implements SensorEventListener {
     interface Listener { void line(String line); void state(boolean deaf, boolean pocket, boolean unsure); }
 
     volatile boolean works = true;
+    volatile String wifiTrouble = "", bluetoothTrouble = "";
     private final Context context;
     private final Handler handler;
     private final Listener listener;
@@ -65,6 +67,8 @@ final class Senses implements SensorEventListener {
 
     private BluetoothLeScanner scanner;
     private long scanAt, wifiAt, cellAt;
+    private boolean refused;
+    private int scans, answers;
     private final Map<String, Long> said = new HashMap<>();
     private PowerManager.WakeLock nearLock;
 
@@ -124,7 +128,7 @@ final class Senses implements SensorEventListener {
     /** For the end of the file, so an odd map can be looked into. */
     String about() {
         double seconds = Math.max(1, (magneticAt - humFrom) / 1000.0);
-        return "magnetic " + Math.round(humCount / seconds) + " a second\t" + ears.about;
+        return "magnetic " + Math.round(humCount / seconds) + " a second\t" + ears.about + "\twifi scans " + scans + ", answers " + answers + ", " + wifiTrouble + "\tbluetooth " + bluetoothTrouble;
     }
 
     private long now() { return SystemClock.elapsedRealtime() - started; }
@@ -156,7 +160,10 @@ final class Senses implements SensorEventListener {
                 walker.rotation(ms, turn);
                 break;
             case Sensor.TYPE_ACCELEROMETER:
-                if (turned) walker.accel(ms, turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2]);
+                if (!turned) break;
+                double up = turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2];
+                walker.accel(ms, up);
+                shake(ms, turn[0] * v[0] + turn[1] * v[1] + turn[2] * v[2], turn[3] * v[0] + turn[4] * v[1] + turn[5] * v[2], up);
                 break;
             case Sensor.TYPE_MAGNETIC_FIELD: magnetic(ms, v); break;
             case Sensor.TYPE_PRESSURE: pressure(ms, v[0]); break;
@@ -165,6 +172,26 @@ final class Senses implements SensorEventListener {
                 break;
             default:
         }
+    }
+
+    private final StringBuilder shaken = new StringBuilder();
+    private long shakeAt, shakeFrom;
+    private double sumX, sumY, sumUp;
+    private int sums;
+
+    /** Keeps the raw shaking, 25 times a second, so step counting can be checked against real walks later. */
+    private void shake(long ms, double x, double y, double up) {
+        sumX += x; sumY += y; sumUp += up; sums++;
+        if (ms - shakeAt < 38) return;
+        shakeAt = ms;
+        if (shaken.length() == 0) shakeFrom = ms;
+        shaken.append(Math.round(sumX / sums * 50)).append(' ').append(Math.round(sumY / sums * 50)).append(' ')
+                .append(Math.round((sumUp / sums - 9.81) * 50)).append(' ').append(ms - shakeFrom).append(',');
+        sumX = sumY = sumUp = 0;
+        sums = 0;
+        if (ms - shakeFrom < 1000) return;
+        listener.line("A\t" + (shakeFrom - started) + "\t" + shaken);
+        shaken.setLength(0);
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {
@@ -275,12 +302,13 @@ final class Senses implements SensorEventListener {
     @SuppressLint("MissingPermission")
     private void scan(boolean go) {
         scanAt = SystemClock.elapsedRealtime() + 5 * 60000; // Android quietly stops listening for a scan left on for long
-        if (!Phone.granted(context, Manifest.permission.BLUETOOTH_SCAN)) return;
+        if (!Phone.granted(context, Manifest.permission.BLUETOOTH_SCAN)) { bluetoothTrouble = "needs nearby devices allowed"; return; }
         try {
             if (scanner != null) scanner.stopScan(found);
             scanner = null;
             BluetoothManager manager = context.getSystemService(BluetoothManager.class);
             BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
+            bluetoothTrouble = adapter == null || !adapter.isEnabled() ? "Bluetooth is off" : "";
             if (!go || adapter == null || !adapter.isEnabled()) return;
             scanner = adapter.getBluetoothLeScanner();
             if (scanner != null) scanner.startScan(dark ? commonKinds() : null,
@@ -292,17 +320,22 @@ final class Senses implements SensorEventListener {
 
     @SuppressWarnings("deprecation")
     private void wifi(long t) {
-        if (!Phone.granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) return;
+        if (!Phone.granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) { wifiTrouble = "needs precise location allowed"; return; }
         WifiManager wifi = context.getSystemService(WifiManager.class);
-        if (wifi == null) return;
+        if (wifi == null) { wifiTrouble = "none on this phone"; return; }
+        LocationManager places = context.getSystemService(LocationManager.class);
+        if (Build.VERSION.SDK_INT >= 28 && places != null && !places.isLocationEnabled()) wifiTrouble = "location is off";
+        else if (!wifi.isWifiEnabled() && !wifi.isScanAlwaysAvailable()) wifiTrouble = "Wi-Fi is off";
+        else wifiTrouble = refused ? "waiting, Android limits scans" : "";
         // Android limits this unless "Wi-Fi scan throttling" is off in Developer options
         long gap = Build.VERSION.SDK_INT >= 30 && !wifi.isScanThrottleEnabled() ? 4000 : 31000;
-        if (t - wifiAt > gap) { wifiAt = t; wifi.startScan(); }
+        if (t - wifiAt > gap) { wifiAt = t; refused = !wifi.startScan(); scans++; }
     }
 
     @SuppressLint("MissingPermission")
     private void networks() {
         if (!Phone.granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) return;
+        answers++;
         long micros = SystemClock.elapsedRealtime() * 1000;
         for (android.net.wifi.ScanResult r : context.getSystemService(WifiManager.class).getScanResults()) {
             if (micros - r.timestamp < 6000000L) say(Signals.WIFI, r.BSSID, r.level, r.SSID, 1000);

@@ -7,7 +7,7 @@ import java.util.List;
 final class Walk {
     final PretendHome home;
     final List<String> lines = new ArrayList<>();
-    final List<double[]> truth = new ArrayList<>(); // where each step really ended
+    final List<double[]> truth = new ArrayList<>(); // where it really was, and when
     double x, y, facing, drift, scale;
     long ms = 1000;
     boolean pocket, perfect;
@@ -25,7 +25,7 @@ final class Walk {
         this.chirp = chirp;
         this.home = home;
         this.x = x; this.y = y;
-        truth.add(new double[]{x, y});
+        truth.add(new double[]{x, y, ms});
         scale = 1 + home.random.nextGaussian() * 0.05;
         sonar = new Sonar(chirp, new Sonar.Listener() {
             @Override public void ping(long at, double direct, double quiet, double high, byte[] profile) { lines.add(Mapper.ping(ms, aimNow, quiet, high, profile)); }
@@ -50,7 +50,7 @@ final class Walk {
             if (d[0].equals("Bluetooth") || count % 40 == 0) lines.add(Mapper.device(ms, d[0], d[1], (int) (num(d[6]) - 22 * Math.log10(r) + home.random.nextGaussian() * 4), d[2]));
         }
         if (pocket) return;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 1; i++) {
             float[] real = {(float) (Math.cos(azimuth) * c), (float) (Math.sin(azimuth) * c), (float) Math.sin(up)};
             aimNow = seen(azimuth, up);
             short[] s = home.hear(chirp, at, real, hiss);
@@ -62,21 +62,36 @@ final class Walk {
         while (Math.hypot(tx - x, ty - y) > 0.35) {
             double want = Math.atan2(ty - y, tx - x) + home.random.nextGaussian() * 0.05;
             double length = Math.min(Math.hypot(tx - x, ty - y), 0.62 + home.random.nextGaussian() * 0.04);
-            for (int i = 0; i < 2; i++) { ms += 250; sense(want, home.random.nextGaussian() * 0.08); }
-            x += Math.cos(want) * length;
-            y += Math.sin(want) * length;
+            for (int i = 0; i < 4; i++) {
+                ms += 125;
+                x += Math.cos(want) * length / 4;
+                y += Math.sin(want) * length / 4;
+                sense(want, home.random.nextGaussian() * 0.08);
+            }
             facing = want;
             drift += home.random.nextGaussian() * Math.toRadians(1.2) + Math.toRadians(0.15);
             if (perfect) drift = 0;
             lines.add(perfect ? Mapper.step(ms, want, length) : Mapper.step(ms, want + drift + home.random.nextGaussian() * 0.03, length * scale * (1 + home.random.nextGaussian() * 0.06)));
-            truth.add(new double[]{x, y});
+            truth.add(new double[]{x, y, ms});
+        }
+    }
+
+    /** Walks so smoothly that no step is felt. */
+    void shuffle(double tx, double ty, double speed) {
+        while (Math.hypot(tx - x, ty - y) > 0.15) {
+            double want = Math.atan2(ty - y, tx - x), turn = Math.IEEEremainder(want - facing, 2 * Math.PI);
+            facing += Math.max(-0.12, Math.min(0.12, turn));
+            if (Math.abs(turn) < 0.6) { x += Math.cos(want) * speed * 0.12; y += Math.sin(want) * speed * 0.12; }
+            ms += 120;
+            sense(facing + 0.1 * Math.sin(ms / 900.0), 0.1);
+            truth.add(new double[]{x, y, ms});
         }
     }
 
     /** Stands still and points the phone around like a flashlight. */
     void sweep() {
         for (double up : new double[]{0, 0.6, -0.6}) {
-            for (int i = 0; i < 36; i++) { ms += 250; sense(facing + i * Math.PI / 18, up + home.random.nextGaussian() * 0.05); }
+            for (int i = 0; i < 72; i++) { ms += 120; sense(facing + i * Math.PI / 36, up + home.random.nextGaussian() * 0.05); }
         }
         ms += 1500;
     }

@@ -101,6 +101,23 @@ final class Session {
         }
     };
 
+    /** Everything being recorded this moment, one to a line. */
+    String[] now() {
+        Mapper.Picture p = picture;
+        Senses s = senses;
+        if (s == null) return new String[0];
+        String off = "off in a pocket", none = deaf ? "can't hear" : "listening";
+        return new String[]{
+                "Echoes\t" + (pocket ? off : deaf ? none : p.echoes + " caught"),
+                "Magnetic\t" + Math.round(p.strengthNow) + " µT",
+                "Hum\t" + String.format(java.util.Locale.US, "%.1f µT", p.humNow),
+                "Sound\t" + (pocket ? off : deaf ? none : Math.round(p.soundNow) + " dB"),
+                "Too high to hear\t" + (pocket ? off : deaf ? none : Math.round(p.highNow) + " dB"),
+                "Wi-Fi\t" + (p.wifiNow == 0 && !s.wifiTrouble.isEmpty() ? s.wifiTrouble : p.wifiNow == 0 ? "scanning" : p.wifiNow + " networks"),
+                "Bluetooth\t" + (p.bluetoothNow == 0 && !s.bluetoothTrouble.isEmpty() ? s.bluetoothTrouble : p.bluetoothNow == 0 ? "scanning" : p.bluetoothNow + (p.bluetoothNow == 1 ? " device" : " devices")),
+                "Cell\t" + (p.cellNow == 0 ? "no reading" : Math.round(p.cellNow) + " dBm")};
+    }
+
     private String say() {
         if (!senses.works) return "This phone has no turn sensor, so it can't make maps";
         if (pocket) return "In your pocket. Chirps are off, still mapping";
