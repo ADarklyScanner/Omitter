@@ -17,6 +17,13 @@ def says(words, wait=15):
         time.sleep(1)
     return False
 
+def settle():
+    """Waits out a virtual phone that is still starting up and complaining about it."""
+    for look in range(20):
+        if "isn't responding" in screen() or 'isn&apos;t responding' in screen(): tap('Wait')
+        elif 'ft walked' in screen(): return
+        time.sleep(5)
+
 def walk(steps):
     """Bounces the phone like someone walking."""
     for i in range(steps):
@@ -26,6 +33,7 @@ def walk(steps):
 adb('install', '-r', '-g', 'map-debug.apk')
 adb('logcat', '-c')
 adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
+settle()
 check('example opens', says('ft walked', 40)); shot('1-example')
 for layer in ('Electric hum', 'Sound', 'Sound too high to hear', 'All signals', 'Wi-Fi', 'Bluetooth', 'Cell'):
     tap('Showing'); check('layer ' + layer, tap(layer, wait=2) and says('Showing: ' + layer, 5)); shot('2-' + layer.replace(' ', '-'))

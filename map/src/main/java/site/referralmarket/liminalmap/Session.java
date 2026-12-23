@@ -38,7 +38,7 @@ final class Session {
     private Senses senses;
     private long started, fullAt, fullTook;
     private boolean deaf, pocket, tilted;
-    private int unsaved;
+    private long flushed;
 
     Session(Context context) {
         this.context = context.getApplicationContext();
@@ -73,7 +73,7 @@ final class Session {
         handler.post(() -> {
             try {
                 out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(Maps.unfinished(context)), 4096, true), StandardCharsets.UTF_8);
-                if (old != null) read(new FileInputStream(old), this::write);
+                if (old != null) read(new FileInputStream(old), line -> { write(line); mapper.line(line); });
             } catch (IOException e) {
                 status = "No room to save this walk";
             }
@@ -90,7 +90,8 @@ final class Session {
         try {
             out.write(line);
             out.write('\n');
-            if (++unsaved > 200) { out.flush(); unsaved = 0; } // so a crash loses seconds, not the walk
+            long now = SystemClock.elapsedRealtime();
+            if (now - flushed > 5000) { out.flush(); flushed = now; } // so a crash loses seconds, not the walk
         } catch (IOException e) {
             status = "No room to save this walk";
             out = null;

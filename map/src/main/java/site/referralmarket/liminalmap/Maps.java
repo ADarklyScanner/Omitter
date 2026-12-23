@@ -48,7 +48,7 @@ final class Maps {
     /** A walk the app never got to finish, after a crash or a dead battery. */
     static File rescue(Context c) {
         File f = unfinished(c);
-        if (f.length() < 2000) { f.delete(); return null; }
+        if (f.length() < 500) { f.delete(); return null; }
         return keep(c, f, null);
     }
 }

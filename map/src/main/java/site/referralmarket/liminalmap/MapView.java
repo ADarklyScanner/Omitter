@@ -25,6 +25,7 @@ final class MapView extends View {
     private int[] pins;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), words = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
+    private final android.graphics.Matrix flat = new android.graphics.Matrix();
     private final ScaleGestureDetector pinch;
     private float lastX, lastY;
     private int fingers;
@@ -45,6 +46,7 @@ final class MapView extends View {
     }
 
     void show(Mapper.Picture p, String layer, String device, boolean live) {
+        if (p == picture && layer.equals(this.layer) && device.equals(this.device) && live == this.live) return;
         if (live && !this.live || p.steps == 0 && picture.steps > 0) again();
         picture = p;
         this.layer = layer;
@@ -161,17 +163,20 @@ final class MapView extends View {
         Arrays.sort(sorted);
         float low = sorted[(int) ((n - 1) * 0.02)], high = sorted[(int) ((n - 1) * 0.98)];
         paint.setStyle(Paint.Style.FILL);
+        // flat tiles all lean the same way, so the canvas leans instead and each is a plain rectangle
+        flat.setValues(new float[]{(float) (cosY * scale), (float) (-sinY * scale), (float) (midX - (cx * cosY - cy * sinY) * scale),
+                (float) (-sinY * sinT * scale), (float) (-cosY * sinT * scale), (float) (midY + (cx * sinY + cy * cosY) * sinT * scale), 0, 0, 1});
+        c.save();
+        c.concat(flat);
+        paint.setAntiAlias(false);
         for (int i = 0; i < v.length; i += 5) {
-            float x = v[i], y = v[i + 1], z = v[i + 2] - 1.1f;
-            path.rewind();
-            path.moveTo(sx(x - half, y - half), sy(x - half, y - half, z));
-            path.lineTo(sx(x + half, y - half), sy(x + half, y - half, z));
-            path.lineTo(sx(x + half, y + half), sy(x + half, y + half, z));
-            path.lineTo(sx(x - half, y + half), sy(x - half, y + half, z));
-            path.close();
+            double up = (v[i + 2] - 1.1 - cz) * cosT / sinT; // higher looks further away
+            float x = (float) (v[i] + up * sinY), y = (float) (v[i + 1] + up * cosY);
             paint.setColor(Look.ramp((v[i + 3] - low) / Math.max(1e-6f, high - low)) & 0xFFFFFF | (int) (70 + 170 * v[i + 4]) << 24);
-            c.drawPath(path, paint);
+            c.drawRect(x - half, y - half, x + half, y + half, paint);
         }
+        paint.setAntiAlias(true);
+        c.restore();
         return new float[]{low, high};
     }
 
