@@ -51,7 +51,7 @@ final class Senses implements SensorEventListener {
     private long waitUntil, eyeSaid;
     private float eyeX, eyeY; // and from its idea of here, once it has been lost
     private float[] lastPlace = {0, 0, 0};
-    private boolean found;
+    private boolean regained;
     private double eyeTurn; // from the camera's idea of ahead to the turn sensor's
     private double swing;   // what the turn sensor has drifted since
     private boolean swung;
@@ -109,7 +109,7 @@ final class Senses implements SensorEventListener {
 
     /** Said with a buzz, because nobody is looking at the screen while they walk. */
     private void lost() {
-        astray = found = true;
+        astray = regained = true;
         android.os.Vibrator v = context.getSystemService(android.os.Vibrator.class);
         if (v != null && v.hasVibrator()) v.vibrate(android.os.VibrationEffect.createWaveform(new long[]{0, 120, 90, 120}, -1));
     }
@@ -193,8 +193,8 @@ final class Senses implements SensorEventListener {
         float[] mine = aimAt(ms);
         if (mine != null && Math.hypot(mine[0], mine[1]) > 0.3 && Math.hypot(to[0], to[1]) > 0.3) {
             double off = Math.IEEEremainder(Math.atan2(to[1], to[0]) + eyeTurn - Math.atan2(mine[1], mine[0]), 2 * Math.PI);
-            if (found) { // back after being lost: if it came back turned, it came back in the wrong place too
-                found = false;
+            if (regained) { // back after being lost: if it came back turned, it came back in the wrong place too
+                regained = false;
                 float[] now = ahead(place);
                 listener.line(String.format(java.util.Locale.US, "B\t%d\tlost\t%.0f\t%.2f\t%.2f\t%.2f", ms - started, Math.toDegrees(off), now[0] - lastPlace[0], now[1] - lastPlace[1], now[2] - lastPlace[2]));
                 if (Math.abs(off) > Math.toRadians(8)) {
