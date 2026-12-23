@@ -161,9 +161,20 @@ final class Link {
         service.addCharacteristic(out);
         service.addCharacteristic(new BluetoothGattCharacteristic(IN, BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE));
         server.addService(service);
-        advertiser.startAdvertising(new AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+        advertise();
+    }
+
+    /** Android may stop announcing once something connects, so it starts over whenever a connection ends. */
+    private void advertise() {
+        if (advertiser == null) return;
+        try {
+            advertiser.stopAdvertising(announced);
+            advertiser.startAdvertising(new AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                         .setConnectable(true).build(),
-                new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).setIncludeDeviceName(false).build(), announced);
+                    new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).setIncludeDeviceName(false).build(), announced);
+        } catch (IllegalStateException | SecurityException e) {
+            listener.trouble("Couldn't announce itself. Turn Bluetooth off and on");
+        }
     }
 
     private final AdvertiseCallback announced = new AdvertiseCallback() {
@@ -174,7 +185,11 @@ final class Link {
 
     private final BluetoothGattServerCallback serving = new BluetoothGattServerCallback() {
         @Override public void onConnectionStateChange(BluetoothDevice device, int status, int state) {
-            handler.post(() -> { if (open && state == BluetoothProfile.STATE_DISCONNECTED && device.equals(other)) { other = null; is(false); } });
+            handler.post(() -> {
+                if (!open || state != BluetoothProfile.STATE_DISCONNECTED) return;
+                if (device.equals(other)) { other = null; is(false); }
+                if (other == null) advertise(); // or the walking phone could never find it again
+            });
         }
 
         @Override public void onDescriptorWriteRequest(BluetoothDevice device, int id, BluetoothGattDescriptor d, boolean prepared, boolean answer, int offset, byte[] value) {
