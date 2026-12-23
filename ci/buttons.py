@@ -77,8 +77,10 @@ def slide(start):
         adb('shell', 'input', 'swipe', '30', '1500', '30', '1100', '600'); time.sleep(1)
     else:
         return check('Slider ' + start, False)
-    adb('shell', 'input', 'tap', '800', str(line[4] + 25)); time.sleep(2)
-    after = next((t for t, *_ in spots() if t.startswith(start)), None)
+    for x in ('800', '400'):  # it may already be sitting at the first one
+        adb('shell', 'input', 'tap', x, str(line[4] + 25)); time.sleep(2)
+        after = next((t for t, *_ in spots() if t.startswith(start)), None)
+        if after != line[0]: break
     check('Slider ' + start, after and after != line[0])
 
 for start in ('On for', 'Off for', 'Pitch', 'Strength', 'Runs'): slide(start)
@@ -112,6 +114,7 @@ tab('Make'); tap('Speaker'); tab('Watch'); press('Sweep', 'Sweep, step'); shot('
 tab('Watch'); find('Show every signal'); switch('Show every signal'); shot('e-watch-all')
 press('Light', 'Light: ', name='Graph another signal')
 tab('Watch'); find('Show every signal'); switch('Show every signal'); time.sleep(20)
+adb('shell', 'input', 'swipe', '540', '1500', '540', '1200', '600'); time.sleep(2)  # at the very top new rows are meant to come in
 before = where('Show every signal'); sensor('light', '700'); time.sleep(3); after = where('Show every signal')
 check('The page holds still', before and before == after); print('at', before, after); shot('k-watch-lower')
 tab('Watch'); press('It happened'); time.sleep(6)

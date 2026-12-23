@@ -179,7 +179,7 @@ final class Watcher implements SensorEventListener {
         for (Sensor s : sensors.getSensorList(Sensor.TYPE_ALL)) {
             if (s.getReportingMode() == Sensor.REPORTING_MODE_ONE_SHOT || !types.add(s.getType())) continue;
             sensorIndex.put(s, signals.size());
-            add(s.getName().replace("-Uncalibrated", " (raw, uncorrected)"), "", 1);
+            add(Rules.sensor(s.getName()), "", 1);
         }
         camera = signals.size();
         add("Camera view", "", 10);
