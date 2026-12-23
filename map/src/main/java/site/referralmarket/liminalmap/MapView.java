@@ -218,6 +218,7 @@ final class MapView extends View {
         dots(c, picture.walls, 0xFF4A3685, 0xFFB9A8E6, 0.05, -9, 9);
         walls(c);
         taps(c);
+        names(c);
         if (ends != null) pins(c, v, ends, chosen);
         if (chosen != null && chosen.place != null) ring(c, chosen);
         if (spot != null) spot(c);
@@ -324,8 +325,70 @@ final class MapView extends View {
             float x = (float) (v[i] + up * sinY), y = (float) (v[i + 1] + up * cosY);
             c.drawRect(x - 0.08f, y - 0.08f, x + 0.08f, y + 0.08f, paint);
         }
+        if (live) unwalked(c, v);
         paint.setAntiAlias(true);
         c.restore();
+    }
+
+    /** Checks over floor the camera has seen but nobody has been to yet. */
+    private void unwalked(Canvas c, float[] ground) {
+        java.util.Set<Long> been = new java.util.HashSet<>();
+        float[] p = picture.path;
+        for (int i = 0; i + 2 < p.length; i += 3) {
+            long a = Math.round(p[i] * 2.0), b = Math.round(p[i + 1] * 2.0);
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) been.add((a + dx) << 20 ^ (b + dy));
+        }
+        paint.setColor(0xFF4B3380);
+        for (int i = 0; i + 2 < ground.length; i += 3) {
+            float x = ground[i], y = ground[i + 1];
+            if (((int) Math.floor(x * 4) + (int) Math.floor(y * 4) & 1) == 0) continue;
+            if (!been.contains((long) Math.round(x * 2.0) << 20 ^ Math.round(y * 2.0))) c.drawRect(x - 0.07f, y - 0.07f, x + 0.07f, y + 0.07f, paint);
+        }
+    }
+
+    private void names(Canvas c) {
+        for (Mapper.Named n : picture.names) label(c, sx(n.x, n.y), sy(n.x, n.y, n.z - 1.1), n.text, Look.PALE);
+    }
+
+    /** The place from straight above with only its floor, walls and names, filling the space. */
+    void plan(Canvas c, String title) {
+        double wasYaw = yaw, wasTilt = tilt, wasZoom = zoom, wasX = slideX, wasY = slideY, wasCx = cx, wasCy = cy, wasCz = cz, wasReach = reach;
+        int w = getWidth(), h = getHeight();
+        yaw = squared(); tilt = Math.PI / 2; zoom = 1; slideX = slideY = 0;
+        sinY = Math.sin(yaw); cosY = Math.cos(yaw); sinT = 1; cosT = 0;
+        double x1 = 1e9, x2 = -1e9, y1 = 1e9, y2 = -1e9;
+        float[][] all = {picture.room.lines, picture.path};
+        for (int pass = 0; pass < 2; pass++) {
+            float[] v = all[pass];
+            for (int i = 0; i + 2 < v.length; i += pass == 0 ? 6 : 3) for (int end = 0; end < (pass == 0 ? 4 : 2); end += 2) {
+                double x = v[i + end] * cosY - v[i + end + 1] * sinY, y = v[i + end] * sinY + v[i + end + 1] * cosY;
+                x1 = Math.min(x1, x); x2 = Math.max(x2, x); y1 = Math.min(y1, y); y2 = Math.max(y2, y);
+            }
+        }
+        if (x2 < x1) x1 = x2 = y1 = y2 = 0;
+        double mx = (x1 + x2) / 2, my = (y1 + y2) / 2, fits = Math.min(w * 0.86 / Math.max(2, x2 - x1), h * 0.78 / Math.max(2, y2 - y1));
+        cx = mx * cosY + my * sinY;
+        cy = -mx * sinY + my * cosY;
+        cz = picture.path.length > 2 ? picture.path[2] : 0;
+        reach = Math.min(w, h) / 2.0 / fits;
+        scale = fits; midX = w / 2.0; midY = h / 2.0;
+        ground(c);
+        dots(c, picture.walls, 0xFF4A3685, 0xFF8F7BC4, 0.04, -9, 9);
+        float[] v = picture.room.lines;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(Look.dp(getContext(), 3.5f));
+        paint.setColor(Look.PALE);
+        for (int i = 0; i + 5 < v.length; i += 6) c.drawLine(sx(v[i], v[i + 1]), sy(v[i], v[i + 1], v[i + 4]), sx(v[i + 2], v[i + 3]), sy(v[i + 2], v[i + 3], v[i + 4]), paint);
+        paint.setStrokeCap(Paint.Cap.BUTT);
+        names(c);
+        words.setColor(Look.PALE);
+        words.setTextAlign(Paint.Align.LEFT);
+        float pad = Look.dp(getContext(), 14);
+        c.drawText(title, pad, pad + words.getTextSize(), words);
+        ruler(c);
+        yaw = wasYaw; tilt = wasTilt; zoom = wasZoom; slideX = wasX; slideY = wasY; cx = wasCx; cy = wasCy; cz = wasCz; reach = wasReach;
+        invalidate();
     }
 
     /** Coloured tiles. Gives back the lowest and highest colour values, or null when there is nothing. */

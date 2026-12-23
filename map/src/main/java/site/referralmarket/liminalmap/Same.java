@@ -32,6 +32,13 @@ final class Same {
         for (int i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = Math.sin(2 * Math.PI * i / n); }
     }
 
+    /** A way already known. */
+    static Same laid(double x, double y, double turn) {
+        Same s = new Same(2, 1);
+        s.x = x; s.y = y; s.turn = turn;
+        return s;
+    }
+
     static Same find(Mapper.Picture a, Mapper.Picture b) {
         double[] ma = middle(a.path), mb = middle(b.path);
         double ra = reach(a.path, ma) + NEAR + 0.5, rb = reach(b.path, mb) + NEAR + 0.5, size = ra + rb + Math.max(ra, rb); // room to slide one along the other
@@ -246,13 +253,14 @@ final class Same {
 
     /** Rewrites a line of the second map so that it still makes sense after the first. */
     String line(String line) {
-        boolean again = line.equals("W") || line.startsWith("W\t"), join = line.startsWith("J\t");
-        if (!again && !join) return line;
+        boolean again = line.equals("W") || line.startsWith("W\t"), join = line.startsWith("J\t"), name = line.startsWith("N\t");
+        if (!again && !join && !name) return line;
         String[] p = line.split("\t", -1);
         double px = 0, py = 0;
         try {
             if (p.length > 2) { px = Double.parseDouble(p[1]); py = Double.parseDouble(p[2]); }
             double c = Math.cos(turn), s = Math.sin(turn), nx = x + px * c - py * s, ny = y + px * s + py * c;
+            if (name) return Mapper.name(nx, ny, Double.parseDouble(p[3]), p[4]);
             return again ? String.format(Locale.US, "W\t%.3f\t%.3f", nx, ny) : Mapper.join(nx, ny, turn + Double.parseDouble(p[3]));
         } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
             return line;

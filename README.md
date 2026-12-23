@@ -34,8 +34,10 @@ It also has a full scan for nearby devices you haven't marked as known, a warmer
 1. Tap **Map this place**, then **Start walking**, and choose whether to use the camera for tracking. The camera gives much better maps. No pictures are saved.
 2. Walk around with the charging port facing what you want to map. The phone sends out short chirps, too high for most people to hear, and listens for the echoes.
 3. Tap the phone on a wall to mark it exactly.
-4. Tap **Stop**. Switch layers along the bottom, look from the top, an angle or the side, and tap any spot to see everything known about it. Paler squares were only passed once.
-5. **Share** makes a zip with a picture and the readings. Wi-Fi and Bluetooth names and addresses are replaced with numbers. The shape of the room is still in there.
+4. The little phone in the corner turns green when you're holding it well: charging end level, and with the camera on, rolled about halfway onto its side. Checked floor has been seen but not walked yet.
+5. Tap **Stop**. Switch layers along the bottom, look from the top, an angle or the side, and tap any spot to see everything known about it. Paler squares were only passed once.
+6. On a saved map, **Name this** puts a name on the spot (fridge, bed, router). **Share floor plan**, under More, makes a top-down picture of the walls and names.
+7. **Share** makes a zip with a picture and the readings. Wi-Fi and Bluetooth names and addresses are replaced with numbers. The shape of the room and any names you gave spots are still in there.
 
 Under **Maps** you can save a backup of a map, open a map file, and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place. If the camera loses its place during a walk, the phone buzzes, and afterwards you can split the walk into the parts that are good.
 

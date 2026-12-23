@@ -65,6 +65,11 @@ public class MainActivity extends Activity {
     private HorizontalScrollView bar;
     private LinearLayout card; // what is being recorded, or what is known about the spot that was tapped
     private String[] spot; // null when none is
+    private float[] spotAt;
+    private Button nameButton;
+    private Guide guide;
+    private AlertDialog covered; // open while the camera sees nothing
+    private boolean saidCovered, goAnyway;
     private Button walkButton, shareButton, mapsButton;
     private String layer = Mapper.MAGNETIC, device = "", deviceName = "";
     private boolean front;
@@ -111,7 +116,7 @@ public class MainActivity extends Activity {
         map.setContentDescription("Map");
         FrameLayout middle = new FrameLayout(this);
         middle.addView(map, new FrameLayout.LayoutParams(-1, -1));
-        map.asked = at -> { spot = at == null ? null : Here.tell(Session.current.picture, at[0], at[1], at[2]); if (Session.current != null) refresh(); };
+        map.asked = at -> { spotAt = at; spot = at == null ? null : Here.tell(Session.current.picture, at[0], at[1], at[2]); if (Session.current != null) refresh(); };
         LinearLayout list = card = new LinearLayout(this);
         int in = Look.dp(this, 12);
         list.setPadding(in, Look.dp(this, 10), in, Look.dp(this, 10));
@@ -120,11 +125,19 @@ public class MainActivity extends Activity {
         box.setCornerRadius(in);
         list.setBackground(box);
         list.setOnClickListener(v -> map.forget());
+        list.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout columns = new LinearLayout(this);
         for (int i = 0; i < 2; i++) {
             now[i] = Look.text(this, "", 13, i == 0 ? Look.DIM : Look.PALE);
             now[i].setPadding(0, 0, Look.dp(this, 12), 0);
-            list.addView(now[i]);
+            columns.addView(now[i]);
         }
+        list.addView(columns);
+        nameButton = Look.chip(this, "Name this");
+        nameButton.setOnClickListener(v -> nameSpot());
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-2, -2);
+        under.topMargin = Look.dp(this, 8);
+        list.addView(nameButton, under);
         FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2);
         corner.setMarginStart(Look.dp(this, 4));
         middle.addView(list, corner);
@@ -141,6 +154,11 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         right.setMarginEnd(Look.dp(this, 8));
         middle.addView(views, right);
+        guide = new Guide(this);
+        FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(Look.dp(this, 108), Look.dp(this, 108), Gravity.BOTTOM | Gravity.END);
+        low.setMarginEnd(Look.dp(this, 8));
+        low.bottomMargin = Look.dp(this, 40); // clear of the ruler
+        middle.addView(guide, low);
         page.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout row = new LinearLayout(this);
         row.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), 0);
@@ -197,7 +215,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         if (Session.current != null) Session.current.hide(true);
-        front = false; handler.removeCallbacks(draw); super.onPause(); }
+        front = false; handler.removeCallbacks(draw); handler.removeCallbacks(tilt); super.onPause(); }
+
+    /** The guide follows the hand, so it looks more often than the rest of the screen. */
+    private final Runnable tilt = new Runnable() {
+        @Override public void run() {
+            handler.removeCallbacks(this);
+            Session s = Session.current;
+            float[] held = front && walking() ? s.held() : null;
+            guide.setVisibility(held == null ? View.GONE : View.VISIBLE);
+            if (held != null) guide.show(held, s.camera());
+            if (front && walking()) handler.postDelayed(this, 80);
+        }
+    };
 
     private final Runnable draw = new Runnable() {
         @Override public void run() {
@@ -221,6 +251,9 @@ public class MainActivity extends Activity {
         say(status, line);
         String[] lines = spot != null ? spot : s.walking ? s.now() : new String[0];
         card.setVisibility(lines.length == 0 ? View.GONE : View.VISIBLE);
+        nameButton.setVisibility(spot != null && !s.walking && showing != null ? View.VISIBLE : View.GONE);
+        cover(s.walking && s.blind());
+        tilt.run();
         for (int c = 0; c < 2; c++) {
             StringBuilder b = new StringBuilder();
             for (String l : lines) b.append(b.length() == 0 ? "" : "\n").append(l.split("\t")[c]);
@@ -235,6 +268,61 @@ public class MainActivity extends Activity {
     }
 
     private static void say(TextView where, String what) { if (!what.contentEquals(where.getText())) where.setText(what); }
+
+    /** The name already on the tapped spot, or an empty one. */
+    private String named() {
+        for (Mapper.Named n : Session.current.picture.names)
+            if (Math.hypot(n.x - spotAt[0], n.y - spotAt[1]) < Mapper.Named.NEAR) return n.text;
+        return "";
+    }
+
+    private void nameSpot() {
+        File f = showing;
+        float[] at = spotAt;
+        if (f == null || at == null) return;
+        String old = named();
+        EditText text = new EditText(this);
+        text.setText(old);
+        text.setSingleLine(true);
+        text.setHint("Fridge, bed, router");
+        text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
+        text.selectAll();
+        LinearLayout box = new LinearLayout(this);
+        int pad = Look.dp(this, 20);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(text, new LinearLayout.LayoutParams(-1, -2));
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Name this spot").setView(box)
+                .setPositiveButton("Save", (d, w) -> { if (text.getText().toString().trim().length() > 0) put(f, at, text.getText().toString()); })
+                .setNegativeButton("Cancel", null);
+        if (!old.isEmpty()) b.setNeutralButton("Remove", (d, w) -> put(f, at, ""));
+        b.show();
+    }
+
+    private void put(File f, float[] at, String name) {
+        map.forget();
+        Session.current.name(f, Mapper.name(at[0], at[1], at[2], name), () -> { if (front) refresh(); });
+    }
+
+    private void sharePlan() {
+        if (showing == null) { toast("This one is only the example. Walk a map first"); return; }
+        if (Session.current.picture.room.lines.length == 0) { toast("No walls on this map yet"); return; }
+        Bitmap b = Bitmap.createBitmap(Math.max(1, map.getWidth()), Math.max(1, map.getHeight()), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(Look.NIGHT);
+        Mapper.Picture p = Session.current.picture;
+        map.plan(c, Maps.name(this, showing) + (p.room.size[0] > 0 ? ", about " + Math.round(p.room.size[0] * 3.281) + " × " + Math.round(p.room.size[1] * 3.281) + " ft" : ""));
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.PNG, 100, png);
+        String name = "Omitter floor plan " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()) + ".png";
+        try { send(ShareFile.write(getApplicationContext(), name, png.toByteArray()), "image/png", "Share the floor plan"); }
+        catch (IOException e) { toast("Couldn't make the floor plan"); }
+    }
+
+    private void send(Uri file, String type, String title) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri("Map", file));
+        startActivity(Intent.createChooser(send, title));
+    }
 
     private boolean empty(Mapper.Picture p) { return device.isEmpty() && p.layer(layer).length == 0; }
 
@@ -311,6 +399,8 @@ public class MainActivity extends Activity {
         }
         askInstall = true;
         cameraAsked = false;
+        if (!goAnyway && askToTurnOn(old)) return;
+        goAnyway = saidCovered = false;
         if (!Phone.granted(this, Manifest.permission.RECORD_AUDIO)) toast("Without the microphone there are no walls, only the floor");
         adding = old;
         device = "";
@@ -323,6 +413,48 @@ public class MainActivity extends Activity {
     }
 
     private boolean cameraAsked;
+
+    /** Says what is switched off that a walk would have used. False when there is nothing to say. */
+    private boolean askToTurnOn(File old) {
+        List<String> off = new ArrayList<>();
+        String where = null;
+        try {
+            android.location.LocationManager places = getSystemService(android.location.LocationManager.class);
+            if (Build.VERSION.SDK_INT >= 28 && places != null && !places.isLocationEnabled()) {
+                off.add("Location");
+                where = android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS;
+            }
+            android.net.wifi.WifiManager wifi = getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
+            if (wifi != null && !wifi.isWifiEnabled() && !wifi.isScanAlwaysAvailable()) {
+                off.add("Wi-Fi");
+                if (where == null) where = android.provider.Settings.ACTION_WIFI_SETTINGS;
+            }
+            android.bluetooth.BluetoothManager radios = getSystemService(android.bluetooth.BluetoothManager.class);
+            if (radios != null && radios.getAdapter() != null && !radios.getAdapter().isEnabled()) {
+                off.add("Bluetooth");
+                if (where == null) where = android.provider.Settings.ACTION_BLUETOOTH_SETTINGS;
+            }
+        } catch (RuntimeException ignored) { } // not allowed to look: walk as before
+        if (off.isEmpty()) return false;
+        String there = where;
+        new AlertDialog.Builder(this).setTitle(String.join(" and ", off) + (off.size() == 1 ? " is off" : " are off"))
+                .setPositiveButton("Turn on", (d, w) -> {
+                    try { startActivity(new Intent(there)); } catch (ActivityNotFoundException e) { settings(); }
+                })
+                .setNegativeButton("Start anyway", (d, w) -> { goAnyway = true; begin(old); })
+                .show();
+        return true;
+    }
+
+    /** A camera cover is easy to forget, so it is said once a walk, and the message leaves when the camera can see. */
+    private void cover(boolean blind) {
+        if (!blind && covered != null) { covered.dismiss(); covered = null; }
+        if (!blind || saidCovered || !front) return;
+        saidCovered = true;
+        covered = new AlertDialog.Builder(this).setTitle("The camera can't see")
+                .setMessage("Is a cover still on it, or is it too dark?")
+                .setPositiveButton("OK", null).show();
+    }
 
     private void askCamera(Runnable then) {
         new AlertDialog.Builder(this).setTitle("Follow the room by camera?")
@@ -389,11 +521,7 @@ public class MainActivity extends Activity {
             handler.post(() -> {
                 shareButton.setEnabled(true);
                 if (file == null) { toast("Couldn't pack the map"); return; }
-                if (!front) return;
-                Intent send = new Intent(Intent.ACTION_SEND).setType("application/zip")
-                        .putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                send.setClipData(ClipData.newRawUri("Map", file));
-                startActivity(Intent.createChooser(send, "Share this map"));
+                if (front) send(file, "application/zip", "Share this map");
             });
         }).start();
     }
@@ -577,7 +705,8 @@ public class MainActivity extends Activity {
         String[] kinds = {"automatic", "silent", "audible"};
         new AlertDialog.Builder(this).setTitle("More").setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
-                "Permissions", "Close look at one thing"}, (d, i) -> {
+                "Permissions", "Close look at one thing", "Share floor plan"}, (d, i) -> {
+            if (i == 5) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
             if (i == 0) howTo(null);
             if (i == 1) chirps();
             if (i == 2) askCamera(() -> { if (walking()) toast("Starts with the next walk"); });
@@ -600,7 +729,8 @@ public class MainActivity extends Activity {
                 .setMessage("For walls: turn the phone around so the charging port points away from you. The screen flips to match. "
                         + "The bottom edge works like a flashlight for sound. Point it where you're going while you walk. Every few steps, stop and "
                         + "turn it slowly all the way around. Turning while you walk smears the walls. "
-                        + "With the camera on, tip the far end up a little, the way you'd hold it to read, so it can see the room.\n\n"
+                        + "With the camera on, roll it about halfway onto its side, so the camera sees the walls and not just the floor. "
+                        + "The little phone in the corner turns green when you're holding it well.\n\n"
                         + "To mark a wall for certain, tap the charging port end on it. Taps show as gold pins.\n\n"
                         + "For everything else: put it in your pocket and walk laps. It sees no walls in there, but each lap over the same ground "
                         + "makes the floor map cleaner.\n\n"

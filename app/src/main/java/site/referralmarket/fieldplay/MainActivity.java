@@ -353,6 +353,10 @@ public class MainActivity extends Activity {
                 watcher.external(watcher.camera, change);
             }
             @Override public void failed(String why) { toast(why); }
+            @Override public void dark() {
+                if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(MainActivity.this).setTitle("The camera can't see")
+                        .setMessage("Is a cover still on it, or is it too dark?").setPositiveButton("OK", null).show();
+            }
         });
         radio = new Radio(new Radio.Listener() {
             @Override public void level(float db) { watcher.external(watcher.radio, db); }
@@ -854,10 +858,29 @@ public class MainActivity extends Activity {
         changedSettings();
     }
 
+    private boolean saidQuiet;
+
+    /** A sound nobody turned the volume up for is an output that isn't really on. Said once each time the speaker is switched on. */
+    private void hearable() {
+        if (!config.has(Config.SPEAKER)) { saidQuiet = false; return; }
+        AudioManager audio = getSystemService(AudioManager.class);
+        int most = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (saidQuiet || audio.getStreamVolume(AudioManager.STREAM_MUSIC) > most / 5) return;
+        saidQuiet = true;
+        new AlertDialog.Builder(this).setTitle("Volume is low")
+                .setPositiveButton("Turn it up", (d, w) -> {
+                    try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, most * 3 / 5, AudioManager.FLAG_SHOW_UI); }
+                    catch (SecurityException e) { toast("Do not disturb is on, so use the volume buttons"); }
+                })
+                .setNegativeButton("Leave it", null)
+                .show();
+    }
+
     private void changedSettings() {
         if (autoTesting()) { lastTouch = SystemClock.elapsedRealtime(); skipTest(); }
         if (finder.running() || sweep.running() || hunting != null) return;
         engine.apply(config);
+        hearable();
         lastOutputChange = SystemClock.elapsedRealtime();
         handler.removeCallbacks(timeUp);
         if (config.mask != 0 && runSec > 0) handler.postDelayed(timeUp, runSec * 1000L);

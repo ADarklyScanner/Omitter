@@ -33,7 +33,9 @@ if 'At the same moment' not in text:
     print('check: light events', [l.strip() for l in adb('shell', 'dumpsys', 'sensorservice', out=True).decode(errors='ignore').splitlines() if 'ight' in l][:6])
 back(); back()
 ok &= tap('Home'); ok &= tap('Watch'); ok &= tap('Sound picture')
-ok &= tap('Camera watch'); time.sleep(6); shot('11-camera'); ok &= tap('Camera watch')
+ok &= tap('Camera watch'); time.sleep(6); shot('11-camera')
+if 'The camera can' in screen(): ok &= tap('OK')  # a virtual camera may show black
+ok &= tap('Camera watch')
 ok &= tap('Devices'); shot('12-devices')
 ok &= tap('Devices heard'); shot('13-list'); back()
 ok &= tap('More'); shot('14-more')

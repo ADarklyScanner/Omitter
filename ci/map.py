@@ -43,6 +43,13 @@ def settle():
         elif 'ft walked' in screen(): return
         time.sleep(5)
 
+def maybe(label, wait=3):
+    """Presses it only if it is there."""
+    at = phone.where(label)
+    if not at: return False
+    adb('shell', 'input', 'tap', str(at[0]), str(at[1])); time.sleep(wait)
+    return True
+
 def opened():
     """From nothing to the map."""
     launch(); time.sleep(3)
@@ -80,7 +87,8 @@ tap('More'); tap('Chirps'); check('chirps', tap('Audible') is True); tap('More')
 
 sensor('proximity', '1')
 check('start', tap('Start walking', wait=4)); check('how to comes first', says('charging port', 5)); tap('Start', wait=3)
-check('asks about the camera', says('Follow the room by camera', 5)); shot('8a-camera'); tap('Without it', wait=12)
+check('asks about the camera', says('Follow the room by camera', 5)); shot('8a-camera'); tap('Without it'); maybe('Start anyway'); time.sleep(8)
+check('tilt guide while walking', 'Tilt guide' in screen())
 shot('8-walking')
 listed = screen(); check('lists everything it records', all(w in listed for w in ('Echoes', 'Wall taps', 'Magnetic', 'Hum', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell')))
 check('says it hears nothing here', says("Can't hear its own chirps") or says('Point the bottom edge', 2))
@@ -110,7 +118,7 @@ except Exception as e:
     check(f'shared file opens ({e!r})', False)
 check('something to share to', 'Share this map' in screen() or 'Omitter map 20' in screen() or 'No apps' in screen() or 'Bluetooth device' in screen()); back()
 
-tap('Start walking'); check('asks where it goes', tap('Add to this map', wait=8)); walk(8); shot('12-adding')
+tap('Start walking'); check('asks where it goes', tap('Add to this map', wait=4)); maybe('Start anyway'); walk(8); shot('12-adding')
 check('stop again', tap('Stop', wait=6)); check('two walks', says('in 2 walks', 6)); shot('13-two-walks')
 tap('Maps'); shot('14-maps'); check('change', tap('Change this one')); check('rename', tap('Rename'))
 adb('shell', 'input', 'text', 'Kitchen'); time.sleep(1); shot('15-rename'); tap('Save'); check('renamed', says('Kitchen', 5))
@@ -127,14 +135,42 @@ if 'Kitchen.zip' not in screen():
     if not tap('Show roots', wait=3): adb('shell', 'input', 'tap', '75', '180'); time.sleep(3)
     tap('Downloads', wait=4)
 check('back from its backup', tap('Kitchen.zip', wait=8) and says('Kitchen', 20) and says('in 2 walks', 10)); shot('16c-back')
-tap('Start walking'); tap('New map', wait=8); walk(6); tap('Stop', wait=6)
+tap('Start walking'); tap('New map', wait=4); maybe('Start anyway'); walk(6); tap('Stop', wait=6)
+
+# naming a spot of a saved map, and its floor plan
+def spot():
+    tap('Top', wait=3)
+    for y in (1000, 900, 1100, 800, 1200, 1300):
+        for x in (540, 440, 640):
+            adb('shell', 'input', 'tap', str(x), str(y)); time.sleep(1.5)
+            if 'Walked over' in screen(): return True
+    return False
+
+def kitchen():
+    tap('Maps'); tap('Kitchen', wait=4); says('ft walked', 20)
+kitchen()
+if spot():
+    check('name button', tap('Name this', wait=4)); adb('shell', 'input', 'text', 'Fridge'); time.sleep(1); tap('Save', wait=5)
+    check('named spot kept', spot() and tap('Name this', wait=4) and 'Fridge' in screen()); shot('16f-named'); maybe('Cancel')
+    adb('shell', 'am', 'force-stop', APP); opened(); kitchen()
+    check('name there after closing', spot() and tap('Name this', wait=4) and 'Fridge' in screen()); maybe('Cancel')
+else:
+    check('a spot on a walked map', False)
+tap('More')
+if tap('Share floor plan', wait=8):
+    plan = adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.png'", out=True)
+    if plan[:4] == b'\x89PNG':
+        open('shots/16g-plan.png', 'wb').write(plan); check('floor plan picture', Image.open(io.BytesIO(plan)).size[0] > 500); back()
+    else: print('floor plan: no picture, probably no walls on a virtual walk')
+else:
+    check('floor plan in the menu', False)
 tap('Maps'); check('merge', tap('Merge maps')); shot('16d-merge')
 text = [t for t in phone.spots() if t[0] in ('Kitchen',) or ' AM' in t[0] or ' PM' in t[0]]
 for t in text[-2:]: adb('shell', 'input', 'tap', str((t[1] + t[3]) // 2), str((t[2] + t[4]) // 2)); time.sleep(1)
 tap('Merge', wait=6); check('does not guess at maps without walls', says('Not merged', 30)); shot('16e-not-merged'); tap('Close')
 
 # a walk that gets cut off is kept
-tap('Start walking'); tap('New map', wait=8); walk(16); time.sleep(8)
+tap('Start walking'); tap('New map', wait=4); maybe('Start anyway'); walk(16); time.sleep(8)
 adb('shell', 'am', 'force-stop', APP); opened()
 check('cut off walk is kept', says('ft walked', 30) and 'Example home' not in screen() and '"0 ft' not in screen()); shot('17-rescued')
 
@@ -143,7 +179,7 @@ adb('shell', 'am', 'force-stop', APP); adb('shell', 'pm', 'clear', APP); time.sl
 for p in ('RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'BLUETOOTH_SCAN', 'POST_NOTIFICATIONS'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
 opened(); time.sleep(8)
-tap('Start walking'); tap('Start', wait=4); tap('Use the camera', wait=4); phone.refuse(); phone.refuse(); time.sleep(5); shot('18-refused')
+tap('Start walking'); tap('Start', wait=4); tap('Use the camera', wait=4); phone.refuse(); phone.refuse(); maybe('Start anyway'); time.sleep(5); shot('18-refused')
 check('walks without permissions', says('Stop', 10)); tap('Stop', wait=5)
 
 crashed = crashes()

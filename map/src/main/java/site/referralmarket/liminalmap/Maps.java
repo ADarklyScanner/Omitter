@@ -100,6 +100,19 @@ final class Maps {
         return m.picture(true);
     }
 
+    /** Writes one more line at the end of a saved map. The old file stays unless the new one is whole. */
+    static boolean add(Context c, File map, String line) {
+        File part = new File(c.getCacheDir(), "naming.gz");
+        IOException[] failed = {null};
+        try (Writer out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(part)), StandardCharsets.UTF_8)) {
+            Lines.read(new FileInputStream(map), old -> { try { out.write(old + "\n"); } catch (IOException e) { failed[0] = e; } });
+            out.write(line + "\n");
+        } catch (IOException e) { failed[0] = e; }
+        if (failed[0] == null && part.renameTo(map)) return true;
+        part.delete();
+        return false;
+    }
+
     /** Makes a map of each stretch between the places the camera got lost, and keeps the whole walk too. The longest comes first. */
     static List<File> split(Context c, File whole) {
         List<File> made = new ArrayList<>();
@@ -110,7 +123,7 @@ final class Maps {
             File part = new File(c.getCacheDir(), "splitting.gz"), to = new File(folder(c), at + i + ".gz");
             IOException[] failed = {null};
             try (Writer out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(part)), StandardCharsets.UTF_8)) {
-                Lines.read(new FileInputStream(whole), line -> { try { if (Breaks.in(line, piece)) out.write(line + "\n"); } catch (IOException e) { failed[0] = e; } });
+                Lines.read(new FileInputStream(whole), line -> { try { if (!line.startsWith("N\t") && Breaks.in(line, piece)) out.write(line + "\n"); } catch (IOException e) { failed[0] = e; } });
             } catch (IOException e) { failed[0] = e; }
             if (failed[0] != null || !part.renameTo(to)) { part.delete(); continue; }
             rename(c, to, name(c, whole) + ", part " + (i + 1));

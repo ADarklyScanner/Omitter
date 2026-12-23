@@ -50,9 +50,25 @@ final class Eye {
     private EGLContext gl = EGL14.EGL_NO_CONTEXT;
     private EGLSurface surface = EGL14.EGL_NO_SURFACE;
     private boolean depth;
-    private long pointsAt, lastDepth;
     private final Random random = new Random();
+    private long pointsAt, lastDepth, lookedAt, darkSince;
+    volatile boolean blind; // nothing but black for a few seconds: a cover left on, or a dark room
 
+    private void sight(Frame frame) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lookedAt < 500) return;
+        lookedAt = now;
+        try (Image image = frame.acquireCameraImage()) {
+            Image.Plane light = image.getPlanes()[0]; // brightness only
+            ByteBuffer b = light.getBuffer();
+            long sum = 0;
+            int n = 0;
+            for (int i = 0; i < b.limit(); i += 997) { sum += b.get(i) & 255; n++; }
+            if (n == 0 || sum / n >= 22) darkSince = 0; else if (darkSince == 0) darkSince = now;
+            blind = darkSince != 0 && now - darkSince > 2500;
+        } catch (NotYetAvailableException e) { // the next one will do
+        }
+    }
     Eye(Context context, Listener listener) { this.context = context; this.listener = listener; }
 
     void start() {
@@ -91,6 +107,8 @@ final class Eye {
             while (running) {
                 if (resting) {
                     if (awake) { session.pause(); awake = false; }
+                    blind = false;
+                    darkSince = 0;
                     if (saw == null || saw) { saw = false; why = null; listener.state(false, ""); }
                     SystemClock.sleep(100);
                     continue;
@@ -98,6 +116,7 @@ final class Eye {
                 if (!awake) { session.resume(); awake = true; }
                 Frame frame = session.update();
                 Camera camera = frame.getCamera();
+                sight(frame);
                 boolean sees = camera.getTrackingState() == TrackingState.TRACKING;
                 String trouble = sees ? "" : reason(camera);
                 if (saw == null || sees != saw || !trouble.equals(why)) { saw = sees; why = trouble; listener.state(sees, trouble); }

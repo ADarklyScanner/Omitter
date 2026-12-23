@@ -22,14 +22,28 @@ import java.util.zip.ZipOutputStream;
 public class ShareFile extends ContentProvider {
     private static File folder(Context context) { return new File(context.getCacheDir(), "shared"); }
 
-    /** Packs the map, as it looks and as it was walked, in place of whatever was shared before. */
-    static Uri write(Context context, String name, File map, byte[] picture) throws IOException {
+    /** Hands over one picture, in place of whatever was shared before. */
+    static Uri write(Context context, String name, byte[] picture) throws IOException {
+        try (FileOutputStream out = new FileOutputStream(new File(empty(context), name))) { out.write(picture); }
+        return address(context, name);
+    }
+
+    private static File empty(Context context) {
         File folder = folder(context);
         folder.mkdirs();
         File[] old = folder.listFiles();
         if (old != null) for (File f : old) f.delete();
-        try (FileOutputStream out = new FileOutputStream(new File(folder, name))) { pack(map, picture, out, false); }
+        return folder;
+    }
+
+    private static Uri address(Context context, String name) {
         return new Uri.Builder().scheme("content").authority(context.getPackageName() + ".map").appendPath(name).build();
+    }
+
+    /** Packs the map, as it looks and as it was walked, in place of whatever was shared before. */
+    static Uri write(Context context, String name, File map, byte[] picture) throws IOException {
+        try (FileOutputStream out = new FileOutputStream(new File(empty(context), name))) { pack(map, picture, out, false); }
+        return address(context, name);
     }
 
     /** names keeps what devices are called, for a backup that stays with its owner. */
@@ -50,7 +64,7 @@ public class ShareFile extends ContentProvider {
 
     @Override public boolean onCreate() { return true; }
 
-    @Override public String getType(Uri uri) { return "application/zip"; }
+    @Override public String getType(Uri uri) { return String.valueOf(uri.getLastPathSegment()).endsWith(".png") ? "image/png" : "application/zip"; }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY);

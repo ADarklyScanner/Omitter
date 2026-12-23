@@ -37,6 +37,7 @@ final class Senses implements SensorEventListener {
     interface Listener { void line(String line); void state(boolean deaf, boolean pocket, boolean unsure); }
 
     volatile boolean works = true;
+    volatile float[] held; // where the charging end points and the camera side faces, for Hold
     volatile String wifiTrouble = "", bluetoothTrouble = "";
     private final Context context;
     private final Handler handler;
@@ -177,6 +178,8 @@ final class Senses implements SensorEventListener {
 
     boolean usesCamera() { return eye != null; }
 
+    boolean blind() { return eye != null && eye.blind; }
+
     private float[] ahead(float[] v) {
         float c = (float) Math.cos(eyeTurn), s = (float) Math.sin(eyeTurn);
         float[] out = v.clone();
@@ -245,6 +248,7 @@ final class Senses implements SensorEventListener {
                 if (swing != 0) swing();
                 turned = true;
                 aim = new float[]{-turn[1], -turn[4], -turn[7]};
+                held = new float[]{-turn[1], -turn[4], -turn[7], -turn[2], -turn[5], -turn[8]};
                 when[next] = ms;
                 aims[next] = aim;
                 next = (next + 1) % PAST;

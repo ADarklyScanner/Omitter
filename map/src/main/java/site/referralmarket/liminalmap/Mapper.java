@@ -32,6 +32,7 @@ final class Mapper {
         float[] path = {};       // x, y, z for each step
         float[] me = {0, 0, 1.2f, 1, 0, 0}; // where the phone is and where it points
         List<Device> devices = new ArrayList<>();
+        List<Named> names = new ArrayList<>();
         int steps, laps, pings, echoes, walks;
         boolean seeing; // the camera knows where the phone is
         float strengthNow, humNow, soundNow, highNow, cellNow; // for the list on screen while walking
@@ -52,8 +53,16 @@ final class Mapper {
         /** Takes over the slow parts from the last full picture. */
         void borrow(Picture full) {
             room = full.room; cell = full.cell; walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
-            signals = full.signals; devices = full.devices;
+            signals = full.signals; devices = full.devices; names = full.names;
         }
+    }
+
+    /** A spot someone has named. */
+    static final class Named {
+        static final float NEAR = 0.6f;
+        final float x, y, z;
+        final String text;
+        Named(float x, float y, float z, String text) { this.x = x; this.y = y; this.z = z; this.text = text; }
     }
 
     static final String MAGNETIC = "Magnetic field", HUM = "Electric hum", SOUND = "Sound", HIGH = "Sound too high to hear";
@@ -110,6 +119,10 @@ final class Mapper {
     static String floor(long ms, double z) { return String.format(Locale.US, "Z\t%d\t%.2f", ms, z); }
     static String pocket(long ms, boolean in) { return "P\t" + ms + "\t" + (in ? 1 : 0); }
     static String again() { return "W"; }
+    /** A name someone gave a spot. An empty one takes the name there away. */
+    static String name(double x, double y, double z, String name) {
+        return String.format(Locale.US, "N\t%.3f\t%.3f\t%.3f\t%s", x, y, z, name.replaceAll("[\\t\\r\\n]+", " ").trim());
+    }
     /** What follows is another map of the same place, which began here and turned this way. */
     static String join(double x, double y, double turn) { return String.format(Locale.US, "J\t%.3f\t%.3f\t%.4f", x, y, turn); }
     static String ping(long ms, float[] aim, double quiet, double high, byte[] profile) {
@@ -143,6 +156,7 @@ final class Mapper {
                 case "E": echo(time(p[1]), aim(p), Float.parseFloat(p[5]), Float.parseFloat(p[6]), Base64.getDecoder().decode(p[7])); break;
                 case "M": magnetic(time(p[1]), aim(p), Double.parseDouble(p[5]), Double.parseDouble(p[6]), Float.parseFloat(p[7])); break;
                 case "D": device(p); break;
+                case "N": named(Float.parseFloat(p[1]), Float.parseFloat(p[2]), Float.parseFloat(p[3]), p[4]); break;
                 case "C": seen(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]), Double.parseDouble(p[4])); break;
                 case "G": glimpse(time(p[1]), p[2]); break;
                 case "A": shaken(p); break;
@@ -153,6 +167,13 @@ final class Mapper {
             return;
         }
         log.accept(line);
+    }
+
+    private final List<Named> names = new ArrayList<>();
+
+    private void named(float x, float y, float z, String text) {
+        names.removeIf(n -> Math.hypot(n.x - x, n.y - y) < Named.NEAR && Math.abs(n.z - z) < 1.5f);
+        if (!text.isEmpty()) names.add(new Named(x, y, z, text));
     }
 
     /** Later walks carry on from the clock of the ones before. */
@@ -662,6 +683,7 @@ final class Mapper {
             }
         }
         out.pings = pings;
+        out.names = new ArrayList<>(names);
         out.taps = taps();
         out.echoes = kept.size() + chirps.size();
         out.path = new float[(laps.count() + 1) * 3];

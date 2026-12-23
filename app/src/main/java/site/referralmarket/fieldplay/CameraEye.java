@@ -23,7 +23,8 @@ import java.util.Collections;
 
 /** Watches the back camera for movement or a light coming on. Pictures are never saved. */
 final class CameraEye {
-    interface Listener { void seen(float change, Bitmap preview); void failed(String why); }
+    /** dark: nothing but black for a few seconds, said once each time it is switched on. */
+    interface Listener { void seen(float change, Bitmap preview); void failed(String why); void dark(); }
 
     private static final int ACROSS = 12, DOWN = 9;
     private final Context context;
@@ -46,6 +47,7 @@ final class CameraEye {
         if (on) return;
         on = true;
         before = null;
+        darkFrames = 0;
         try {
             CameraManager manager = context.getSystemService(CameraManager.class);
             for (String id : manager.getCameraIdList()) {
@@ -121,6 +123,10 @@ final class CameraEye {
                     count[cell]++;
                 }
             }
+            long all = 0;
+            for (long s : sum) all += s;
+            darkFrames = all / Math.max(1, sw * sh) < 22 ? darkFrames + 1 : 0;
+            if (darkFrames == 12) listener.dark(); // frames are taken five a second
             int[] cells = new int[ACROSS * DOWN];
             int most = 0;
             for (int i = 0; i < cells.length; i++) {
@@ -134,6 +140,8 @@ final class CameraEye {
                     0, 0, sw, sh, upright, false));
         }
     }
+
+    private int darkFrames;
 
     private void fail(String why) {
         if (!on) return;

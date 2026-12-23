@@ -36,6 +36,25 @@ final class Session {
     private long started, fullAt, fullTook;
     private boolean deaf, pocket, tilted;
     private long flushed;
+    private final Coach coach = new Coach();
+
+    /** How the phone is held right now, or null when that doesn't matter. */
+    float[] held() { return walking && senses != null && !pocket ? senses.held : null; }
+
+    boolean camera() { return senses != null && senses.usesCamera(); }
+
+    /** The camera is on and sees only black. */
+    boolean blind() { return walking && !pocket && senses != null && senses.blind(); }
+
+    /** Puts a name on a spot of a saved map, or takes it off, and writes that into the map's file. */
+    void name(File map, String line, Runnable done) {
+        handler.post(() -> {
+            mapper.line(line);
+            redraw(true);
+            if (!Maps.add(context, map, line)) status = "Couldn't save that name";
+            screen.post(done);
+        });
+    }
 
     Session(Context context) {
         this.context = context.getApplicationContext();
@@ -135,7 +154,8 @@ final class Session {
         Mapper.Picture p = picture;
         if (p.steps == 0) return p.echoes < 20 ? "Point the bottom edge at the walls" : "Good. Now walk, and stop every few steps to point around";
         String walked = Math.round(p.metres * 3.281) + " ft walked";
-        if (s.usesCamera() && s.seeing && p.me[5] < 0.2f) return walked + "\nTip the far end up, so the camera sees walls and not just floor";
+        String hint = coach.say(SystemClock.elapsedRealtime(), s.held, p.metres);
+        if (!hint.isEmpty()) return walked + "\n" + hint;
         return p.laps > 0 ? walked + ", lined up with earlier laps " + p.laps + (p.laps == 1 ? " time" : " times") : walked;
     }
 
