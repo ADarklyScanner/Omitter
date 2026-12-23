@@ -21,6 +21,7 @@ final class Mapper {
         float[] walls = {};      // x, y, z, how solid 0 to 1
         float[] shape = {};      // the same, for what the camera saw
         float[] ground = {};     // x, y, z of the floor it saw
+        float[] taps = {};       // x, y, z of walls the phone was tapped on
         float[] magnetic = {};   // x, y, z, average, how solid
         float[] sound = {};
         float[] high = {};       // the part of it above 18,000 Hz
@@ -139,7 +140,7 @@ final class Mapper {
                 case "D": device(p); break;
                 case "C": seen(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]), Double.parseDouble(p[4])); break;
                 case "G": glimpse(time(p[1]), p[2]); break;
-                case "A": break; // raw shaking, kept in the file only
+                case "A": shaken(p); break;
                 default: return;
             }
         } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
@@ -305,6 +306,7 @@ final class Mapper {
         for (Echo e : kept) turnBack(e, c, s);
         for (Reading e : readings) turnBack(e, c, s);
         for (Chirped e : chirps) turnBack(e, c, s);
+        for (Spot e : knocks) turnBack(e, c, s);
         for (List<Heard> l : strengths.values()) for (Heard e : l) turnBack(e, c, s);
         for (Glimpse g : glimpses) {
             if (g.ms < shift) continue;
@@ -388,8 +390,53 @@ final class Mapper {
         return ms - lastTurnAt < 1500;
     }
 
+    // Tapping the phone on a wall marks it for certain. It is a knock in the microphone and a jolt at the same moment.
+    private final List<Spot> knocks = new ArrayList<>();
+    private final List<Long> jolts = new ArrayList<>();
+    private final List<Float> hush = new ArrayList<>(); // how loud the last few seconds were
+    private int[] shook;
+
+    private void knock(long ms, float[] at, float quiet) {
+        List<Float> sorted = new ArrayList<>(hush);
+        java.util.Collections.sort(sorted);
+        boolean loud = sorted.size() > 11 && quiet - sorted.get(sorted.size() / 2) > 13;
+        hush.add(quiet);
+        if (hush.size() > 30) hush.remove(0);
+        if (!loud || pocket || !knocks.isEmpty() && ms - knocks.get(knocks.size() - 1).ms < 900) return;
+        Spot s = new Spot();
+        note(s, ms, at);
+        knocks.add(s);
+    }
+
+    private void shaken(String[] p) {
+        long from = Long.parseLong(p[1]) + shift;
+        for (String one : p[2].split(",")) {
+            String[] v = one.split(" ");
+            if (v.length != 4) continue;
+            int[] now = {Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2])};
+            if (shook != null && Math.abs(now[0] - shook[0]) + Math.abs(now[1] - shook[1]) + Math.abs(now[2] - shook[2]) > 125) jolts.add(from + Integer.parseInt(v[3]));
+            shook = now;
+        }
+    }
+
+    private float[] taps() {
+        List<float[]> list = new ArrayList<>();
+        double[] at = new double[6];
+        for (Spot s : knocks) {
+            boolean jolted = false;
+            for (long j : jolts) jolted |= j > s.ms - 450 && j < s.ms + 350;
+            if (!jolted) continue; // only a loud noise somewhere
+            put(s, at);
+            list.add(new float[]{(float) (at[0] + at[3] * Overlay.TIP), (float) (at[1] + at[4] * Overlay.TIP), (float) at[2]});
+        }
+        float[] out = new float[list.size() * 3];
+        for (int i = 0; i < list.size(); i++) System.arraycopy(list.get(i), 0, out, i * 3, 3);
+        return out;
+    }
+
     private void echo(long ms, float[] at, float quiet, float up, byte[] profile) {
         if (profile.length != Sonar.BINS) return;
+        knock(ms, at, quiet);
         pings++;
         sound = soundLast = quiet;
         high = highLast = up;
@@ -451,6 +498,7 @@ final class Mapper {
         place(kept);
         place(readings);
         for (List<Heard> list : strengths.values()) place(list);
+        place(knocks);
         base = eyeBase();
     }
 
@@ -556,6 +604,7 @@ final class Mapper {
             }
         }
         out.pings = pings;
+        out.taps = taps();
         out.echoes = kept.size() + chirps.size();
         out.path = new float[(laps.count() + 1) * 3];
         for (int i = 0; i <= laps.count(); i++) {

@@ -132,6 +132,7 @@ final class MapView extends View {
         trail(c);
         dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, 0.09);
         dots(c, picture.walls, 0xFF5A3F8F, 0xFFF1EAFF, 0.085);
+        taps(c);
         if (ends != null) pins(c, v, ends, chosen);
         if (chosen != null && chosen.place != null) ring(c, chosen);
         if (live) phone(c);
@@ -294,6 +295,20 @@ final class MapView extends View {
         }
         c.drawPath(path, paint);
         label(c, sx(d.place[0], d.place[1]), sy(d.place[0], d.place[1], z), "About here, within " + Math.max(2, Math.round(r * 3.281)) + " ft", Look.PALE);
+    }
+
+    /** Where the phone was tapped on a wall. */
+    private void taps(Canvas c) {
+        float[] v = picture.taps;
+        paint.setColor(0xFFFFC94A);
+        paint.setStrokeWidth(Look.dp(getContext(), 2));
+        for (int i = 0; i + 2 < v.length; i += 3) {
+            float x = sx(v[i], v[i + 1]), y = sy(v[i], v[i + 1], v[i + 2]);
+            paint.setStyle(Paint.Style.STROKE);
+            c.drawLine(x, y, x, sy(v[i], v[i + 1], v[i + 2] - 1.2), paint);
+            paint.setStyle(Paint.Style.FILL);
+            c.drawCircle(x, y, Look.dp(getContext(), 4), paint);
+        }
     }
 
     private void phone(Canvas c) {

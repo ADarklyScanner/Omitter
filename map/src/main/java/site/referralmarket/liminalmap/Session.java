@@ -114,6 +114,7 @@ final class Session {
         return new String[]{
                 "Camera\t" + eye,
                 "Echoes\t" + (pocket ? off : deaf ? none : p.echoes + " caught"),
+                "Wall taps\t" + (p.taps.length == 0 ? "none yet" : p.taps.length / 3 + " marked"),
                 "Magnetic\t" + Math.round(p.strengthNow) + " µT",
                 "Hum\t" + String.format(java.util.Locale.US, "%.1f µT", p.humNow),
                 "Sound\t" + (pocket ? off : deaf ? none : Math.round(p.soundNow) + " dB"),

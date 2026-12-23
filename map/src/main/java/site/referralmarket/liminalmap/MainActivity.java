@@ -465,6 +465,7 @@ public class MainActivity extends Activity {
                         + "The bottom edge works like a flashlight for sound. Point it where you're going while you walk. Every few steps, stop and "
                         + "turn it slowly all the way around. Turning while you walk smears the walls. "
                         + "With the camera on, tip the far end up a little, the way you'd hold it to read, so it can see the room.\n\n"
+                        + "To mark a wall for certain, tap the charging port end on it. Taps show as gold pins.\n\n"
                         + "For everything else: put it in your pocket and walk laps. It sees no walls in there, but each lap over the same ground "
                         + "makes the floor map cleaner.\n\n"
                         + "Electric hum only shows where current is flowing. It can't tell you whether wiring or an appliance is safe.")

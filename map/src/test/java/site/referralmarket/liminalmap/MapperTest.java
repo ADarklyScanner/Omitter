@@ -114,6 +114,22 @@ public class MapperTest {
         assertTrue(off < 0.1 && right > 0.5 && seen > 0.9);
     }
 
+    @Test public void tapsMarkWalls() {
+        Mapper m = new Mapper();
+        byte[] nothing = new byte[Sonar.BINS];
+        for (int i = 0; i < 200; i++) {
+            long ms = 1000 + i * 120;
+            m.line(Mapper.camera(ms, i * 0.01f, 0, 0));
+            boolean knock = i == 100, shout = i == 150, bump = i == 180;
+            m.line(Mapper.ping(ms, new float[]{0, 1, 0}, knock || shout ? 52 : 27, 3, nothing));
+            m.line("A\t" + ms + "\t0 0 0 0,0 " + (knock || bump ? 200 : 5) + " 0 40,0 0 0 80,");
+        }
+        float[] taps = m.picture(false).taps;
+        assertEquals("only the knock with a jolt", 3, taps.length);
+        assertEquals(1.0, taps[0], 0.1); // where the phone was then, and the end of it
+        assertEquals(Overlay.TIP, taps[1], 0.02);
+    }
+
     @Test public void aSecondCameraWalkLandsOnTheFirst() {
         for (long seed = 1; seed < 4; seed++) {
             PretendHome h = room(seed);
