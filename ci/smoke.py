@@ -98,9 +98,7 @@ text = screen()
 started = 'Stop watching' in text and 'Not allowed' in text
 print('check: watches without location', started); ok &= started
 
-log = adb('logcat', '-d', out=True).decode(errors='ignore')
-crash = [l for l in log.splitlines() if 'AndroidRuntime' in l or 'FATAL' in l]
+crash = crashes()
 alive = adb('shell', 'pidof', APP) == 0
-print('\n'.join(crash[:60]))
 print('alive:', alive, 'all buttons found:', ok)
-sys.exit(1 if any('FATAL' in l for l in crash) or not alive or not ok else 0)
+sys.exit(1 if crash or not alive or not ok else 0)

@@ -546,6 +546,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, Look.dp(this, 110));
         wide.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4));
         root.addView(graph, wide);
+        toggle(root, "Show every signal", false, on -> { showAll = on; paintSignals(); });
         tiles = new TextView[watcher.signals.size()];
         for (int i = 0; i < tiles.length; i++) {
             final int signal = i;
@@ -556,7 +557,6 @@ public class MainActivity extends Activity {
             each.setMargins(Look.dp(this, 4), Look.dp(this, 3), Look.dp(this, 4), Look.dp(this, 3));
             root.addView(tiles[i], each);
         }
-        toggle(root, "Show every signal", false, on -> { showAll = on; paintSignals(); });
 
         anchors[0] = Look.heading(this, "Changes");
         root.addView(anchors[0]);

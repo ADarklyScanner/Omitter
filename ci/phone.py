@@ -28,9 +28,9 @@ def spots():
 def where(label, anywhere=False):
     """The exact text if it is there, or else the first that starts with it."""
     all = spots()
-    for fits in (lambda t: t == label, lambda t: t.startswith(label), lambda t: t.lower() == label.lower(), lambda t: anywhere and label in t):
+    for fits in (lambda t: t == label, lambda t: t.lower() == label.lower(), lambda t: t.startswith(label), lambda t: anywhere and label in t):
         for text, x1, y1, x2, y2 in all:
-            if fits(text): return (x1 + x2) // 2, (y1 + y2) // 2, x1, x2
+            if fits(text) and y2 - y1 > 30: return (x1 + x2) // 2, (y1 + y2) // 2, x1, x2  # not a sliver at the edge
     return None
 
 def tap(label, anywhere=False, wait=3, hold=False):
@@ -77,6 +77,17 @@ def shot(name):
     text = base64.b64encode(small.getvalue()).decode()
     for i in range(0, len(text), 4000):
         print(f'SHOT {name} {text[i:i + 4000]}')
+
+def crashes():
+    """What went wrong in this app, and only this app, since the log was cleared."""
+    lines = adb('logcat', '-d', out=True).decode(errors='ignore').splitlines()
+    ours = []
+    for i, line in enumerate(lines):
+        if 'FATAL EXCEPTION' in line or 'Fatal signal' in line:
+            report = lines[i:i + 14]
+            print('crash in the log:', '\n'.join(report))
+            if any(APP in l for l in report): ours += report
+    return ours
 
 def back():
     adb('shell', 'input', 'keyevent', '4')

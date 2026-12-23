@@ -97,6 +97,9 @@ press('Start', 'trial 1 of 12', name='Start the search'); shot('i-search'); pres
 tab('Make'); tap('Speaker'); tab('Watch'); press('Sweep', 'Sweep, step'); shot('j-sweep'); press('Stop all', 'Start all', name='Stop the sweep')
 tab('Watch'); find('text="Sensitivity'); line = next(s for s in spots() if s[0].startswith('Sensitivity'))
 adb('shell', 'input', 'tap', '800', str(line[4] + 25)); time.sleep(2); check('Slider Sensitivity', line[0] not in words())
+find('Keep sound clips'); time.sleep(20)  # rows above have come and gone by now
+before = where('Keep sound clips'); sensor('light', '700'); time.sleep(3); after = where('Keep sound clips')
+check('The page holds still', before and before == after); print('at', before, after)
 find('Keep sound clips'); switch('Keep sound clips'); shot('k-watch-lower')
 tab('Watch'); press('It happened'); time.sleep(6)
 find('Play clips'); press('Play clips', 'Sound clips'); back()
@@ -123,9 +126,7 @@ tab('More'); press('Forget known devices', 'Cancel'); press('Forget', 'Start all
 press('Forget device history', 'Cancel'); press('Forget', 'Start all', name='Forget history')
 press('Start all', 'Running: '); time.sleep(3); shot('t-all'); press('Stop all', lacks='Running: ')
 
-log = adb('logcat', '-d', out=True).decode(errors='ignore')
-crash = [l for l in log.splitlines() if 'FATAL EXCEPTION' in l or 'AndroidRuntime: ' in l and ('Exception' in l or 'at site' in l)]
-print('\n'.join(crash[:40]))
+crash = crashes()
 bad = [name for name, good in results if not good]
 print('buttons pressed:', len(results), 'failed:', bad)
 sys.exit(1 if bad or crash else 0)
