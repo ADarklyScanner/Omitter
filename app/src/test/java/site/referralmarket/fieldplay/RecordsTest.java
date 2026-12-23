@@ -28,6 +28,20 @@ public class RecordsTest {
         assertEquals("light\n+ sound", g.get(0).text);
     }
 
+    @Test public void repeatsShareARow() {
+        Config off = new Config(), on = new Config();
+        on.mask = 1;
+        Change newest = new Change(6, "10:00:09  It got quieter\n8 to 0 dB", off);
+        Change mine = new Change(-1, "10:00:05  It happened, marked by you", off);
+        List<Change> list = Change.distinct(Arrays.asList(newest, mine,
+                new Change(6, "10:00:04  It got quieter\n9 to 1 dB", off),
+                new Change(6, "10:00:03  It got quieter\n9 to 1 dB", on),
+                new Change(-1, "10:00:02  It happened, marked by you", off),
+                new Change(6, "10:00:01  A sound\n1 to 9 dB", off)));
+        assertEquals(5, list.size());
+        assertEquals(newest, list.get(0));
+    }
+
     @Test public void readingsComeBackWithGaps() {
         Recorder.Moment m = Recorder.parse(3, "changed\tLight\nseconds\tLight (lux)\tSound\n-0.1\t5.000\t\n0.0\t9.500\t2.000\n");
         assertEquals("Light", m.changed.get(0));

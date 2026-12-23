@@ -19,6 +19,23 @@ final class Change {
 
     Change(int signal, String text, Config suspect) { this.signal = signal; this.text = text; this.suspect = suspect; }
 
+    /** The same for changes that say the same thing: same reading, same direction, same outputs. */
+    String kind() {
+        int end = text.indexOf('\n');
+        return signal + ":" + suspect.mask + ":" + text.substring(Math.min(10, text.length()), end < 0 ? text.length() : end);
+    }
+
+    /** One of each kind, the newest. Your own marks and answers always stay. */
+    static List<Change> distinct(List<Change> all) {
+        List<Change> list = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Change c : all) {
+            boolean yours = c.signal < 0 || (c.verdict != null && c.verdict.startsWith("You said"));
+            if (yours || TESTING.equals(c.verdict) || seen.add(c.kind())) list.add(c);
+        }
+        return list;
+    }
+
     private static String pack(String s) { return s.replace('\t', ' ').replace("\n", "\\n"); }
 
     /** One line. The signal is kept by name, so a different sensor list cannot mix them up. */

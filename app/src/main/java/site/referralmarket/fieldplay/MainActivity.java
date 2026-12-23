@@ -1242,8 +1242,9 @@ public class MainActivity extends Activity {
 
     private void renderLog() {
         changeRows.removeAllViews();
-        for (int i = 0; i < Math.min(8, changes.size()); i++) {
-            Change c = changes.get(i);
+        List<Change> shown = Change.distinct(changes); // the rest are in Sessions
+        for (int i = 0; i < Math.min(8, shown.size()); i++) {
+            Change c = shown.get(i);
             String verdict = c.verdict != null ? c.verdict : c.signal < 0 || !autoCheck ? "Not tested" : "Waiting to be tested";
             SpannableString words = new SpannableString(c.text + "\n" + verdict);
             words.setSpan(new ForegroundColorSpan(Look.GOLD), c.text.length() + 1, words.length(), 0);
@@ -1268,12 +1269,13 @@ public class MainActivity extends Activity {
 
     private void showChanges() {
         if (changes.isEmpty()) { toast("No changes yet"); return; }
-        String[] rows = new String[changes.size()];
-        for (int i = 0; i < rows.length; i++) rows[i] = changes.get(i).text + "\n" + changes.get(i).suspect.names()
-                + (changes.get(i).verdict == null ? "" : "\n" + changes.get(i).verdict);
+        List<Change> shown = Change.distinct(changes);
+        String[] rows = new String[shown.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = shown.get(i).text + "\n" + shown.get(i).suspect.names()
+                + (shown.get(i).verdict == null ? "" : "\n" + shown.get(i).verdict);
         new AlertDialog.Builder(this)
                 .setTitle("Changes")
-                .setItems(rows, (d, which) -> choose(changes.get(which)))
+                .setItems(rows, (d, which) -> choose(shown.get(which)))
                 .show();
     }
 

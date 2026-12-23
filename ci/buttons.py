@@ -69,12 +69,19 @@ press('Presets', 'Favorites', name='Favorites group'); back()
 press('Shuffle', 'Shuffle: '); tap('Stop all')
 press('Thrift store mode', 'Thrift store: '); press('That did it'); tap('Stop all')
 press('My finds', 'Speaker'); back()
-for start in ('On for', 'Off for', 'Pitch', 'Strength', 'Runs'):
-    if not where(start): find('text="' + start)
-    line = next((s for s in spots() if s[0].startswith(start)), None); before = line and line[0]
-    if line: adb('shell', 'input', 'tap', '800', str(line[4] + 25)); time.sleep(2)
+def slide(start):
+    """Taps the bar under a label, once it is well clear of the buttons at the bottom."""
+    for look in range(8):
+        line = next((s for s in spots() if s[0].startswith(start)), None)
+        if line and line[4] < 1800: break
+        adb('shell', 'input', 'swipe', '30', '1500', '30', '1100', '600'); time.sleep(1)
+    else:
+        return check('Slider ' + start, False)
+    adb('shell', 'input', 'tap', '800', str(line[4] + 25)); time.sleep(2)
     after = next((t for t, *_ in spots() if t.startswith(start)), None)
-    check('Slider ' + start, before and after and before != after)
+    check('Slider ' + start, after and after != line[0])
+
+for start in ('On for', 'Off for', 'Pitch', 'Strength', 'Runs'): slide(start)
 shot('c-make-lower')
 press('Screen color', 'Screen color: red')
 
@@ -82,10 +89,7 @@ press('Screen color', 'Screen color: red')
 tab('Watch')
 press('Stop watching', 'Start watching'); press('Start watching', 'Stop watching'); time.sleep(12)
 tab('More'); switch('Test changes automatically'); switch('Keep sound clips'); switch('Keep sound clips')
-line = next((s for s in spots() if s[0].startswith('Sensitivity')), None)
-if line: adb('shell', 'input', 'tap', '800', str(line[4] + 25)); time.sleep(2)
-check('Slider Sensitivity', line and line[0] not in words())
-adb('shell', 'input', 'tap', '455', str(line[4] + 25)); shot('u-more')  # about where it was
+slide('Sensitivity'); shot('u-more')
 tab('Make'); tap('Speaker'); time.sleep(3); sensor('light', '900'); time.sleep(8); tap('Stop all')
 time.sleep(12); sensor('light', '50'); time.sleep(6); tab('Watch'); shot('d-watch')
 press('Sessions', 'change'); back()
@@ -120,7 +124,8 @@ tab('Devices'); tap('Full scan'); text = words(); shot('m-scan')
 check('Full scan', 'Full scan, about' in text and 'Running: ' not in text); time.sleep(48)
 text = words(); shot('n-scan-done'); check('Full scan ends', 'Full scan, about' not in text)
 if ' known' in text: press('Mark all known', 'Devices heard')
-tab('Devices'); press('Devices heard', '(known)'); tap('(known)', True); press('Not known', lacks='(known)'); shot('o-devices')
+tab('Devices'); press('Devices heard', '(known)'); known = words().count('(known)'); tap('(known)', True); press('Not known')
+check('One less known', words().count('(known)') == known - 1); shot('o-devices')
 tap('dBm', True); press('Find it', 'dBm'); shot('p-find'); press('Stop all', 'Start all', name='Stop finding')
 press('Warmer / colder finder', 'Find which one?'); back()
 
