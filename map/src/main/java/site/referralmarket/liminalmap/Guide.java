@@ -50,8 +50,8 @@ final class Guide extends View {
         paint.setStrokeWidth(Look.dp(getContext(), good ? 3 : 1.5f));
         paint.setColor(color);
         c.drawCircle(mx, my, size - Look.dp(getContext(), 2), paint);
-        phone(c, Hold.best(pose, camera, hx, hy), mx, my, size * 0.78f, 0x80E9E1F7, false);
         phone(c, pose, mx, my, size * 0.78f, color, true);
+        phone(c, Hold.best(pose, camera, hx, hy), mx, my, size * 0.78f, 0x99E9E1F7, false); // on top, so it is never hidden
     }
 
     /** Across, up the screen and towards the eye. */

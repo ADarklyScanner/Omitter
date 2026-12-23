@@ -365,6 +365,10 @@ final class MapView extends View {
                 x1 = Math.min(x1, x); x2 = Math.max(x2, x); y1 = Math.min(y1, y); y2 = Math.max(y2, y);
             }
         }
+        for (Mapper.Named n : picture.names) { // a named spot off to one side stays on the page
+            double x = n.x * cosY - n.y * sinY, y = n.x * sinY + n.y * cosY;
+            x1 = Math.min(x1, x); x2 = Math.max(x2, x); y1 = Math.min(y1, y); y2 = Math.max(y2, y);
+        }
         if (x2 < x1) x1 = x2 = y1 = y2 = 0;
         double mx = (x1 + x2) / 2, my = (y1 + y2) / 2, fits = Math.min(w * 0.86 / Math.max(2, x2 - x1), h * 0.78 / Math.max(2, y2 - y1));
         cx = mx * cosY + my * sinY;
