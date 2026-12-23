@@ -3,6 +3,10 @@ package site.referralmarket.fieldplay;
 import android.Manifest;
 import android.app.Activity;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.content.ActivityNotFoundException;
 import android.app.AlertDialog;
@@ -498,6 +502,10 @@ public class MainActivity extends Activity {
         homeCard.setOnClickListener(v -> showTab(2));
         ((LinearLayout.LayoutParams) homeCard.getLayoutParams()).setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 12));
         homeCard.getLayoutParams().width = -1;
+        mapJob(root, "Map this place", () -> {
+            stopEverything(); // the map needs the microphone and speaker to itself
+            startActivity(new Intent(this, site.referralmarket.liminalmap.MainActivity.class));
+        });
         job(root, "Play", () -> showTab(1));
         job(root, "Watch for changes", () -> {
             showTab(2);
@@ -506,10 +514,6 @@ public class MainActivity extends Activity {
         job(root, "Find a device", () -> {
             showTab(3);
             if (!watcher.running()) watch();
-        });
-        job(root, "Map this place", () -> {
-            stopEverything(); // the map needs the microphone and speaker to itself
-            startActivity(new Intent(this, site.referralmarket.liminalmap.MainActivity.class));
         });
         job(root, "Close look", () -> {
             stopEverything();
@@ -745,6 +749,31 @@ public class MainActivity extends Activity {
         Button b = button(root, name, action);
         b.setTextSize(17);
         b.setMinHeight(Look.dp(this, 64));
+    }
+
+    /** The map is what most people come for, so it is first, and shows one. */
+    private void mapJob(LinearLayout root, String name, Runnable action) {
+        FrameLayout face = new FrameLayout(this);
+        face.setBackground(Look.box(this, Look.CARD, 0, 0));
+        face.setClipToOutline(true);
+        ImageView picture = new ImageView(this);
+        picture.setImageResource(R.drawable.map_button);
+        picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        face.addView(picture, new FrameLayout.LayoutParams(-1, -1));
+        Button b = Look.button(this, name);
+        b.setTextSize(21);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        b.setPadding(0, 0, 0, Look.dp(this, 10));
+        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xE60B0714, 0x000B0714, 0x000B0714});
+        shade.setCornerRadius(Look.dp(this, 8));
+        shade.setStroke(Look.dp(this, 1), Look.GOLD);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55D9B66F), shade, Look.box(this, Color.WHITE, 0, 0)));
+        b.setOnClickListener(v -> action.run());
+        face.addView(b, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams p = wide();
+        p.height = Look.dp(this, 200);
+        root.addView(face, p);
     }
 
     private void half(LinearLayout row, String label, Runnable action) {

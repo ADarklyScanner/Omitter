@@ -162,6 +162,14 @@ public class MainActivity extends Activity {
         page.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout row = new LinearLayout(this);
         row.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), 0);
+        Button soon = Look.chip(this, "Blips · soon");
+        soon.setTextColor(0xFFFBE58A);
+        soon.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Blips are coming")
+                .setMessage("Brief changes in the magnetic field, sound, light and more, marked on the map where they happen.")
+                .setPositiveButton("OK", null).show());
+        LinearLayout.LayoutParams ahead = new LinearLayout.LayoutParams(-2, -2);
+        ahead.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 2));
+        row.addView(soon, ahead);
         for (int i : ORDER) {
             chips[i] = Look.chip(this, CALLED[i]);
             chips[i].setOnClickListener(v -> { if (i == LAYERS.length) chooseDevice(); else layer(i); });
