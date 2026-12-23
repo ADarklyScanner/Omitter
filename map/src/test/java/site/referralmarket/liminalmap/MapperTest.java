@@ -172,6 +172,29 @@ public class MapperTest {
         }
     }
 
+    @Test public void aSharedMapNamesNobody() throws Exception {
+        Walk w = new Walk(new PretendHome(1, PretendHome.room(9, 7, 2.5)), 1, 1);
+        w.pocket = true;
+        w.devices = new String[][]{{"Wi-Fi", "aa:bb:cc:dd:ee:01", "Sample home", "8", "1", "1", "-35"}, {"Bluetooth", "aa:bb:cc:dd:ee:02", "Sam's buds", "7.5", "1.5", "1", "-50"},
+                {"Bluetooth", "aa:bb:cc:dd:ee:03", "", "2", "1.5", "1", "-50"}};
+        for (int i = 0; i < 3; i++) { w.to(8, 1); w.to(8, 6); w.to(1, 6); w.to(1, 1); }
+        java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream(), out = new java.io.ByteArrayOutputStream();
+        try (java.io.Writer z = new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(file), "UTF-8")) {
+            for (String l : w.lines) z.write(l + "\n");
+            z.write("D\t5\tWi-Fi\taa:bb:cc:dd:ee:01"); // cut off
+        }
+        Lines.nameless(new java.io.ByteArrayInputStream(file.toByteArray()), out);
+        String text = out.toString("UTF-8");
+        for (String secret : new String[]{"aa:bb", "Sample", "Sam's"}) assertFalse(secret, text.contains(secret));
+        assertTrue(text.contains("Wi-Fi 1") || text.contains("Wi-Fi 2") || text.contains("Wi-Fi 3"));
+        Mapper m = new Mapper();
+        for (String l : text.split("\n")) m.line(l);
+        Mapper.Picture a = map(w).picture(true), b = m.picture(true);
+        assertEquals(3, b.devices.size());
+        assertArrayEquals(a.path, b.path, 0);
+        assertEquals(a.signals.keySet(), b.signals.keySet());
+    }
+
     @Test public void brokenLinesAreSkipped() {
         Mapper m = new Mapper();
         for (String l : new String[]{"", "S", "S\tx\t1\t1", "E\t1\t1\t0\t0\t5\t!!", "M\t1\t1", "W", "D\t1\tWi-Fi\taa\t-40", "Q\t9", "E\t1\t1\t0\t0\t5\tAAAA"}) m.line(l);

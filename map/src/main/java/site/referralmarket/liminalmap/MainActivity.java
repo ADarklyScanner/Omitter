@@ -3,9 +3,12 @@ package site.referralmarket.liminalmap;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -21,13 +24,17 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final String[] WANTED = {Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION,
@@ -41,7 +48,7 @@ public class MainActivity extends Activity {
     private SharedPreferences saved;
     private MapView map;
     private TextView title, status;
-    private Button layerButton, walkButton, mapsButton;
+    private Button layerButton, walkButton, shareButton, mapsButton;
     private String layer = Mapper.MAGNETIC, device = "", deviceName = "";
     private boolean front;
     private File copying, afterAsking;
@@ -89,11 +96,14 @@ public class MainActivity extends Activity {
         layerButton.setOnClickListener(v -> chooseLayer());
         walkButton = Look.button(this, "", true);
         walkButton.setOnClickListener(v -> { if (walking()) stop(); else askWhere(); });
+        shareButton = Look.button(this, "Share", false);
+        shareButton.setOnClickListener(v -> share());
         mapsButton = Look.button(this, "Maps", false);
         mapsButton.setOnClickListener(v -> maps());
         LinearLayout first = new LinearLayout(this), second = new LinearLayout(this);
         first.addView(layerButton, Look.cell(this, 1));
         second.addView(walkButton, Look.cell(this, 2));
+        second.addView(shareButton, Look.cell(this, 1));
         second.addView(mapsButton, Look.cell(this, 1));
         first.setPadding(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), 0);
         second.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), Look.dp(this, 4));
@@ -145,6 +155,8 @@ public class MainActivity extends Activity {
         say(walkButton, s.walking ? "Stop" : "Start walking");
         mapsButton.setEnabled(!s.walking);
         mapsButton.setAlpha(s.walking ? 0.4f : 1);
+        shareButton.setEnabled(!s.walking);
+        shareButton.setAlpha(s.walking || showing == null ? 0.4f : 1);
     }
 
     private static void say(TextView where, String what) { if (!what.contentEquals(where.getText())) where.setText(what); }
@@ -234,6 +246,40 @@ public class MainActivity extends Activity {
         refresh();
     }
 
+    // sharing
+
+    private byte[] picture() {
+        Bitmap b = Bitmap.createBitmap(Math.max(1, map.getWidth()), Math.max(1, map.getHeight()), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(Look.NIGHT);
+        map.draw(c);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        return out.toByteArray();
+    }
+
+    private void share() {
+        File f = showing;
+        if (f == null) { toast("This one is only the example. Walk a map first"); return; }
+        byte[] picture = picture();
+        String name = "Liminal Map " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()) + ".zip";
+        shareButton.setEnabled(false);
+        new Thread(() -> { // a long walk takes a moment to pack
+            Uri packed = null;
+            try { packed = ShareFile.write(getApplicationContext(), name, f, picture); } catch (IOException ignored) { }
+            Uri file = packed;
+            handler.post(() -> {
+                shareButton.setEnabled(true);
+                if (file == null) { toast("Couldn't pack the map"); return; }
+                if (!front) return;
+                Intent send = new Intent(Intent.ACTION_SEND).setType("application/zip")
+                        .putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newRawUri("Map", file));
+                startActivity(Intent.createChooser(send, "Share this map"));
+            });
+        }).start();
+    }
+
     // choices
 
     private void chooseLayer() {
@@ -285,7 +331,7 @@ public class MainActivity extends Activity {
                     if (i == 1) {
                         copying = f;
                         startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                                .setType("application/gzip").putExtra(Intent.EXTRA_TITLE, "liminal-map.gz"), 3);
+                                .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "Liminal Map.zip"), 3);
                     }
                     if (i == 2) new AlertDialog.Builder(this).setTitle("Delete " + Maps.name(this, f) + "?")
                             .setPositiveButton("Delete", (x, w) -> {
@@ -314,9 +360,8 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != 3 || result != RESULT_OK || data == null || data.getData() == null || copying == null) return;
-        try (InputStream in = new FileInputStream(copying); OutputStream out = getContentResolver().openOutputStream(data.getData())) {
-            byte[] block = new byte[65536];
-            for (int n; (n = in.read(block)) > 0; ) out.write(block, 0, n);
+        try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+            ShareFile.pack(copying, picture(), out);
             toast("Copy saved");
         } catch (IOException | NullPointerException e) {
             toast("Couldn't save the copy");
