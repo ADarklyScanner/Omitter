@@ -211,10 +211,10 @@ final class MapView extends View {
         Mapper.Device chosen = chosen();
         float[] v = shown(chosen);
         ground(c);
-        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, 0.09, -9, LOW); // carpets and shoes must not hide the colours
+        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, picture.cell * 0.9, -9, LOW); // carpets and shoes must not hide the colours
         float[] ends = floor(c, v, chosen != null ? 0.25f : v == picture.magnetic || v == picture.hum || v == picture.sound || v == picture.high ? 0.125f : 0.25f);
         trail(c);
-        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, 0.09, LOW, 9);
+        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, picture.cell * 0.9, LOW, 9);
         dots(c, picture.walls, 0xFF4A3685, 0xFFB9A8E6, 0.05, -9, 9);
         walls(c);
         taps(c);

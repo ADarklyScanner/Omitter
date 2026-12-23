@@ -20,6 +20,7 @@ final class Mapper {
     static final class Picture {
         float[] walls = {};      // x, y, z, how solid 0 to 1
         float[] shape = {};      // the same, for what the camera saw
+        double cell = CELL;      // how far apart the camera's spots are
         float[] ground = {};     // x, y, z of the floor it saw
         float[] taps = {};       // x, y, z of walls the phone was tapped on
         Room room = new Room();  // the walls as lines
@@ -50,7 +51,7 @@ final class Mapper {
 
         /** Takes over the slow parts from the last full picture. */
         void borrow(Picture full) {
-            room = full.room; walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
+            room = full.room; cell = full.cell; walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
             signals = full.signals; devices = full.devices;
         }
     }
@@ -588,7 +589,11 @@ final class Mapper {
 
     /** The room as the camera saw it. A spot has to be seen more than once. */
     private float[] shape(Picture p) {
-        Grid grid = new Grid(CELL), floors = new Grid(CELL * 1.5);
+        int points = 0;
+        for (Glimpse g : glimpses) points += g.at.length / 3;
+        boolean fine = points > glimpses.size() * 150; // older maps kept fewer
+        double CELL = p.cell = fine ? 0.06 : Mapper.CELL;
+        Grid grid = new Grid(CELL), floors = new Grid(Mapper.CELL * 1.5);
         for (Glimpse g : glimpses) {
             double[] at = laps.place(g.step);
             double off = laps.turned(g.step), c = Math.cos(off), s = Math.sin(off);
@@ -611,7 +616,7 @@ final class Mapper {
                 double q = d % 2 == 0 ? CELL : -CELL;
                 around += 0.5f * grid.get(grid.key(x + (d < 2 ? q : 0), y + (d / 2 == 1 ? q : 0), z + (d > 3 ? q : 0)));
             }
-            if (around >= 2) list.add(new float[]{(float) x, (float) y, (float) z, Math.min(1, around / 10)});
+            if (around >= 2 && (!fine || v >= 2)) list.add(new float[]{(float) x, (float) y, (float) z, Math.min(1, around / 10)});
         });
         List<float[]> under = new ArrayList<>();
         floors.each((x, y, z, v, key) -> { if (v >= 2) under.add(new float[]{(float) x, (float) y, (float) z}); });

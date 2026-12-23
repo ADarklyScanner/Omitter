@@ -22,7 +22,10 @@ final class Ears {
     interface Listener { void ping(long elapsedMs, double quiet, double high, byte[] profile); void deaf(boolean is); }
 
     private final Context context;
-    static final int AUTO = 0, SILENT = 1, AUDIBLE = 2;
+    static final int AUTO = 0, SILENT = 1, AUDIBLE = 2, WIDE = 3;
+    /** For a close look: everything heard over a few chirps, from the microphone next to the speaker and from the other one, or null. */
+    interface Raw { void block(double[] near, double[] far); }
+    private Raw raw;
     private final int wanted;
     private Chirp chirp = Chirp.silent();
     private final Listener listener;
@@ -40,9 +43,17 @@ final class Ears {
         this.context = context;
         this.wanted = wanted;
         if (wanted == AUDIBLE) chirp = Chirp.audible();
+        if (wanted == WIDE) chirp = Chirp.wide();
         this.listener = listener;
         audio = context.getSystemService(AudioManager.class);
     }
+
+    Ears(Context context, boolean silent, Raw raw, Listener listener) {
+        this(context, silent ? SILENT : WIDE, listener);
+        this.raw = raw;
+    }
+
+    Chirp chirp() { return chirp; }
 
     void start() {
         if (running) return;
@@ -72,7 +83,7 @@ final class Ears {
                 record.startRecording();
                 if (!chosen) choose(record);
                 chirpFrom(side);
-                listen(record);
+                if (raw != null) hand(record); else listen(record);
             } catch (IllegalStateException e) {
                 listener.deaf(true);
                 SystemClock.sleep(500);
@@ -127,7 +138,7 @@ final class Ears {
     private void chirpFrom(int which) {
         hush();
         short[] loop = new short[Chirp.PERIOD * 2];
-        for (int i = 0; i < Chirp.LENGTH; i++) loop[i * 2 + which] = (short) (chirp.cos[i] * 30000);
+        for (int i = 0; i < Chirp.LENGTH; i++) loop[i * 2 + which] = (short) (chirp.cos[i] * (wanted == WIDE ? 18000 : 30000));
         AudioTrack t = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
@@ -201,6 +212,20 @@ final class Ears {
             if (n <= 0) throw new IllegalStateException();
             at += n;
             total += n / record.getChannelCount();
+        }
+    }
+
+    private void hand(AudioRecord record) {
+        int channels = record.getChannelCount(), which = Math.min(mic, channels - 1), n = Chirp.PERIOD * (Probe.BLOCK + 2);
+        short[] all = new short[n * channels];
+        while (running && !resting) {
+            fill(record, all);
+            double[] near = new double[n], far = channels > 1 ? new double[n] : null;
+            for (int i = 0; i < n; i++) {
+                near[i] = all[i * channels + which];
+                if (far != null) far[i] = all[i * channels + 1 - which];
+            }
+            if (running) raw.block(near, far);
         }
     }
 

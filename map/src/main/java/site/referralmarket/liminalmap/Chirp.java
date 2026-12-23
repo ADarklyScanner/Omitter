@@ -22,6 +22,9 @@ final class Chirp {
     /** Anyone can hear it. Phone speakers are strong here. */
     static Chirp audible() { return new Chirp("audible", 8000, 16000); }
 
+    /** As many pitches as a phone speaker can manage, which tells things apart that are closer together. Sounds like a tick. */
+    static Chirp wide() { return new Chirp("wide", 2500, 22000); }
+
     /** Too high for most adults, though not for pets. */
     static Chirp silent() { return new Chirp("silent", 17500, 22000); }
 }

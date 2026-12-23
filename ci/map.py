@@ -73,6 +73,8 @@ for at in ((540, 900), (400, 1000), (640, 760), (540, 1200)):
 check('a spot tells what is there', 'Walked over' in screen() and 'Nearest wall' in screen()); shot('5-spot')
 tap('Walked over', anywhere=True); check('and goes away', 'Walked over' not in screen())
 tap('Angle'); pick('Magnetic')
+tap('More'); check('close look', tap('Close look at one thing', wait=8) and ('Point the charging port' in screen() or 'hear its own' in screen())); shot('5-close')
+tap('Sharp', wait=6); check('silent close look', 'Silent' in screen()); tap('Keep this'); check('keeps a look', 'Look again' in screen()); back()
 tap('More'); check('how to', tap('How to walk a map') and says('charging port', 5)); shot('6-how-to'); tap('Close')
 tap('More'); tap('Chirps'); check('chirps', tap('Audible') is True); tap('More'); check('chirps kept', says('Chirps: audible', 5)); shot('7-more'); back()
 

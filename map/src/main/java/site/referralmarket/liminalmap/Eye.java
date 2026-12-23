@@ -139,7 +139,7 @@ final class Eye {
         listener.points(ms, points);
     }
 
-    /** A few dozen of the surest spots in the depth picture. */
+    /** The surest spots in the depth picture, enough for the shape of what stands on a shelf. */
     private float[] fromDepth(Frame frame, Camera camera) {
         try (Image far = frame.acquireRawDepthImage16Bits(); Image sure = frame.acquireRawDepthConfidenceImage()) {
             if (far.getTimestamp() == lastDepth) return new float[0];
@@ -153,9 +153,9 @@ final class Eye {
             int[] size = lens.getImageDimensions();
             float fx = f[0] * w / size[0], fy = f[1] * h / size[1], cx = c[0] * w / size[0], cy = c[1] * h / size[1];
             Pose pose = camera.getPose();
-            float[] out = new float[80 * 3];
+            float[] out = new float[300 * 3];
             int n = 0;
-            for (int go = 0; go < 600 && n < out.length; go++) {
+            for (int go = 0; go < 2000 && n < out.length; go++) {
                 int x = random.nextInt(w), y = random.nextInt(h);
                 int mm = metres.get(y * (a.getRowStride() / 2) + x * (a.getPixelStride() / 2)) & 0xffff;
                 if (mm < 250 || mm > 6000 || (trust.get(y * b.getRowStride() + x * b.getPixelStride()) & 255) < 140) continue;

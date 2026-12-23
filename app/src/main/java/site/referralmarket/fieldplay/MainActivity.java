@@ -507,6 +507,10 @@ public class MainActivity extends Activity {
             stopEverything(); // the map needs the microphone and speaker to itself
             startActivity(new Intent(this, site.referralmarket.liminalmap.MainActivity.class));
         });
+        job(root, "Close look", () -> {
+            stopEverything();
+            startActivity(new Intent(this, site.referralmarket.liminalmap.CloseLook.class));
+        });
         toggle(root, "Keep running when I leave", keep, on -> {
             keep = on;
             settings().edit().putBoolean("keep", keep).apply();

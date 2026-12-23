@@ -24,6 +24,8 @@
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|fontScale|density|locale|layoutDirection|colorMode">
         </activity>
+        <activity android:name=".CloseLook" android:exported="false" android:theme="@style/Night" android:label="Close look" android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|fontScale|density|locale|layoutDirection|colorMode" />
         <provider android:name=".ShareFile" android:authorities="${applicationId}.map"
             android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".WalkService" android:exported="false" android:foregroundServiceType="connectedDevice|microphone|location" />

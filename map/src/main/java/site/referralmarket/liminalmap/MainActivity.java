@@ -557,11 +557,12 @@ public class MainActivity extends Activity {
         String[] kinds = {"automatic", "silent", "audible"};
         new AlertDialog.Builder(this).setTitle("More").setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
-                "Permissions"}, (d, i) -> {
+                "Permissions", "Close look at one thing"}, (d, i) -> {
             if (i == 0) howTo(null);
             if (i == 1) chirps();
             if (i == 2) askCamera(() -> { if (walking()) toast("Starts with the next walk"); });
             if (i == 3) settings();
+            if (i == 4) { if (walking()) toast("Stop the walk first"); else startActivity(new Intent(this, CloseLook.class)); }
         }).show();
     }
 
