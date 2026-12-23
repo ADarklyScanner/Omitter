@@ -43,6 +43,15 @@ final class Senses implements SensorEventListener {
     private final Listener listener;
     private final SensorManager sensors;
     private final Ears ears;
+    private final Eye eye; // or null
+    private volatile boolean hidden; // the app is not on screen
+    volatile boolean seeing;
+    volatile String eyeTrouble = "";
+    private volatile boolean waiting; // for the camera to find its place, so the walk is followed from its first step
+    private long waitUntil, eyeSaid;
+    private double eyeTurn; // from the camera's idea of ahead to the turn sensor's
+    private double swing;   // what the turn sensor has drifted since
+    private boolean swung;
     private final Walker walker;
     private long started;
     private boolean on, deaf, pocket, unsure, near, dark;
@@ -72,15 +81,20 @@ final class Senses implements SensorEventListener {
     private final Map<String, Long> said = new HashMap<>();
     private PowerManager.WakeLock nearLock;
 
-    Senses(Context context, Handler handler, int chirps, Listener listener) {
+    Senses(Context context, Handler handler, int chirps, boolean camera, Listener listener) {
         this.context = context;
         this.handler = handler;
         this.listener = listener;
         sensors = context.getSystemService(SensorManager.class);
-        walker = new Walker((ms, heading, length) -> listener.line(Mapper.step(ms - started, heading, length)));
+        walker = new Walker((ms, heading, length) -> { if (!waiting) listener.line(Mapper.step(ms - started, heading, length)); });
         ears = new Ears(context, chirps, new Ears.Listener() {
             @Override public void ping(long ms, double quiet, double high, byte[] profile) { handler.post(() -> heard(ms, quiet, high, profile)); }
             @Override public void deaf(boolean is) { handler.post(() -> { deaf = is; tell(); }); }
+        });
+        eye = !camera ? null : new Eye(context, new Eye.Listener() {
+            @Override public void pose(long ms, float[] place, float[] to) { handler.post(() -> placed(ms, place, to)); }
+            @Override public void points(long ms, float[] points) { handler.post(() -> { if (on && swung) listener.line(Mapper.shape(ms - started, ahead(points))); }); }
+            @Override public void state(boolean sees, String trouble) { seeing = sees; eyeTrouble = trouble; }
         });
     }
 
@@ -110,6 +124,12 @@ final class Senses implements SensorEventListener {
         wanted.addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION);
         context.registerReceiver(news, wanted, null, handler);
         listener.line(Mapper.pocket(0, false));
+        if (eye != null) {
+            waiting = true;
+            waitUntil = SystemClock.elapsedRealtime() + 15000; // then it goes on without
+            eye.rest(hidden);
+            eye.start();
+        }
         ears.start();
         poll.run();
     }
@@ -119,6 +139,7 @@ final class Senses implements SensorEventListener {
         on = false;
         handler.removeCallbacks(poll);
         ears.stop();
+        if (eye != null) eye.stop();
         sensors.unregisterListener(this);
         context.unregisterReceiver(news);
         scan(false);
@@ -128,19 +149,59 @@ final class Senses implements SensorEventListener {
     /** For the end of the file, so an odd map can be looked into. */
     String about() {
         double seconds = Math.max(1, (magneticAt - humFrom) / 1000.0);
-        return "magnetic " + Math.round(humCount / seconds) + " a second\t" + ears.about + "\twifi scans " + scans + ", answers " + answers + ", " + wifiTrouble + "\tbluetooth " + bluetoothTrouble;
+        return "magnetic " + Math.round(humCount / seconds) + " a second\t" + ears.about + "\twifi scans " + scans + ", answers " + answers + ", " + wifiTrouble + "\tbluetooth " + bluetoothTrouble + "\tcamera " + (eye == null ? "off" : swung ? "used" : "never found its place: " + eyeTrouble);
+    }
+
+    void hide(boolean is) {
+        hidden = is;
+        if (eye != null) handler.post(() -> eye.rest(hidden || pocket));
+    }
+
+    boolean waiting() { return waiting; }
+
+    boolean usesCamera() { return eye != null; }
+
+    private float[] ahead(float[] v) {
+        float c = (float) Math.cos(eyeTurn), s = (float) Math.sin(eyeTurn);
+        float[] out = v.clone();
+        for (int i = 0; i + 2 < v.length; i += 3) {
+            out[i] = v[i] * c - v[i + 1] * s;
+            out[i + 1] = v[i] * s + v[i + 1] * c;
+        }
+        return out;
+    }
+
+    /** Where the camera says the phone is. It takes over the walk's directions once, then keeps them from drifting. */
+    private void placed(long ms, float[] place, float[] to) {
+        if (!on || pocket) return;
+        float[] mine = aimAt(ms);
+        if (mine != null && Math.hypot(mine[0], mine[1]) > 0.3 && Math.hypot(to[0], to[1]) > 0.3) {
+            double off = Math.IEEEremainder(Math.atan2(to[1], to[0]) + eyeTurn - Math.atan2(mine[1], mine[0]), 2 * Math.PI);
+            if (swung) swing += off * 0.05; else eyeTurn = -off;
+            swung = true;
+            waiting = false;
+        }
+        if (!swung || ms - eyeSaid < 100) return;
+        eyeSaid = ms;
+        float[] at = ahead(place);
+        listener.line(Mapper.camera(ms - started, at[0], at[1], at[2]));
+    }
+
+    private float[] aimAt(long ms) {
+        float[] best = null;
+        long off = Long.MAX_VALUE;
+        for (int i = 0; i < PAST; i++) {
+            if (aims[i] != null && Math.abs(when[i] - ms) < off) { off = Math.abs(when[i] - ms); best = aims[i]; }
+        }
+        return best;
     }
 
     private long now() { return SystemClock.elapsedRealtime() - started; }
 
     private void heard(long ms, double quiet, double high, byte[] profile) {
-        if (!on || pocket) return;
-        float[] best = aim;
-        long off = Long.MAX_VALUE;
-        for (int i = 0; i < PAST; i++) { // where it pointed when that chirp went out
-            if (aims[i] != null && Math.abs(when[i] - ms) < off) { off = Math.abs(when[i] - ms); best = aims[i]; }
-        }
-        if (turned) listener.line(Mapper.ping(ms - started, best, quiet, high, profile));
+        if (!on || pocket || waiting) return;
+        float[] best = aimAt(ms); // where it pointed when that chirp went out
+        if (best != null) listener.line(Mapper.ping(ms - started, best, quiet, high, profile));
     }
 
     @Override public void onSensorChanged(SensorEvent e) {
@@ -152,6 +213,7 @@ final class Senses implements SensorEventListener {
             case Sensor.TYPE_GAME_ROTATION_VECTOR:
             case Sensor.TYPE_ROTATION_VECTOR:
                 SensorManager.getRotationMatrixFromVector(turn, v);
+                if (swing != 0) swing();
                 turned = true;
                 aim = new float[]{-turn[1], -turn[4], -turn[7]};
                 when[next] = ms;
@@ -200,6 +262,15 @@ final class Senses implements SensorEventListener {
         tell();
     }
 
+    private void swing() {
+        float c = (float) Math.cos(swing), s = (float) Math.sin(swing);
+        for (int i = 0; i < 3; i++) {
+            float x = turn[i], y = turn[3 + i];
+            turn[i] = x * c - y * s;
+            turn[3 + i] = x * s + y * c;
+        }
+    }
+
     private void magnetic(long ms, float[] v) {
         if (humCount++ == 0) humFrom = magneticAt = ms;
         fieldSum += Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -212,7 +283,7 @@ final class Senses implements SensorEventListener {
         }
         lately[0] = one;
         lately[1] = v.clone();
-        if (ms - magneticAt < 250 || !turned) return;
+        if (ms - magneticAt < 250 || !turned || waiting) return;
         listener.line(Mapper.magnet(ms - started, aim, fieldSum / fields, upSum / fields, hums == 0 ? 0 : Math.sqrt(humSum / hums)));
         fieldSum = upSum = humSum = 0;
         fields = hums = 0;
@@ -251,9 +322,12 @@ final class Senses implements SensorEventListener {
                 changeAt = -1;
                 walker.pocket(in, t);
                 ears.rest(in);
+                if (eye != null) eye.rest(hidden || in);
+                if (in) waiting = false;
                 listener.line(Mapper.pocket(now(), in));
                 tell();
             }
+            if (waiting && t > waitUntil) waiting = false;
             if (t > scanAt) scan(true);
             wifi(t);
             cell(t);
@@ -282,7 +356,7 @@ final class Senses implements SensorEventListener {
     private void say(String kind, String address, int strength, String name, int apart) {
         long t = now();
         Long last = said.get(address);
-        if (!on || last != null && t - last < apart) return;
+        if (!on || waiting || last != null && t - last < apart) return;
         said.put(address, t);
         listener.line(Mapper.device(t, kind, address, strength, name));
     }

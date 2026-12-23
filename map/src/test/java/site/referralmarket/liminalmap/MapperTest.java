@@ -28,6 +28,14 @@ public class MapperTest {
 
     /** The turn and shift that best lay the map over the real home: x, y, turn, and how far off steps are on average. */
     static double[] lay(Walk w, Mapper m) {
+        if (w.first != null) { // the camera's map can be laid over the home exactly
+            double[] lay = {w.first[0], w.first[1], -w.turned, 0};
+            for (double[] t : w.seenAt) {
+                double[] p = m.where((long) t[2]), q = home(lay, p[0], p[1]);
+                lay[3] += Math.hypot(q[0] - t[0], q[1] - t[1]) / w.seenAt.size();
+            }
+            return lay;
+        }
         int n = w.truth.size();
         double mx = 0, my = 0, tx = 0, ty = 0, c = 0, s = 0, miss = 0;
         for (int i = 0; i < n; i++) { double[] t = w.truth.get(i), p = m.where((long) t[2]); mx += p[0] / n; my += p[1] / n; tx += t[0] / n; ty += t[1] / n; }
@@ -78,6 +86,55 @@ public class MapperTest {
         }
         System.out.printf("wall dots in the right place: %.0f%% after one lap, %.0f%% after seven%n", once * 100, often * 100);
         assertTrue(once > 0.65 && often > 0.76 && often > once + 0.05);
+    }
+
+    @Test public void theCameraKeepsItTrue() {
+        double off = 0, right = 0, seen = 0;
+        for (long seed = 1; seed < 4; seed++) {
+            Walk w = new Walk(room(seed), 1, 1);
+            w.camera = true;
+            w.turned = seed * 0.8;
+            lap(w, 0);
+            w.pocket = true; // a stretch in the pocket, on steps alone
+            w.lines.add(Mapper.pocket(w.ms, true));
+            w.to(4, 1); w.to(4, 3);
+            w.pocket = false;
+            w.lines.add(Mapper.pocket(w.ms, false));
+            w.to(1, 3); w.sweep();
+            Mapper m = map(w);
+            Mapper.Picture p = m.picture(true);
+            off += lay(w, m)[3] / 3;
+            right += judge(w, m, p.walls)[0] / 3;
+            double[] shape = judge(w, m, p.shape);
+            assertTrue("the camera hardly drew anything: " + shape[1], shape[1] > 300);
+            seen += shape[0] / 3;
+            assertTrue(p.seeing);
+        }
+        System.out.printf("with the camera: path %.2f m off, %.0f%% of sonar dots and %.0f%% of camera dots right%n", off, right * 100, seen * 100);
+        assertTrue(off < 0.1 && right > 0.5 && seen > 0.9);
+    }
+
+    @Test public void aSecondCameraWalkLandsOnTheFirst() {
+        for (long seed = 1; seed < 4; seed++) {
+            PretendHome h = room(seed);
+            Walk a = new Walk(h, 1, 1), b = new Walk(h, 1.1, 0.95);
+            a.camera = b.camera = true;
+            b.turned = 2; // the camera calls a new direction ahead each time
+            lap(a, 0); lap(b, 0);
+            Mapper m = map(a);
+            m.line(Mapper.again());
+            for (String l : b.lines) m.line(l);
+            double[] lay = lay(a, m);
+            double miss = 0;
+            for (double[] t : b.seenAt) {
+                double[] p = m.where((long) t[2] + a.ms + 60000), q = home(lay, p[0], p[1]);
+                miss += Math.hypot(q[0] - t[0], q[1] - t[1]) / b.seenAt.size();
+            }
+            System.out.printf("second camera walk %.2f m off%n", miss);
+            assertTrue("seed " + seed + ": second walk " + miss + " m off", miss < 0.6);
+            double[] shape = judge(a, m, m.picture(true).shape);
+            assertTrue("shape " + shape[0], shape[0] > 0.6);
+        }
     }
 
     @Test public void gentleWalkingIsHeard() {

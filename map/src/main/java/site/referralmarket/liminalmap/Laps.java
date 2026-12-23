@@ -44,8 +44,11 @@ final class Laps {
 
     /** field is what was read during the step: strength and its upward part, or null. True when earlier steps moved. */
     boolean step(double heading, double length, double[] field, boolean pocket) {
-        return step(heading, length, field, pocket, TURN);
+        return step(heading, length, field, pocket, TURN, STRETCH);
     }
+
+    /** A step the camera measured, good to a centimetre or so. */
+    void sure(double heading, double length, double[] field) { step(heading, length, field, false, Math.toRadians(0.1), 0.01); }
 
     /** Steps counted from shaking only guess at length. This one's came from shaking. */
     void guessed() { steps.get(steps.size() - 1)[3] = steps.get(steps.size() - 1)[1]; }
@@ -60,15 +63,15 @@ final class Laps {
     void again() {
         double[] at = place[place.length - 1];
         int from = steps.size();
-        step(Math.atan2(-at[1], -at[0]) - turned(from), Math.hypot(at[0], at[1]), null, false, Math.toRadians(15));
+        step(Math.atan2(-at[1], -at[0]) - turned(from), Math.hypot(at[0], at[1]), null, false, Math.toRadians(15), STRETCH);
         matches.add(new Match(0, from + 1, true));
         lastReading = null;
         hope = null;
         solve();
     }
 
-    private boolean step(double heading, double length, double[] field, boolean pocket, double loose) {
-        steps.add(new double[]{heading, length, loose, 0});
+    private boolean step(double heading, double length, double[] field, boolean pocket, double loose, double stretchy) {
+        steps.add(new double[]{heading, length, loose, 0, stretchy});
         fix = java.util.Arrays.copyOf(fix, steps.size());
         stretch = java.util.Arrays.copyOf(stretch, steps.size());
         double[] at = place[place.length - 1];
@@ -185,8 +188,8 @@ final class Laps {
                     ry += dx * fix[i];
                     if (i >= a) {
                         double sx = to[0] - from[0], sy = to[1] - from[1];
-                        x[n + i] = sx * STRETCH / (1 + stretch[i]);
-                        y[n + i] = sy * STRETCH / (1 + stretch[i]);
+                        x[n + i] = sx * steps.get(i)[4] / (1 + stretch[i]);
+                        y[n + i] = sy * steps.get(i)[4] / (1 + stretch[i]);
                         rx += sx / (1 + stretch[i]) * stretch[i];
                         ry += sy / (1 + stretch[i]) * stretch[i];
                     }
@@ -210,7 +213,7 @@ final class Laps {
                 double f = 0, g = 0;
                 for (int i = 0; i < 2 * k; i++) { f += by[i][c] * pull[i]; g += by[i][n + c] * pull[i]; }
                 fix[c] = f * steps.get(c)[2];
-                stretch[c] = Math.max(-0.4, Math.min(0.4, g * STRETCH));
+                stretch[c] = Math.max(-0.4, Math.min(0.4, g * steps.get(c)[4]));
             }
         }
         rebuild();

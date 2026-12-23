@@ -10,7 +10,10 @@ final class Walk {
     final List<double[]> truth = new ArrayList<>(); // where it really was, and when
     double x, y, facing, drift, scale;
     long ms = 1000;
-    boolean pocket, perfect;
+    boolean pocket, perfect, camera;
+    double[] first;
+    final List<double[]> seenAt = new ArrayList<>(); // where the phone really was while the camera watched
+    double startX, startY, turned; // where the camera calls zero, and which way it calls ahead
     private final Chirp chirp;
     private final Sonar sonar;
     private float[] aimNow = {1, 0, 0};
@@ -25,6 +28,7 @@ final class Walk {
         this.chirp = chirp;
         this.home = home;
         this.x = x; this.y = y;
+        startX = x; startY = y;
         truth.add(new double[]{x, y, ms});
         scale = 1 + home.random.nextGaussian() * 0.05;
         sonar = new Sonar(chirp, new Sonar.Listener() {
@@ -43,6 +47,26 @@ final class Walk {
     private void sense(double azimuth, double up) {
         double c = Math.cos(up), arm = pocket ? 0 : 0.4;
         double[] at = {x + Math.cos(azimuth) * c * arm, y + Math.sin(azimuth) * c * arm, pocket ? 0.9 : 1.2 + Math.sin(up) * arm};
+        if (camera && !pocket) {
+            drift = turned; // the camera keeps directions true
+            double[] e = eye(at[0], at[1]);
+            if (first == null) first = new double[]{at[0], at[1]}; // the map counts from here
+            seenAt.add(new double[]{at[0], at[1], ms});
+            lines.add(Mapper.camera(ms, (float) (e[0] + home.random.nextGaussian() * 0.01), (float) (e[1] + home.random.nextGaussian() * 0.01), (float) (at[2] - 1.2)));
+            if (count % 4 == 0) {
+                List<Float> points = new ArrayList<>();
+                for (int i = 0; i < 40; i++) {
+                    double a = azimuth + home.random.nextGaussian() * 0.35, u = up - 0.6 + home.random.nextGaussian() * 0.3;
+                    double[] hit = home.look(at, Math.cos(a) * Math.cos(u), Math.sin(a) * Math.cos(u), Math.sin(u));
+                    if (hit == null) continue;
+                    double[] h = eye(hit[0] + home.random.nextGaussian() * 0.03, hit[1] + home.random.nextGaussian() * 0.03);
+                    points.add((float) h[0]); points.add((float) h[1]); points.add((float) (hit[2] - 1.2 + home.random.nextGaussian() * 0.03));
+                }
+                float[] p = new float[points.size()];
+                for (int i = 0; i < p.length; i++) p[i] = points.get(i);
+                lines.add(Mapper.shape(ms, p));
+            }
+        }
         double[] f = home.field(at[0], at[1], at[2]);
         lines.add(Mapper.magnet(ms, seen(azimuth, up), f[0] + home.random.nextGaussian() * 0.5, f[1] + home.random.nextGaussian() * 0.8, home.hum(at) + Math.abs(home.random.nextGaussian()) * 0.05));
         if (++count % 4 == 0) for (String[] d : devices) {
@@ -56,6 +80,11 @@ final class Walk {
             short[] s = home.hear(chirp, at, real, hiss);
             sonar.feed(s, 0, 1, s.length);
         }
+    }
+
+    private double[] eye(double px, double py) {
+        double dx = px - startX, dy = py - startY, c = Math.cos(turned), s = Math.sin(turned);
+        return new double[]{dx * c - dy * s, dx * s + dy * c};
     }
 
     void to(double tx, double ty) {

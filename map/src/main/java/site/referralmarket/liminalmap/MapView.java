@@ -63,7 +63,7 @@ final class MapView extends View {
     private void fit() {
         float x1 = 1e9f, y1 = 1e9f, z1 = 1e9f, x2 = -1e9f, y2 = -1e9f, z2 = -1e9f;
         for (int pass = 0; pass < 2; pass++) {
-            float[] v = pass == 0 ? picture.path : picture.walls;
+            float[] v = pass == 0 ? picture.path : picture.shape.length > 400 ? picture.shape : picture.walls;
             int each = pass == 0 ? 3 : 4;
             for (int i = 0; i + 2 < v.length; i += each) {
                 x1 = Math.min(x1, v[i]); x2 = Math.max(x2, v[i]);
@@ -78,7 +78,7 @@ final class MapView extends View {
         cz += ((z1 + z2) / 2 - cz) * ease;
         double mx = (x1 + x2) / 2, my = (y1 + y2) / 2, wide = 0, tall = 0, s = Math.sin(YAW), c = Math.cos(YAW);
         for (int pass = 0; pass < 2; pass++) {
-            float[] v = pass == 0 ? picture.path : picture.walls;
+            float[] v = pass == 0 ? picture.path : picture.shape.length > 400 ? picture.shape : picture.walls;
             for (int i = 0; i + 2 < v.length; i += pass == 0 ? 3 : 4) {
                 wide = Math.max(wide, Math.abs((v[i] - mx) * c - (v[i + 1] - my) * s));
                 tall = Math.max(tall, Math.abs((v[i] - mx) * s + (v[i + 1] - my) * c) * Math.sin(TILT) + 1.2);
@@ -129,7 +129,8 @@ final class MapView extends View {
         float[] v = chosen != null ? around(chosen) : picture.layer(layer);
         float[] ends = floor(c, v, chosen != null ? 0.25f : v == picture.magnetic || v == picture.hum || v == picture.sound || v == picture.high ? 0.125f : 0.25f);
         trail(c);
-        walls(c);
+        dots(c, picture.shape, 0xFF3A2A66, 0xFF8E7BC0, 0.09);
+        dots(c, picture.walls, 0xFF5A3F8F, 0xFFF1EAFF, 0.085);
         if (ends != null) pins(c, v, ends, chosen);
         if (chosen != null && chosen.place != null) ring(c, chosen);
         if (live) phone(c);
@@ -202,8 +203,8 @@ final class MapView extends View {
         c.drawPath(path, paint);
     }
 
-    private void walls(Canvas c) {
-        float[] v = picture.walls;
+    /** The room: what the camera saw in dull purple, and what answered the chirps brighter on top. */
+    private void dots(Canvas c, float[] v, int low, int high, double size) {
         if (v.length == 0) return;
         Arrays.fill(filled, 0);
         float base = picture.path.length > 2 ? picture.path[2] : 0;
@@ -219,10 +220,10 @@ final class MapView extends View {
         }
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth((float) Math.max(3, scale * 0.085));
+        paint.setStrokeWidth((float) Math.max(3, scale * size));
         for (int b = 0; b < batch.length; b++) {
             if (filled[b] == 0) continue;
-            int color = Look.mix(0xFF5A3F8F, 0xFFF1EAFF, b / SOLIDS / (float) (SHADES - 1));
+            int color = Look.mix(low, high, b / SOLIDS / (float) (SHADES - 1));
             paint.setColor(color & 0xFFFFFF | (50 + 50 * (b % SOLIDS)) << 24);
             c.drawPoints(batch[b], 0, filled[b], paint);
         }

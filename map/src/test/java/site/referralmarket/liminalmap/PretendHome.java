@@ -93,6 +93,15 @@ final class PretendHome {
         return out;
     }
 
+    /** Where a look in one direction lands, or null when nothing is close enough. */
+    double[] look(double[] at, double dx, double dy, double dz) {
+        for (double r = 0.3; r < 5; r += 0.02) {
+            double x = at[0] + dx * r, y = at[1] + dy * r, z = at[2] + dz * r;
+            for (double[] b : blocks) if (x > b[0] && x < b[3] && y > b[1] && y < b[4] && z > b[2] && z < b[5]) return new double[]{x, y, z};
+        }
+        return null;
+    }
+
     private static double delay(double metres) { return metres * 2 / 343 * Chirp.RATE; }
 
     private void add(double[] s, Chirp c, double at, double loud) {

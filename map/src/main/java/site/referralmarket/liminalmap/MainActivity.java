@@ -25,6 +25,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.ar.core.ArCoreApk;
+import com.google.ar.core.exceptions.UnavailableDeviceNotCompatibleException;
+import com.google.ar.core.exceptions.UnavailableException;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -53,7 +57,8 @@ public class MainActivity extends Activity {
     private Button layerButton, walkButton, shareButton, mapsButton;
     private String layer = Mapper.MAGNETIC, device = "", deviceName = "";
     private boolean front;
-    private File copying, afterAsking;
+    private File copying, afterAsking, afterInstall;
+    private boolean installing, askInstall = true;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -141,9 +146,17 @@ public class MainActivity extends Activity {
         if (intent != null && WalkService.STOP.equals(intent.getAction())) { intent.setAction(null); if (walking()) stop(); }
     }
 
-    @Override protected void onResume() { super.onResume(); front = true; draw.run(); }
+    @Override protected void onResume() {
+        super.onResume();
+        front = true;
+        if (Session.current != null) Session.current.hide(false);
+        if (installing) { installing = false; begin(afterInstall); }
+        draw.run();
+    }
 
-    @Override protected void onPause() { front = false; handler.removeCallbacks(draw); super.onPause(); }
+    @Override protected void onPause() {
+        if (Session.current != null) Session.current.hide(true);
+        front = false; handler.removeCallbacks(draw); super.onPause(); }
 
     private final Runnable draw = new Runnable() {
         @Override public void run() {
@@ -216,6 +229,8 @@ public class MainActivity extends Activity {
             howTo(() -> { saved.edit().putBoolean("shown", true).apply(); begin(old); });
             return;
         }
+        if (!saved.contains("camera")) { askCamera(() -> begin(old)); return; }
+        boolean camera = saved.getBoolean("camera", false);
         List<String> missing = Phone.missing(this, WANTED);
         if (!missing.isEmpty() && !saved.getBoolean("asked", false)) {
             saved.edit().putBoolean("asked", true).apply();
@@ -223,15 +238,52 @@ public class MainActivity extends Activity {
             requestPermissions(missing.toArray(new String[0]), 1);
             return;
         }
+        if (camera && !Phone.granted(this, Manifest.permission.CAMERA)) {
+            if (!cameraAsked) {
+                cameraAsked = true;
+                afterAsking = old;
+                requestPermissions(new String[]{Manifest.permission.CAMERA}, 1);
+                return;
+            }
+            camera = false; // they said no; the walk goes on without it
+        }
+        if (camera) {
+            try {
+                if (ArCoreApk.getInstance().requestInstall(this, askInstall) == ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
+                    askInstall = false;
+                    installing = true;
+                    afterInstall = old;
+                    return;
+                }
+            } catch (UnavailableException | RuntimeException e) {
+                camera = false;
+                toast(e instanceof UnavailableDeviceNotCompatibleException ? "This phone can't follow the room by camera, so it goes by steps and echoes"
+                        : "Going on without the camera");
+            }
+        }
+        askInstall = true;
+        cameraAsked = false;
         if (!Phone.granted(this, Manifest.permission.RECORD_AUDIO)) toast("Without the microphone there are no walls, only the floor");
         adding = old;
         device = "";
         Session.current.close();
         Session s = Session.current = new Session(this);
-        s.walk(old, saved.getInt("chirps", Ears.AUTO));
+        s.walk(old, saved.getInt("chirps", Ears.AUTO), camera);
         startForegroundService(new Intent(this, WalkService.class));
         hold(true);
         draw.run();
+    }
+
+    private boolean cameraAsked;
+
+    private void askCamera(Runnable then) {
+        new AlertDialog.Builder(this).setTitle("Follow the room by camera?")
+                .setMessage("This makes the map far more accurate, and the camera adds the shape of the room. No pictures are kept. "
+                        + "It uses more battery, and doesn't work in the dark or in a pocket, where steps and echoes take over.\n\n"
+                        + "This application runs on Google Play Services for AR (ARCore), which is provided by Google and governed by the Google Privacy Policy.")
+                .setPositiveButton("Use the camera", (d, w) -> { saved.edit().putBoolean("camera", true).apply(); then.run(); })
+                .setNegativeButton("Without it", (d, w) -> { saved.edit().putBoolean("camera", false).apply(); then.run(); })
+                .show();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
@@ -389,10 +441,12 @@ public class MainActivity extends Activity {
     private void more() {
         String[] kinds = {"automatic", "silent", "audible"};
         new AlertDialog.Builder(this).setTitle("More").setItems(new String[]{"How to walk a map",
-                "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Permissions"}, (d, i) -> {
+                "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
+                "Permissions"}, (d, i) -> {
             if (i == 0) howTo(null);
             if (i == 1) chirps();
-            if (i == 2) settings();
+            if (i == 2) askCamera(() -> { if (walking()) toast("Starts with the next walk"); });
+            if (i == 3) settings();
         }).show();
     }
 
@@ -409,7 +463,8 @@ public class MainActivity extends Activity {
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("How to walk a map")
                 .setMessage("For walls: turn the phone around so the charging port points away from you. The screen flips to match. "
                         + "The bottom edge works like a flashlight for sound. Point it where you're going while you walk. Every few steps, stop and "
-                        + "turn it slowly all the way around. Turning while you walk smears the walls.\n\n"
+                        + "turn it slowly all the way around. Turning while you walk smears the walls. "
+                        + "With the camera on, tip the far end up a little, the way you'd hold it to read, so it can see the room.\n\n"
                         + "For everything else: put it in your pocket and walk laps. It sees no walls in there, but each lap over the same ground "
                         + "makes the floor map cleaner.\n\n"
                         + "Electric hum only shows where current is flowing. It can't tell you whether wiring or an appliance is safe.")

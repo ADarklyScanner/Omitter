@@ -53,11 +53,11 @@ final class Session {
     }
 
     /** old is the map to add to, or null for a new one. */
-    void walk(File old, int chirps) {
+    void walk(File old, int chirps, boolean camera) {
         walking = true;
         ready = true;
         started = SystemClock.elapsedRealtime();
-        senses = new Senses(context, handler, chirps, new Senses.Listener() {
+        senses = new Senses(context, handler, chirps, camera, new Senses.Listener() {
             @Override public void line(String line) { if (walking) mapper.line(line); }
             @Override public void state(boolean cannotHear, boolean inPocket, boolean unsure) { deaf = cannotHear; pocket = inPocket; tilted = unsure; }
         });
@@ -101,13 +101,18 @@ final class Session {
         }
     };
 
+    /** The app went off screen, or came back. */
+    void hide(boolean is) { if (walking && senses != null) senses.hide(is); }
+
     /** Everything being recorded this moment, one to a line. */
     String[] now() {
         Mapper.Picture p = picture;
         Senses s = senses;
         if (s == null) return new String[0];
         String off = "off in a pocket", none = deaf ? "can't hear" : "listening";
+        String eye = s.usesCamera() ? s.seeing ? "following" : pocket ? off : "not following" : "off";
         return new String[]{
+                "Camera\t" + eye,
                 "Echoes\t" + (pocket ? off : deaf ? none : p.echoes + " caught"),
                 "Magnetic\t" + Math.round(p.strengthNow) + " µT",
                 "Hum\t" + String.format(java.util.Locale.US, "%.1f µT", p.humNow),
@@ -119,14 +124,17 @@ final class Session {
     }
 
     private String say() {
-        if (!senses.works) return "This phone has no turn sensor, so it can't make maps";
+        Senses s = senses;
+        if (!s.works) return "This phone has no turn sensor, so it can't make maps";
         if (pocket) return "In your pocket. Chirps are off, still mapping";
+        if (s.waiting()) return s.eyeTrouble.isEmpty() ? "Starting the camera" : s.eyeTrouble;
         if (deaf) return "Can't hear its own chirps. Is something covering the bottom edge?";
+        if (s.usesCamera() && !s.seeing && !s.eyeTrouble.isEmpty()) return s.eyeTrouble;
         if (tilted) return "The magnetic sensor is off. Wave the phone in a figure 8";
         Mapper.Picture p = picture;
         if (p.steps == 0) return p.echoes < 20 ? "Point the bottom edge at the walls" : "Good. Now walk, and stop every few steps to point around";
-        String s = Math.round(p.metres * 3.281) + " ft walked";
-        return p.laps > 0 ? s + ", lined up with earlier laps " + p.laps + (p.laps == 1 ? " time" : " times") : s;
+        String walked = Math.round(p.metres * 3.281) + " ft walked";
+        return p.laps > 0 ? walked + ", lined up with earlier laps " + p.laps + (p.laps == 1 ? " time" : " times") : walked;
     }
 
     private void redraw(boolean all) {

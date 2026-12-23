@@ -19,6 +19,7 @@ final class Mapper {
     /** What the picture is drawn from. Never changes once made. */
     static final class Picture {
         float[] walls = {};      // x, y, z, how solid 0 to 1
+        float[] shape = {};      // the same, for what the camera saw
         float[] magnetic = {};   // x, y, z, average, how solid
         float[] sound = {};
         float[] high = {};       // the part of it above 18,000 Hz
@@ -28,6 +29,7 @@ final class Mapper {
         float[] me = {0, 0, 1.2f, 1, 0, 0}; // where the phone is and where it points
         List<Device> devices = new ArrayList<>();
         int steps, laps, pings, echoes, walks;
+        boolean seeing; // the camera knows where the phone is
         float strengthNow, humNow, soundNow, highNow, cellNow; // for the list on screen while walking
         int wifiNow, bluetoothNow;
         double metres;
@@ -45,7 +47,7 @@ final class Mapper {
 
         /** Takes over the slow parts from the last full picture. */
         void borrow(Picture full) {
-            walls = full.walls; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
+            walls = full.walls; shape = full.shape; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
             signals = full.signals; devices = full.devices;
         }
     }
@@ -61,15 +63,16 @@ final class Mapper {
         double height;
     }
 
-    private static final class Echo {
-        int step; float part, x, y, z; float[] far, loud; boolean pocket; long ms;
+    /** Something noticed somewhere: at which step, how far on to the next, and which way the phone pointed. */
+    private static class Spot {
+        int step; float part, x, y, z; boolean pocket; long ms;
+        boolean seen; float ox, oy, oz; // where the camera says the phone was, from that step
     }
-    private static final class Reading {
-        int step; float part, x, y, z, strength, sound, high, hum; boolean pocket; long ms;
-    }
-    private static final class Heard {
-        int step; float part, x, y, z; int strength; boolean pocket; long ms;
-    }
+    private static final class Echo extends Spot { float[] far, loud; }
+    private static final class Reading extends Spot { float strength, sound, high, hum; }
+    private static final class Heard extends Spot { int strength; }
+    /** What the camera saw of the room: x, y, z from that step for each point. */
+    private static final class Glimpse { int step; float[] at; long ms; }
 
     final Laps laps = new Laps();
     private Echoes echoes = new Echoes();
@@ -111,6 +114,14 @@ final class Mapper {
         return "D\t" + ms + "\t" + kind + "\t" + address + "\t" + strength + "\t" + (name == null ? "" : name.replaceAll("[\\t\\r\\n]", " "));
     }
 
+    static String camera(long ms, float x, float y, float z) { return String.format(Locale.US, "C\t%d\t%.3f\t%.3f\t%.3f", ms, x, y, z); }
+    /** Whole centimetres are plenty for the shape of a room. */
+    static String shape(long ms, float[] points) {
+        StringBuilder b = new StringBuilder("G\t").append(ms).append('\t');
+        for (int i = 0; i < points.length; i++) b.append(i == 0 ? "" : " ").append(Math.round(points[i] * 100));
+        return b.toString();
+    }
+
     /** Broken or unknown lines are skipped, so a cut-off file still opens. */
     void line(String line) {
         String[] p = line.split("\t", -1);
@@ -123,6 +134,8 @@ final class Mapper {
                 case "E": echo(time(p[1]), aim(p), Float.parseFloat(p[5]), Float.parseFloat(p[6]), Base64.getDecoder().decode(p[7])); break;
                 case "M": magnetic(time(p[1]), aim(p), Double.parseDouble(p[5]), Double.parseDouble(p[6]), Float.parseFloat(p[7])); break;
                 case "D": device(p); break;
+                case "C": seen(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]), Double.parseDouble(p[4])); break;
+                case "G": glimpse(time(p[1]), p[2]); break;
                 case "A": break; // raw shaking, kept in the file only
                 default: return;
             }
@@ -154,6 +167,8 @@ final class Mapper {
         glide = new Glide();
         echoes = new Echoes();
         slid = slidX = slidY = 0;
+        eye.clear(); // a new walk is a new start for the camera too
+        eyeKnown = false;
         floor = 0;
         shift = clock + 60000;
         walks++;
@@ -163,7 +178,81 @@ final class Mapper {
         lately.clear();
     }
 
+    // the camera's own idea of where the phone is, before any turning to fit an older walk
+    private final List<double[]> eye = new ArrayList<>(); // time, x, y, z of the last few seconds
+    private final List<Glimpse> glimpses = new ArrayList<>();
+    private double eyeX, eyeY; // where the last step ended, as the camera would put it
+    private long eyeAt = -99999;
+    private boolean eyeKnown;
+    private double eyeFirstZ = Double.NaN;
+
+    private boolean seeing(long ms) { return eyeKnown && ms - eyeAt < 1000; }
+
+    private void seen(long ms, double x, double y, double z) {
+        if (!eyeKnown) { eyeKnown = true; eyeX = x; eyeY = y; }
+        if (Double.isNaN(eyeFirstZ)) eyeFirstZ = z;
+        eyeAt = ms;
+        eye.add(new double[]{ms, x, y, z});
+        if (eye.size() > 60) eye.remove(0);
+        double dx = x - eyeX, dy = y - eyeY, length = Math.hypot(dx, dy);
+        if (length < 0.25) return;
+        eyeX = x; eyeY = y;
+        lastStep = ms;
+        slid = slidX = slidY = 0;
+        camera = true;
+        node(ms, Math.atan2(dy, dx) + twist, length);
+        camera = false;
+    }
+
+    private boolean camera;
+
+    private double[] eyeWas(long ms) {
+        double[] best = null;
+        for (double[] e : eye) if (best == null || Math.abs(e[0] - ms) < Math.abs(best[0] - ms)) best = e;
+        return best == null || Math.abs(best[0] - ms) > 400 ? null : best;
+    }
+
+    private void glimpse(long ms, String points) {
+        if (!eyeKnown) return;
+        String[] p = points.split(" ");
+        Glimpse g = new Glimpse();
+        g.step = laps.count();
+        g.ms = ms;
+        g.at = new float[p.length / 3 * 3];
+        double c = Math.cos(twist), s = Math.sin(twist);
+        for (int i = 0; i < g.at.length; i += 3) {
+            double x = Integer.parseInt(p[i]) / 100.0 - eyeX, y = Integer.parseInt(p[i + 1]) / 100.0 - eyeY;
+            g.at[i] = (float) (x * c - y * s);
+            g.at[i + 1] = (float) (x * s + y * c);
+            g.at[i + 2] = Integer.parseInt(p[i + 2]) / 100f;
+        }
+        glimpses.add(g);
+    }
+
+    /** How high the camera's zero is above the floor: from the lowest things it saw, or else a guess at how high it is held. */
+    private double eyeBase() {
+        List<Float> z = new ArrayList<>();
+        for (Glimpse g : glimpses) { for (int i = 2; i < g.at.length; i += 3) z.add(g.at[i]); if (z.size() > 1500) break; }
+        if (z.size() < 200) return Double.isNaN(eyeFirstZ) ? 0 : HAND - eyeFirstZ;
+        java.util.Collections.sort(z);
+        return Math.max(0.5, Math.min(2.2, -(z.get(z.size() / 33) - eyeFirstZ))) - eyeFirstZ;
+    }
+
+    private void note(Spot s, long ms, float[] at) {
+        s.step = laps.count(); s.x = at[0]; s.y = at[1]; s.z = at[2]; s.pocket = pocket; s.ms = ms;
+        double[] e = pocket ? null : eyeWas(ms);
+        if (e == null) return;
+        double x = e[1] - eyeX, y = e[2] - eyeY, c = Math.cos(twist), q = Math.sin(twist);
+        s.seen = true;
+        s.ox = (float) (x * c - y * q);
+        s.oy = (float) (x * q + y * c);
+        s.oz = (float) e[3];
+    }
+
     private void stepped(long ms, double heading, double length) {
+        if (seeing(ms)) return; // the camera already knows
+        eyeX += Math.cos(heading) * length * stride; // so that it can pick up again later
+        eyeY += Math.sin(heading) * length * stride;
         lastStep = ms;
         slid = slidX = slidY = 0; // a felt step already covers it
         felt.add(new double[]{ms, length});
@@ -190,7 +279,7 @@ final class Mapper {
         }
         if (n > 0) field = new double[]{strength / n, up / n};
         lately.removeIf(f -> f[0] < ms);
-        laps.step(heading, length, field, pocket);
+        if (camera) laps.sure(heading, length, field); else laps.step(heading, length, field, pocket);
         heights.add((float) floor);
         times.add(Math.max(ms, times.get(times.size() - 1)));
     }
@@ -198,9 +287,20 @@ final class Mapper {
     /** What a new walk heard before its first step was still in its own directions. */
     private void turnBack(double off) {
         float c = (float) Math.cos(off), s = (float) Math.sin(off);
-        for (Echo e : kept) if (e.ms >= shift) { float x = e.x; e.x = x * c - e.y * s; e.y = x * s + e.y * c; }
-        for (Reading e : readings) if (e.ms >= shift) { float x = e.x; e.x = x * c - e.y * s; e.y = x * s + e.y * c; }
-        for (List<Heard> l : strengths.values()) for (Heard e : l) if (e.ms >= shift) { float x = e.x; e.x = x * c - e.y * s; e.y = x * s + e.y * c; }
+        for (Echo e : kept) turnBack(e, c, s);
+        for (Reading e : readings) turnBack(e, c, s);
+        for (List<Heard> l : strengths.values()) for (Heard e : l) turnBack(e, c, s);
+        for (Glimpse g : glimpses) {
+            if (g.ms < shift) continue;
+            for (int i = 0; i < g.at.length; i += 3) { float x = g.at[i], y = g.at[i + 1]; g.at[i] = x * c - y * s; g.at[i + 1] = x * s + y * c; }
+        }
+    }
+
+    private void turnBack(Spot e, float c, float s) {
+        if (e.ms < shift) return;
+        float x = e.x, ox = e.ox;
+        e.x = x * c - e.y * s; e.y = x * s + e.y * c;
+        e.ox = ox * c - e.oy * s; e.oy = ox * s + e.oy * c;
     }
 
     /** Movement too gentle to feel as steps, heard as walls coming closer. */
@@ -209,6 +309,7 @@ final class Mapper {
         if (v < 0) return;
         double dt = Math.max(0, Math.min(1000, glide.at - glideAt)) / 1000.0;
         glideAt = glide.at;
+        if (seeing(ms)) { slid = slidX = slidY = heardNow = 0; run = 0; return; }
         compare(v, dt);
         if (v == 0 || Math.abs(at[2]) > 0.45) { // stopped, or pointing up or down; bits of nothing must not add up to a step
             if (++idle > 1) {
@@ -220,13 +321,16 @@ final class Mapper {
         }
         idle = 0;
         run++;
-        if (Math.abs(glide.at - lastStep) < 1500 || glide.at <= times.get(times.size() - 1)) return;
+        if (seeing(ms) || Math.abs(glide.at - lastStep) < 1500 || glide.at <= times.get(times.size() - 1)) return;
         slid += v * dt;
         slidX += at[0]; slidY += at[1];
         if (slid >= 0.4 && run > 3) slideStep();
     }
 
     private void slideStep() {
+        double raw = Math.atan2(slidY, slidX) - twist;
+        eyeX += Math.cos(raw) * slid;
+        eyeY += Math.sin(raw) * slid;
         node(glide.at, Math.atan2(slidY, slidX), slid);
         slid = slidX = slidY = 0;
     }
@@ -277,7 +381,7 @@ final class Mapper {
         double[] far = echoes.pick(profile, moving(ms));
         if (far.length == 0) return;
         Echo e = new Echo();
-        e.step = laps.count(); e.x = at[0]; e.y = at[1]; e.z = at[2]; e.pocket = pocket; e.ms = ms;
+        note(e, ms, at);
         e.far = new float[far.length / 2];
         e.loud = new float[e.far.length];
         for (int i = 0; i < e.far.length; i++) { e.far[i] = (float) far[i * 2]; e.loud[i] = (float) far[i * 2 + 1]; }
@@ -288,7 +392,7 @@ final class Mapper {
         lately.add(new double[]{ms, strength, up});
         if (lately.size() > 40) lately.remove(0);
         Reading r = new Reading();
-        r.step = laps.count(); r.x = at[0]; r.y = at[1]; r.z = at[2]; r.pocket = pocket; r.ms = ms;
+        note(r, ms, at);
         r.strength = (float) strength;
         r.hum = hum;
         r.sound = pocket ? Float.NaN : sound; // cloth rubbing on the microphone says nothing about the place
@@ -314,19 +418,26 @@ final class Mapper {
         d.best = Math.max(d.best, strength);
         List<Heard> list = strengths.get(id);
         Heard h = new Heard();
-        h.step = laps.count(); h.x = aim[0]; h.y = aim[1]; h.z = aim[2]; h.strength = strength; h.pocket = pocket; h.ms = clock;
+        note(h, clock, aim);
+        h.strength = strength;
         list.add(h);
     }
 
     /** Finds the steps each thing was heard between. Movement heard as echoes is only known a moment later. */
     private void place() {
+        place(kept);
+        place(readings);
+        for (List<Heard> list : strengths.values()) place(list);
+        base = eyeBase();
+    }
+
+    private double base;
+
+    private void place(List<? extends Spot> spots) {
         int k = 0;
-        for (Echo e : kept) { k = after(e.ms, k); e.step = k; e.part = part(e.ms, k); }
-        k = 0;
-        for (Reading e : readings) { k = after(e.ms, k); e.step = k; e.part = part(e.ms, k); }
-        for (List<Heard> list : strengths.values()) {
-            k = 0;
-            for (Heard e : list) { k = after(e.ms, k); e.step = k; e.part = part(e.ms, k); }
+        for (Spot e : spots) {
+            k = after(e.ms, k);
+            if (!e.seen) { e.step = k; e.part = part(e.ms, k); }
         }
     }
 
@@ -349,17 +460,50 @@ final class Mapper {
     }
 
     /** Where the phone was, and in gave[3..5] where it pointed once drift is taken out. */
-    private void put(int step, float part, float x, float y, float z, boolean inPocket, double[] gave) {
-        double[] at = laps.place(step), then = laps.place(step + 1);
-        double px = at[0] + (then[0] - at[0]) * part, py = at[1] + (then[1] - at[1]) * part;
-        double off = laps.turned(step), c = Math.cos(off), s = Math.sin(off);
-        gave[3] = x * c - y * s;
-        gave[4] = x * s + y * c;
-        gave[5] = z;
-        double arm = inPocket ? 0 : ARM;
-        gave[0] = px + gave[3] * arm;
-        gave[1] = py + gave[4] * arm;
-        gave[2] = heights.get(Math.min(step, heights.size() - 1)) + (inPocket ? POCKET : HAND + z * arm);
+    private void put(Spot e, double[] gave) {
+        double[] at = laps.place(e.step), then = laps.place(e.step + 1);
+        double off = laps.turned(e.step), c = Math.cos(off), s = Math.sin(off);
+        gave[3] = e.x * c - e.y * s;
+        gave[4] = e.x * s + e.y * c;
+        gave[5] = e.z;
+        if (e.seen) {
+            gave[0] = at[0] + e.ox * c - e.oy * s;
+            gave[1] = at[1] + e.ox * s + e.oy * c;
+            gave[2] = e.oz + base;
+            return;
+        }
+        double arm = e.pocket ? 0 : ARM;
+        gave[0] = at[0] + (then[0] - at[0]) * e.part + gave[3] * arm;
+        gave[1] = at[1] + (then[1] - at[1]) * e.part + gave[4] * arm;
+        gave[2] = heights.get(Math.min(e.step, heights.size() - 1)) + (e.pocket ? POCKET : HAND + e.z * arm);
+    }
+
+    /** The room as the camera saw it. A spot has to be seen more than once. */
+    private float[] shape() {
+        Grid grid = new Grid(CELL);
+        for (Glimpse g : glimpses) {
+            double[] at = laps.place(g.step);
+            double off = laps.turned(g.step), c = Math.cos(off), s = Math.sin(off);
+            java.util.Set<Integer> once = new java.util.HashSet<>();
+            for (int i = 0; i < g.at.length; i += 3) {
+                double z = g.at[i + 2] + base;
+                if (z < 0.12) continue; // the floor would only hide what is on it
+                int key = grid.key(at[0] + g.at[i] * c - g.at[i + 1] * s, at[1] + g.at[i] * s + g.at[i + 1] * c, z);
+                if (once.add(key)) grid.add(key, 1);
+            }
+        }
+        List<float[]> list = new ArrayList<>();
+        grid.each((x, y, z, v, key) -> {
+            float around = v;
+            for (int d = 0; d < 6; d++) {
+                double q = d % 2 == 0 ? CELL : -CELL;
+                around += 0.5f * grid.get(grid.key(x + (d < 2 ? q : 0), y + (d / 2 == 1 ? q : 0), z + (d > 3 ? q : 0)));
+            }
+            if (around >= 2) list.add(new float[]{(float) x, (float) y, (float) z, Math.min(1, around / 10)});
+        });
+        float[] out = new float[list.size() * 4];
+        for (int i = 0; i < list.size(); i++) System.arraycopy(list.get(i), 0, out, i * 4, 4);
+        return out;
     }
 
     Picture picture(boolean everything) {
@@ -390,7 +534,10 @@ final class Mapper {
             if (i > 0) out.metres += Math.hypot(p[0] - laps.place(i - 1)[0], p[1] - laps.place(i - 1)[1]);
         }
         double[] me = new double[6];
-        put(laps.count(), 0, aim[0], aim[1], aim[2], pocket, me);
+        Spot here = new Spot();
+        note(here, clock, aim);
+        put(here, me);
+        out.seeing = seeing(clock);
         for (int i = 0; i < 6; i++) out.me[i] = (float) me[i];
         if (!everything) return out;
         out.magnetic = floorOf(r -> r.strength);
@@ -398,6 +545,7 @@ final class Mapper {
         out.high = floorOf(r -> r.high);
         out.hum = floorOf(r -> r.hum);
         out.walls = walls();
+        out.shape = shape();
         double[] at = new double[6];
         for (Device d : devices.values()) {
             List<Heard> all = strengths.get(d.kind + d.address);
@@ -407,7 +555,7 @@ final class Mapper {
             List<double[]> spots = new ArrayList<>();
             int i = 0;
             for (Heard h : all) {
-                put(h.step, h.part, h.x, h.y, h.z, h.pocket, at);
+                put(h, at);
                 copy.heard[i++] = (float) at[0]; copy.heard[i++] = (float) at[1]; copy.heard[i++] = (float) at[2]; copy.heard[i++] = h.strength;
                 spots.add(new double[]{at[0], at[1], h.strength});
                 copy.height += at[2] / all.size();
@@ -428,7 +576,7 @@ final class Mapper {
         for (Reading r : readings) {
             float v = what.apply(r);
             if (Float.isNaN(v)) continue;
-            put(r.step, r.part, r.x, r.y, r.z, r.pocket, at);
+            put(r, at);
             long i = Math.round(at[0] / FLOOR), j = Math.round(at[1] / FLOOR), k = Math.round((at[2] - HAND) / 1.5);
             double[] c = cells.computeIfAbsent((i + 4096) << 32 | (j + 4096) << 8 | k + 64, key -> new double[]{i * FLOOR, j * FLOOR, 0, 0, 0, 0, -99999});
             c[2] += at[2]; c[3] += v; c[4]++;
@@ -455,7 +603,7 @@ final class Mapper {
     private float[] walls() {
         Grid dots = new Grid(CELL), empty = new Grid(CELL);
         double[][] from = new double[kept.size()][6];
-        for (int i = 0; i < from.length; i++) { Echo e = kept.get(i); put(e.step, e.part, e.x, e.y, e.z, e.pocket, from[i]); }
+        for (int i = 0; i < from.length; i++) { Echo e = kept.get(i); put(e, from[i]); }
         float[] share = share(from);
         for (int i = 0; i < from.length; i++) {
             Echo e = kept.get(i);

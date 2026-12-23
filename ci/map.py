@@ -47,7 +47,8 @@ tap('More'); check('how to', tap('How to walk a map') and says('charging port', 
 tap('More'); tap('Chirps'); check('chirps', tap('Audible') is True); tap('More'); check('chirps kept', says('Chirps: audible', 5)); shot('7-more'); back()
 
 sensor('proximity', '1')
-check('start', tap('Start walking', wait=4)); check('how to comes first', says('charging port', 5)); tap('Start', wait=12)
+check('start', tap('Start walking', wait=4)); check('how to comes first', says('charging port', 5)); tap('Start', wait=3)
+check('asks about the camera', says('Follow the room by camera', 5)); shot('8a-camera'); tap('Without it', wait=12)
 shot('8-walking')
 check('lists everything it records', all(w in screen() for w in ('Echoes', 'Magnetic', 'Hum', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell')))
 check('says it hears nothing here', says("Can't hear its own chirps") or says('Point the bottom edge', 2))
@@ -94,7 +95,7 @@ adb('shell', 'am', 'force-stop', APP); adb('shell', 'pm', 'clear', APP); time.sl
 for p in ('RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'BLUETOOTH_SCAN', 'POST_NOTIFICATIONS'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
 adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(8)
-tap('Start walking'); tap('Start', wait=4); phone.refuse(); time.sleep(5); shot('18-refused')
+tap('Start walking'); tap('Start', wait=4); tap('Use the camera', wait=4); phone.refuse(); phone.refuse(); time.sleep(5); shot('18-refused')
 check('walks without permissions', says('Stop', 10)); tap('Stop', wait=5)
 
 crashed = crashes()
