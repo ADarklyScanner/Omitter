@@ -77,8 +77,10 @@ def slide(start):
         adb('shell', 'input', 'swipe', '30', '1500', '30', '1100', '600'); time.sleep(1)
     else:
         return check('Slider ' + start, False)
-    adb('shell', 'input', 'tap', '800', str(line[4] + 25)); time.sleep(2)
-    after = next((t for t, *_ in spots() if t.startswith(start)), None)
+    for x in ('800', '400'):  # it may already be sitting at the first one
+        adb('shell', 'input', 'tap', x, str(line[4] + 25)); time.sleep(2)
+        after = next((t for t, *_ in spots() if t.startswith(start)), None)
+        if after != line[0]: break
     check('Slider ' + start, after and after != line[0])
 
 for start in ('On for', 'Off for', 'Pitch', 'Strength', 'Runs'): slide(start)
