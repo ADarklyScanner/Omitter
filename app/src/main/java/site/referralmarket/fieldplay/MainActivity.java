@@ -546,36 +546,6 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, Look.dp(this, 110));
         wide.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4));
         root.addView(graph, wide);
-        toggle(root, "Show every signal", false, on -> { showAll = on; paintSignals(); });
-        tiles = new TextView[watcher.signals.size()];
-        for (int i = 0; i < tiles.length; i++) {
-            final int signal = i;
-            tiles[i] = Look.text(this, "", 14, Look.CREAM);
-            tiles[i].setPadding(Look.dp(this, 14), Look.dp(this, 10), Look.dp(this, 14), Look.dp(this, 10));
-            tiles[i].setOnClickListener(v -> { meter = signal; reading.setText(""); graph.clear(); paintSignals(); });
-            LinearLayout.LayoutParams each = new LinearLayout.LayoutParams(-1, -2);
-            each.setMargins(Look.dp(this, 4), Look.dp(this, 3), Look.dp(this, 4), Look.dp(this, 3));
-            root.addView(tiles[i], each);
-        }
-
-        anchors[0] = Look.heading(this, "Changes");
-        root.addView(anchors[0]);
-        row = row(root);
-        half(row, "Test a change", this::showChanges);
-        half(row, "Sweep", this::startSweep);
-        changeRows = new LinearLayout(this);
-        changeRows.setOrientation(LinearLayout.VERTICAL);
-        root.addView(changeRows, new LinearLayout.LayoutParams(-1, -2));
-        anchors[1] = toggle(root, "Test changes automatically", true, on -> {
-            autoCheck = on;
-            if (!on && autoTesting()) { stopTest(); changedSettings(); }
-            renderLog();
-        });
-        slider(root, 50, 20, p -> watcher.sensitivity = Math.max(1, p) / 10f, () -> "Sensitivity: " + watcher.sensitivity);
-
-        root.addView(Look.heading(this, "Sound and camera"));
-        toggle(root, "Keep sound clips", false, on -> clips.on = on);
-        button(root, "Play clips", this::showClips);
         pictureSwitch = toggle(root, "Sound picture", false, on -> togglePicture());
         soundPicture = new SoundPicture(this);
         soundPicture.setVisibility(View.GONE);
@@ -595,10 +565,27 @@ public class MainActivity extends Activity {
         radioButton = button(radioBox, "Listen for remotes", this::toggleRadio);
         bandButton = button(radioBox, "Band", () -> { radio.nextBand(); paintExtras(); });
 
-        root.addView(Look.heading(this, "Log"));
+        // lists that grow go last, so they never push a control out from under a finger
+        root.addView(Look.heading(this, "Changes"));
         row = row(root);
-        half(row, "Share log", this::shareLog);
-        half(row, "Clear log", this::confirmClear);
+        half(row, "Test a change", this::showChanges);
+        half(row, "Sweep", this::startSweep);
+        changeRows = new LinearLayout(this);
+        changeRows.setOrientation(LinearLayout.VERTICAL);
+        root.addView(changeRows, new LinearLayout.LayoutParams(-1, -2));
+        signalsHeading = Look.heading(this, "Signals");
+        root.addView(signalsHeading);
+        toggle(root, "Show every signal", false, on -> { showAll = on; paintSignals(); });
+        tiles = new TextView[watcher.signals.size()];
+        for (int i = 0; i < tiles.length; i++) {
+            final int signal = i;
+            tiles[i] = Look.text(this, "", 14, Look.CREAM);
+            tiles[i].setPadding(Look.dp(this, 14), Look.dp(this, 10), Look.dp(this, 14), Look.dp(this, 10));
+            tiles[i].setOnClickListener(v -> graphed(signal));
+            LinearLayout.LayoutParams each = new LinearLayout.LayoutParams(-1, -2);
+            each.setMargins(Look.dp(this, 4), Look.dp(this, 3), Look.dp(this, 4), Look.dp(this, 3));
+            root.addView(tiles[i], each);
+        }
 
         // DEVICES: what is around
         root = panels[3];
@@ -608,14 +595,21 @@ public class MainActivity extends Activity {
         devicesButton = button(root, "Devices heard: 0", () -> devices.showAll());
         button(root, "Warmer / colder finder", () -> devices.chooseSeek());
 
-        // MORE: set up and reports
+        // MORE
         root = panels[4];
-        button(root, "Coil how-to", this::showHowTo);
-        if (Build.VERSION.SDK_INT >= 33) button(root, "Add Full scan to quick settings", () ->
-                getSystemService(StatusBarManager.class).requestAddTileService(
-                        new ComponentName(this, ScanTile.class), "Full scan",
-                        Icon.createWithResource(this, R.drawable.tile), getMainExecutor(), result -> { }));
-        button(root, "Share phone report", () -> share("Share phone report", PhoneReport.build(this)));
+        root.addView(Look.heading(this, "Watching"));
+        toggle(root, "Test changes automatically", true, on -> {
+            autoCheck = on;
+            if (!on && autoTesting()) { stopTest(); changedSettings(); }
+            renderLog();
+        });
+        toggle(root, "Keep sound clips", false, on -> clips.on = on);
+        slider(root, 50, 20, p -> watcher.sensitivity = Math.max(1, p) / 10f, () -> "Sensitivity: " + watcher.sensitivity);
+        root.addView(Look.heading(this, "Saved"));
+        row = row(root);
+        half(row, "Share log", this::shareLog);
+        half(row, "Clear log", this::confirmClear);
+        button(root, "Play clips", this::showClips);
         button(root, "Forget known devices", () -> new AlertDialog.Builder(this)
                 .setTitle("Forget known devices?")
                 .setPositiveButton("Forget", (d, w) -> { known.clear(); toast("Forgotten"); })
@@ -626,6 +620,13 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Forget", (d, w) -> { history.clear(); toast("Forgotten"); })
                 .setNegativeButton("Cancel", null)
                 .show());
+        root.addView(Look.heading(this, "This phone"));
+        button(root, "Coil how-to", this::showHowTo);
+        if (Build.VERSION.SDK_INT >= 33) button(root, "Add Full scan to quick settings", () ->
+                getSystemService(StatusBarManager.class).requestAddTileService(
+                        new ComponentName(this, ScanTile.class), "Full scan",
+                        Icon.createWithResource(this, R.drawable.tile), getMainExecutor(), result -> { }));
+        button(root, "Share phone report", () -> share("Share phone report", PhoneReport.build(this)));
         TextView about = text(root, "Version " + version());
         about.setTextColor(0xFFC9D9D4);
         about.setTextSize(13);
@@ -659,18 +660,25 @@ public class MainActivity extends Activity {
         setContentView(page);
     }
 
-    private final View[] anchors = new View[2];
-    private final int[] anchorTops = new int[2];
+    private View signalsHeading;
+    private int signalsTop;
 
-    /** Rows come and go on this tab. What is being looked at must not move because of it. */
+    /** The changes above get longer. If the signals are being looked at, they stay where they are. */
     private void holdStill() {
-        int at = scroll.getScrollY(), shift = 0;
-        for (int i = 0; i < anchors.length; i++) {
-            int top = anchors[i].getTop();
-            if (at > 0 && anchorTops[i] < at + scroll.getHeight()) shift = top - anchorTops[i];
-            anchorTops[i] = top;
+        int before = signalsTop, at = scroll.getScrollY();
+        signalsTop = signalsHeading.getTop();
+        if (at > 0 && before < at + scroll.getHeight() && panels[2].getVisibility() == View.VISIBLE) {
+            scroll.scrollBy(0, signalsTop - before);
         }
-        if (shift != 0 && panels[2].getVisibility() == View.VISIBLE) scroll.scrollBy(0, shift);
+    }
+
+    /** Puts one reading on the graph, and the graph on screen. */
+    private void graphed(int signal) {
+        meter = signal;
+        reading.setText("");
+        graph.clear();
+        paintSignals();
+        scroll.smoothScrollTo(0, 0);
     }
 
     private LinearLayout.LayoutParams wide() {

@@ -17,7 +17,7 @@ hot = 'Too hot' in screen() and 'text="Stop all"' not in screen()
 print('stops itself when hot:', hot); ok &= hot
 adb('shell', 'dumpsys', 'battery', 'reset'); time.sleep(3)
 ok &= tap('Watch'); ok &= tap('Start watching'); time.sleep(12); shot('6-watch')
-ok &= tap('Keep sound clips'); ok &= tap('Sound picture'); time.sleep(6); shot('7-picture')
+ok &= tap('More'); ok &= tap('Keep sound clips'); ok &= tap('Watch'); ok &= tap('Sound picture'); time.sleep(6); shot('7-picture')
 sensor('magnetic-field', '90:40:10'); sensor('light', '900'); time.sleep(8)  # two things at once
 ok &= tap('It happened'); time.sleep(7)
 ok &= tap('Watch'); ok &= tap('Sessions'); shot('8-sessions')
