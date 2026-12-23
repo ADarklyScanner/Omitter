@@ -13,6 +13,7 @@ import android.graphics.drawable.Icon;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.IntentFilter;
 import android.graphics.Insets;
 import android.graphics.Typeface;
@@ -180,7 +181,7 @@ public class MainActivity extends Activity {
     /** Things that come and go: what is running, and hardware that is plugged in. */
     private void paintExtras() {
         Config live = engine.current();
-        String now = finder.running() || sweep.running() ? "" : live.mask == 0 && config.mask == 0 ? "" : "Running: " + config.names();
+        String now = finder.running() || sweep.running() || hunting != null ? "" : live.mask == 0 && config.mask == 0 ? "" : "Running: " + config.names();
         paintAll();
         put(running, now);
         put(homeCard, !watcher.running() ? "Not watching" : "Watching for " + minutes(SystemClock.elapsedRealtime() - watchStarted)
@@ -309,7 +310,8 @@ public class MainActivity extends Activity {
         history = new History(this);
         clips = new Clips(this);
         timeline = new Timeline(this);
-        keep = getSharedPreferences("app", MODE_PRIVATE).getBoolean("keep", false);
+        keep = settings().getBoolean("keep", false);
+        autoCheck = settings().getBoolean("auto", true);
         engine = new Engine(this, this::showFlash, text -> {
             save(LogStore.time() + "  Problem: " + text);
             timeline.add(Timeline.INFO, 0, "Problem: " + text);
@@ -372,8 +374,11 @@ public class MainActivity extends Activity {
         refresh.run();
     }
 
+    private SharedPreferences settings() { return getSharedPreferences("app", MODE_PRIVATE); }
+
     @Override protected void onStop() {
         saveHistory();
+        settings().edit().putInt("sensitivity", Math.round(watcher.sensitivity * 10)).apply();
         if (!leavingForDriver) {
             eye.stop(); // Android does not allow the camera from behind
             if (!keep) stopEverything();
@@ -490,7 +495,7 @@ public class MainActivity extends Activity {
         });
         toggle(root, "Keep running when I leave", keep, on -> {
             keep = on;
-            getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("keep", keep).apply();
+            settings().edit().putBoolean("keep", keep).apply();
             if (keep && Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4);
             }
@@ -598,13 +603,14 @@ public class MainActivity extends Activity {
         // MORE
         root = panels[4];
         root.addView(Look.heading(this, "Watching"));
-        toggle(root, "Test changes automatically", true, on -> {
+        toggle(root, "Test changes automatically", autoCheck, on -> {
             autoCheck = on;
+            settings().edit().putBoolean("auto", on).apply();
             if (!on && autoTesting()) { stopTest(); changedSettings(); }
             renderLog();
         });
         toggle(root, "Keep sound clips", false, on -> clips.on = on);
-        slider(root, 50, 20, p -> watcher.sensitivity = Math.max(1, p) / 10f, () -> "Sensitivity: " + watcher.sensitivity);
+        slider(root, 50, settings().getInt("sensitivity", 20), p -> watcher.sensitivity = Math.max(1, p) / 10f, () -> "Sensitivity: " + watcher.sensitivity);
         root.addView(Look.heading(this, "Saved"));
         row = row(root);
         half(row, "Share log", this::shareLog);
@@ -1345,7 +1351,7 @@ public class MainActivity extends Activity {
                 huntSum += g.value;
                 huntCount++;
                 b.append("\n" + g.name + " now " + Rules.number(g.value) + " " + g.unit)
-                        .append("\nWith it ").append(huntLastOn).append(", without ").append(huntLastOff);
+                        .append(huntLastOff.equals("-") ? "" : "\nWith it " + huntLastOn + ", without " + huntLastOff);
             }
         }
         say(b.toString(), -1);

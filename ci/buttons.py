@@ -129,11 +129,16 @@ tab('More'); shot('q-more')
 press('Coil how-to', 'enameled wire'); shot('r-coil'); back()
 if android >= 33: tap('Add Full scan'); check('Add Full scan to quick settings', 'text="Share phone report"' not in screen()); shot('s-tile'); back()
 tab('More'); tap('Share phone report'); check('Share phone report', 'text="More"' not in screen()); back()
-tab('More'); press('Forget known devices', 'Cancel'); press('Forget', 'Start all', name='Forget known')
-press('Forget device history', 'Cancel'); press('Forget', 'Start all', name='Forget history')
+tab('More'); press('Forget known devices', 'Forget known devices?'); press('Forget', 'Start all', name='Forget known')
+press('Forget device history', 'Forget every device ever heard?'); press('Forget', 'Start all', name='Forget history')
 press('Start all', 'Running: '); time.sleep(3); shot('t-all'); press('Stop all', lacks='Running: ')
 
 crash = crashes()
+# what was chosen is still chosen next time
+tab('More'); adb('shell', 'input', 'keyevent', '3'); time.sleep(3); adb('shell', 'am', 'force-stop', APP); time.sleep(2)
+adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(6); tab('More')
+check('Settings are remembered', checked('Test changes automatically') is False)
+crash += crashes()
 bad = [name for name, good in results if not good]
 print('buttons pressed:', len(results), 'failed:', bad)
 sys.exit(1 if bad or crash else 0)

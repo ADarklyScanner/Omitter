@@ -127,7 +127,7 @@ final class DeviceScreens {
         String[] rows = new String[fresh.size()];
         for (int i = 0; i < rows.length; i++) rows[i] = row(fresh.get(i));
         new AlertDialog.Builder(activity)
-                .setTitle(rows.length + " new (" + unnamed + " unnamed), " + familiar + " known")
+                .setTitle(rows.length + " new" + (unnamed > 0 ? " (" + unnamed + " unnamed), " : ", ") + familiar + " known")
                 .setItems(rows, (d, i) -> find.accept(fresh.get(i)))
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Mark all known", (d, w) -> markKnown(fresh))

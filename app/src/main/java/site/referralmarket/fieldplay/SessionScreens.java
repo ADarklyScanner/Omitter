@@ -76,7 +76,7 @@ final class SessionScreens {
     private static String row(Timeline.Event e) {
         String who = e.kind.equals(Timeline.YOU) ? "You: " : e.kind.equals(Timeline.RESULT) ? "Result: " : "";
         String together = e.text.contains("\n+ ") ? "At the same moment:\n" : "";
-        return clock(e.at, "HH:mm:ss") + "  " + who + together + e.text + (e.moment != 0 ? "  ›" : "");
+        return clock(e.at, "HH:mm:ss") + "  " + who + together + e.text + (e.moment != 0 ? "\u00A0›" : "");
     }
 
     private void open(File file) {
