@@ -3,6 +3,7 @@ import re, sys, time
 
 from phone import *
 
+adb('uninstall', APP) # settings another test left behind must not count
 adb('install', '-r', '-g', APK)
 adb('logcat', '-c')
 launch()
