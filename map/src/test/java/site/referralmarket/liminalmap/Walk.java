@@ -18,6 +18,7 @@ final class Walk {
     private final Sonar sonar;
     private float[] aimNow = {1, 0, 0};
     double hiss = 12;
+    int dots = 40; // how much the camera picks out at a time
     int count;
     String[][] devices = {}; // kind, address, name, x, y, z, strength a metre away
     int deaf;
@@ -55,7 +56,7 @@ final class Walk {
             lines.add(Mapper.camera(ms, (float) (e[0] + home.random.nextGaussian() * 0.01), (float) (e[1] + home.random.nextGaussian() * 0.01), (float) (at[2] - 1.2)));
             if (count % 4 == 0) {
                 List<Float> points = new ArrayList<>();
-                for (int i = 0; i < 40; i++) {
+                for (int i = 0; i < dots; i++) {
                     double a = azimuth + home.random.nextGaussian() * 0.35, u = up - 0.6 + home.random.nextGaussian() * 0.3;
                     double[] hit = home.look(at, Math.cos(a) * Math.cos(u), Math.sin(a) * Math.cos(u), Math.sin(u));
                     if (hit == null) continue;

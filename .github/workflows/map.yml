@@ -1,6 +1,6 @@
 name: Map on a virtual phone
 on:
-  push: { paths-ignore: ['**.md'] }
+  push: { branches: ['**'], paths-ignore: ['**.md'] }
   workflow_dispatch:
 concurrency: { group: 'map-${{ github.ref }}', cancel-in-progress: true }
 jobs:

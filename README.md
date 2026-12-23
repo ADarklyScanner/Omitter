@@ -7,6 +7,14 @@ An Android app that turns a phone into an instrument for things you can't see, h
 
 No accounts, no ads, no tracking, and it doesn't upload your readings.
 
+| All signals | From the top | Electrical hum |
+|---|---|---|
+| ![A house map at an angle, colored from quiet to busy](pictures/house-angle.png) | ![The same map from above, with rooms and hallway](pictures/house-top.png) | ![Hum is strongest beside the fridge](pictures/house-hum.png) |
+
+*A simulated 3-bedroom house, drawn by the app's own map code, so nobody's real home is shown. Real walks come out rougher. See [known problems](#known-problems).*
+
+**[Download the latest version](https://github.com/ADarklyScanner/Omitter/releases/latest)** (Android 8 or newer)
+
 It used to be two apps called Liminal and Liminal Map.
 
 > **Not a safety tool.** It can't tell you that wiring is safe, that a microwave isn't leaking, or that no tracker is present. See [what it can and can't tell you](LIMITS.md).
@@ -59,7 +67,9 @@ Point the charging port at one thing and hold still. It adds up a few seconds of
 
 ## Getting it
 
-There is no release yet. To build it you need JDK 17, Gradle 8.9 and the Android SDK (API 35).
+Download `Omitter.apk` from the [latest release](https://github.com/ADarklyScanner/Omitter/releases/latest) and open it on your phone. Android will ask whether to allow apps from outside the Play Store. Newer versions install over older ones and keep your data.
+
+To build it yourself you need JDK 17, Gradle 8.9 and the Android SDK (API 35).
 
 ```
 gradle :app:assembleDebug

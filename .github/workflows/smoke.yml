@@ -1,6 +1,6 @@
 name: Try it on a virtual phone
 on:
-  push: { paths-ignore: ['**.md'] }
+  push: { branches: ['**'], paths-ignore: ['**.md'] }
   workflow_dispatch:
 jobs:
   smoke:
