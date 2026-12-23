@@ -10,7 +10,7 @@ final class Walk {
     final List<double[]> truth = new ArrayList<>(); // where it really was, and when
     double x, y, facing, drift, scale;
     long ms = 1000;
-    boolean pocket, perfect, camera;
+    boolean pocket, perfect, camera, wander; // wander: pointing around while walking
     double[] first;
     final List<double[]> seenAt = new ArrayList<>(); // where the phone really was while the camera watched
     double startX, startY, turned; // where the camera calls zero, and which way it calls ahead
@@ -112,7 +112,7 @@ final class Walk {
             facing += Math.max(-0.12, Math.min(0.12, turn));
             if (Math.abs(turn) < 0.6) { x += Math.cos(want) * speed * 0.12; y += Math.sin(want) * speed * 0.12; }
             ms += 120;
-            sense(facing + 0.1 * Math.sin(ms / 900.0), 0.1);
+            sense(facing + (wander ? 1.2 : 0.1) * Math.sin(ms / 2500.0), camera ? 0.4 : 0.1);
             truth.add(new double[]{x, y, ms});
         }
     }
