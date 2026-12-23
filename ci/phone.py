@@ -3,11 +3,16 @@ import base64, io, re, subprocess, time
 
 from PIL import Image
 
-APP = 'site.referralmarket.fieldplay'
+APP = 'site.referralmarket.omitter.test'
+APK = 'app/build/outputs/apk/debug/app-debug.apk'
 
 def adb(*args, out=False):
     r = subprocess.run(['adb', *args], capture_output=True)
     return r.stdout if out else r.returncode
+
+def launch():
+    """Opens the app the way its icon does."""
+    adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-n', APP + '/site.referralmarket.fieldplay.MainActivity')
 
 def screen():
     for attempt in range(8):

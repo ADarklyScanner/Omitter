@@ -3,10 +3,12 @@ package site.referralmarket.liminalmap;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Insets;
@@ -15,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -332,7 +335,7 @@ public class MainActivity extends Activity {
         File f = showing;
         if (f == null) { toast("This one is only the example. Walk a map first"); return; }
         byte[] picture = picture();
-        String name = "Liminal Map " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()) + ".zip";
+        String name = "Omitter map " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()) + ".zip";
         shareButton.setEnabled(false);
         new Thread(() -> { // a long walk takes a moment to pack
             Uri packed = null;
@@ -387,21 +390,60 @@ public class MainActivity extends Activity {
         List<String> names = new ArrayList<>();
         for (File f : all) names.add(Maps.name(this, f));
         names.add("Example home (made up)");
+        names.add("Open a map file");
+        if (all.size() > 1) names.add("Merge maps");
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Maps")
-                .setItems(names.toArray(new String[0]), (d, i) -> open(i < all.size() ? all.get(i) : null));
+                .setItems(names.toArray(new String[0]), (d, i) -> {
+                    if (i <= all.size()) { open(i < all.size() ? all.get(i) : null); return; }
+                    if (i > all.size() + 1) { merge(all); return; }
+                    pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4);
+                });
         if (showing != null) b.setNeutralButton("Change this one", (d, w) -> change());
         b.setNegativeButton("Close", null).show();
+    }
+
+    private void merge(List<File> all) {
+        String[] names = new String[all.size()];
+        boolean[] on = new boolean[names.length];
+        for (int i = 0; i < names.length; i++) names[i] = Maps.name(this, all.get(i));
+        new AlertDialog.Builder(this).setTitle("Merge which maps?")
+                .setMultiChoiceItems(names, on, (d, i, yes) -> on[i] = yes)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Merge", (d, w) -> {
+                    List<File> chosen = new ArrayList<>();
+                    for (int i = 0; i < on.length; i++) if (on[i]) chosen.add(all.get(i));
+                    if (chosen.size() < 2) { toast("Pick at least two"); return; }
+                    AlertDialog busy = new AlertDialog.Builder(this).setMessage("Comparing the walls").setCancelable(false).show();
+                    new Thread(() -> {
+                        List<File> left = new ArrayList<>();
+                        File made = null;
+                        try { made = Maps.merge(getApplicationContext(), chosen, left); } catch (RuntimeException | OutOfMemoryError ignored) { }
+                        File got = made;
+                        handler.post(() -> { if (!isDestroyed()) { busy.dismiss(); merged(got, left); } });
+                    }).start();
+                }).show();
+    }
+
+    private void merged(File made, List<File> left) {
+        StringBuilder names = new StringBuilder();
+        for (File f : left) names.append("\n").append(Maps.name(this, f));
+        if (made != null && !walking()) open(made);
+        if (made != null && left.isEmpty()) { toast("Merged. The separate maps are still in Maps"); return; }
+        new AlertDialog.Builder(this).setTitle(made == null ? "Not merged" : "Left some out")
+                .setMessage((made == null ? "These don't match well enough to be sure they're the same place:" : "Merged the ones that match. These don't match well enough to be sure they're the same place:")
+                        + names + "\n\nIt goes by the walls, so it needs the camera on and about 100 ft of walking in each map.")
+                .setPositiveButton("Close", null).show();
     }
 
     private void change() {
         File f = showing;
         new AlertDialog.Builder(this).setTitle(Maps.name(this, f))
-                .setItems(new String[]{"Rename", "Save a copy", "Delete"}, (d, i) -> {
+                .setItems(new String[]{"Rename", "Save a backup", "Delete"}, (d, i) -> {
                     if (i == 0) rename(f);
                     if (i == 1) {
                         copying = f;
-                        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                                .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "Liminal Map.zip"), 3);
+                        pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+                                .putExtra(Intent.EXTRA_TITLE, Maps.name(this, f).replaceAll("[^\\p{L}\\p{N} ._-]", "-") + ".zip"), 3);
                     }
                     if (i == 2) new AlertDialog.Builder(this).setTitle("Delete " + Maps.name(this, f) + "?")
                             .setPositiveButton("Delete", (x, w) -> {
@@ -427,15 +469,50 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancel", null).show();
     }
 
+    private void pick(Intent intent, int request) {
+        try { startActivityForResult(intent, request); } catch (ActivityNotFoundException e) { toast("This phone has no file picker"); }
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != 3 || result != RESULT_OK || data == null || data.getData() == null || copying == null) return;
-        try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
-            ShareFile.pack(copying, picture(), out);
-            toast("Copy saved");
-        } catch (IOException | NullPointerException e) {
-            toast("Couldn't save the copy");
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        File f = copying;
+        if (request == 3 && f != null) {
+            byte[] picture = picture();
+            new Thread(() -> {
+                boolean done = false;
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    ShareFile.pack(f, picture, out, true);
+                    done = true;
+                } catch (IOException | RuntimeException ignored) { }
+                String said = done ? "Backup saved. It has the names of nearby devices in it, so use Share to send a map to someone" : "Couldn't save the backup";
+                handler.post(() -> toast(said));
+            }).start();
         }
+        if (request == 4) {
+            toast("Opening the map");
+            new Thread(() -> {
+                File map = null;
+                try { map = Maps.bring(getApplicationContext(), getContentResolver().openInputStream(uri), called(uri)); }
+                catch (IOException | RuntimeException ignored) { }
+                File got = map;
+                handler.post(() -> {
+                    if (got == null) toast("There's no map in that file");
+                    else if (!walking() && !isDestroyed()) open(got);
+                });
+            }).start();
+        }
+    }
+
+    /** What a picked file is called, without its ending. */
+    private String called(Uri uri) {
+        String name = null;
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        }
+        name = name == null ? "" : name.replaceAll("\\.(zip|txt|gz)$", "").trim();
+        return name.isEmpty() ? "Map" : name.length() > 60 ? name.substring(0, 60) : name;
     }
 
     private void more() {

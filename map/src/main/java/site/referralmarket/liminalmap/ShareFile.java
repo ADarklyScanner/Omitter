@@ -28,17 +28,18 @@ public class ShareFile extends ContentProvider {
         folder.mkdirs();
         File[] old = folder.listFiles();
         if (old != null) for (File f : old) f.delete();
-        try (FileOutputStream out = new FileOutputStream(new File(folder, name))) { pack(map, picture, out); }
-        return new Uri.Builder().scheme("content").authority(context.getPackageName() + ".share").appendPath(name).build();
+        try (FileOutputStream out = new FileOutputStream(new File(folder, name))) { pack(map, picture, out, false); }
+        return new Uri.Builder().scheme("content").authority(context.getPackageName() + ".map").appendPath(name).build();
     }
 
-    static void pack(File map, byte[] picture, OutputStream out) throws IOException {
+    /** names keeps what devices are called, for a backup that stays with its owner. */
+    static void pack(File map, byte[] picture, OutputStream out, boolean names) throws IOException {
         ZipOutputStream zip = new ZipOutputStream(out);
         zip.putNextEntry(new ZipEntry("map.png"));
         zip.write(picture);
         zip.closeEntry();
         zip.putNextEntry(new ZipEntry("map.txt"));
-        Lines.nameless(new FileInputStream(map), zip);
+        if (names) Lines.copy(new FileInputStream(map), zip); else Lines.nameless(new FileInputStream(map), zip);
         zip.closeEntry();
         zip.finish();
     }

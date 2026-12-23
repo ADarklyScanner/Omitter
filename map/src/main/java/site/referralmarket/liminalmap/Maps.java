@@ -5,12 +5,20 @@ import android.content.SharedPreferences;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.zip.GZIPOutputStream;
 
 /** The saved maps, newest first. */
 final class Maps {
@@ -44,6 +52,64 @@ final class Maps {
         File to = old != null ? old : new File(folder(c), System.currentTimeMillis() + ".gz");
         if (!walk.renameTo(to)) return null;
         if (old == null) rename(c, to, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date()));
+        return to;
+    }
+
+    /**
+     * Makes one new map out of several and leaves them as they were. Any that can't be told to be the same place are
+     * left out and added to left. Null when no two of them belong together.
+     */
+    static File merge(Context c, List<File> files, List<File> left) {
+        List<File> rest = new ArrayList<>(files);
+        rest.sort((a, b) -> Long.compare(b.length(), a.length())); // the fullest is the best one to lay the others on
+        while (rest.size() > 1) {
+            File first = rest.remove(0), part = new File(c.getCacheDir(), "merging.gz");
+            List<File> in = new ArrayList<>();
+            try {
+                Mapper.Picture whole = picture(first);
+                Map<File, Mapper.Picture> others = new HashMap<>();
+                for (File f : rest) others.put(f, picture(f));
+                List<Same> ways = new ArrayList<>();
+                for (File f : new ArrayList<>(rest)) {
+                    Same way = Same.find(whole, others.get(f));
+                    if (way.sure()) { in.add(f); ways.add(way); }
+                }
+                if (in.isEmpty()) { left.add(first); continue; }
+                try (Writer out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(part)), StandardCharsets.UTF_8)) {
+                    Lines.join(new FileInputStream(first), out, null);
+                    for (int i = 0; i < in.size(); i++) Lines.join(new FileInputStream(in.get(i)), out, ways.get(i));
+                }
+                File to = new File(folder(c), System.currentTimeMillis() + ".gz");
+                if (!part.renameTo(to)) return null;
+                rename(c, to, name(c, first) + " + " + in.size());
+                rest.removeAll(in);
+                left.addAll(rest);
+                return to;
+            } catch (IOException e) {
+                part.delete();
+                return null;
+            }
+        }
+        left.addAll(rest);
+        return null;
+    }
+
+    private static Mapper.Picture picture(File f) throws IOException {
+        Mapper m = new Mapper();
+        Lines.read(new FileInputStream(f), m::line);
+        return m.picture(true);
+    }
+
+    /** Adds a map from a file. Null when there is no map in it. */
+    static File bring(Context c, InputStream from, String name) {
+        File part = new File(c.getCacheDir(), "bringing.gz");
+        boolean is = false;
+        try (InputStream in = from; FileOutputStream out = new FileOutputStream(part)) {
+            is = Lines.bring(in, out);
+        } catch (IOException ignored) { }
+        File to = new File(folder(c), System.currentTimeMillis() + ".gz");
+        if (!is || !part.renameTo(to)) { part.delete(); return null; }
+        rename(c, to, name);
         return to;
     }
 

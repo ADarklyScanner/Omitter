@@ -290,6 +290,135 @@ public class MapperTest {
         assertEquals(a.signals.keySet(), b.signals.keySet());
     }
 
+    /** A room with things standing in it, walked with the camera from a different start each time. */
+    private static Walk furnished(int room, int time) {
+        double w = 3.6 + room % 3 * 0.8, d = 5 - room % 2 * 0.9;
+        double[][] all = Arrays.copyOf(PretendHome.room(w, d, 2.5), 9);
+        java.util.Random r = new java.util.Random(room);
+        for (int i = 6; i < 9; i++) {
+            double x = r.nextDouble() * (w - 1), y = r.nextDouble() * (d - 1);
+            all[i] = new double[]{x, y, 0, x + 0.4 + r.nextDouble() * 0.6, y + 0.4 + r.nextDouble() * 0.6, 0.7 + r.nextDouble()};
+        }
+        Walk v = new Walk(new PretendHome(room * 10 + time, all), 1 + time * 0.7, 1 + time * 0.6);
+        v.camera = true;
+        v.turned = room + time * 2;
+        for (int i = 0; i < 3; i++) {
+            double o = i * 0.35 + time * 0.1;
+            v.to(w - 0.6 - o, 0.6 + o); v.sweep(); v.to(w - 0.6 - o, d - 0.7 - o); v.to(0.7 + o, d - 0.7 - o); v.sweep(); v.to(0.7 + o, 0.6 + o);
+        }
+        return v;
+    }
+
+    private static java.io.InputStream file(java.util.List<String> lines) throws Exception {
+        java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream();
+        try (java.io.Writer z = new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(file), "UTF-8")) { for (String l : lines) z.write(l + "\n"); }
+        return new java.io.ByteArrayInputStream(file.toByteArray());
+    }
+
+    private static java.util.List<String> joined(java.util.List<String> a, java.util.List<String> b, Same way) throws Exception {
+        java.io.StringWriter out = new java.io.StringWriter();
+        Lines.join(file(a), out, null);
+        Lines.join(file(b), out, way);
+        return Arrays.asList(out.toString().split("\n"));
+    }
+
+    private static Mapper map(java.util.List<String> lines) {
+        Mapper m = new Mapper();
+        for (String l : lines) m.line(l);
+        return m;
+    }
+
+    @Test public void mapsOfOnePlaceMergeAndOthersDoNot() throws Exception {
+        int merged = 0;
+        Mapper.Picture[] first = new Mapper.Picture[4];
+        for (int room = 0; room < 4; room++) {
+            Walk a = furnished(room, 0), b = furnished(room, 1), c = furnished(room, 2);
+            first[room] = map(a).picture(true);
+            Same way = Same.find(first[room], map(b).picture(true));
+            assertEquals("turned by", 0, Math.IEEEremainder(way.turn + b.turned - a.turned, 2 * Math.PI), 0.06);
+            if (!way.sure()) continue; // a room that looks alike from two sides may be refused, never guessed
+            merged++;
+            java.util.List<String> ab = joined(a.lines, b.lines, way);
+            Mapper m = map(ab);
+            Mapper.Picture p = m.picture(true);
+            assertEquals(2, p.walks);
+            double[] lay = lay(a, m);
+            double miss = 0;
+            for (double[] t : b.seenAt) {
+                double[] q = m.where((long) t[2] + a.ms + 60000), h = home(lay, q[0], q[1]);
+                miss += Math.hypot(h[0] - t[0], h[1] - t[1]) / b.seenAt.size();
+            }
+            assertTrue("second map " + miss + " m off", miss < 0.15);
+            assertTrue("walls " + judge(a, m, p.walls)[0], judge(a, m, p.walls)[0] > 0.8);
+            Same back = Same.find(map(c).picture(true), p); // a merged map merges again, and still fits together after
+            if (!back.sure()) continue;
+            Mapper all = map(joined(c.lines, ab, back));
+            assertEquals(3, all.picture(false).walks);
+            assertTrue("walls of three " + judge(c, all, all.picture(true).walls)[0], judge(c, all, all.picture(true).walls)[0] > 0.8);
+        }
+        assertTrue("merged only " + merged, merged > 1);
+        for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) if (a != b) assertFalse(a + " taken for " + b, Same.find(first[a], first[b]).sure());
+        System.out.println("rooms merged with themselves: " + merged + " of 4");
+    }
+
+    @Test public void walksAddedToEitherMapSurviveAMerge() throws Exception {
+        Walk a = furnished(1, 0), b = furnished(1, 0);
+        b.lines.add(Mapper.again());
+        int from = b.lines.size();
+        Walk c = furnished(1, 0);
+        b.lines.addAll(c.lines);
+        Same way = Same.find(map(a).picture(true), map(b.lines).picture(true));
+        Mapper alone = map(b.lines), both = map(joined(a.lines, b.lines, way));
+        Mapper.Picture one = alone.picture(true), two = both.picture(true);
+        assertEquals(3, two.walks);
+        double co = Math.cos(way.turn), si = Math.sin(way.turn), worst = 0;
+        int skip = two.path.length - one.path.length;
+        for (int i = 0; i < one.path.length; i += 3) {
+            double x = way.x + one.path[i] * co - one.path[i + 1] * si, y = way.y + one.path[i] * si + one.path[i + 1] * co;
+            worst = Math.max(worst, Math.hypot(two.path[skip + i] - x, two.path[skip + i + 1] - y));
+        }
+        assertTrue("moved by " + worst, worst < 0.3);
+        assertTrue(from > 100);
+    }
+
+    @Test public void networksInCommonDecideWhenThereAreNone() {
+        Mapper.Picture[] p = new Mapper.Picture[2];
+        for (int i = 0; i < 2; i++) {
+            Mapper m = map(furnished(1, 0));
+            for (int k = 0; k < 6; k++) m.line(Mapper.device(1, Signals.WIFI, "aa:bb:cc:dd:e" + i + ":0" + k, -60, ""));
+            p[i] = m.picture(true);
+        }
+        assertFalse(Same.find(p[0], p[1]).sure());
+    }
+
+    @Test public void mapsComeBackFromFiles() throws Exception {
+        Walk w = furnished(1, 0);
+        w.lines.add(Mapper.device(5, Signals.WIFI, "aa:bb:cc:dd:ee:01", -50, "Sample home"));
+        java.io.File f = java.io.File.createTempFile("map", ".gz");
+        java.nio.file.Files.copy(file(w.lines), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        java.io.ByteArrayOutputStream text = new java.io.ByteArrayOutputStream(), zip = new java.io.ByteArrayOutputStream();
+        Lines.copy(new java.io.FileInputStream(f), text);
+        java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(zip);
+        z.putNextEntry(new java.util.zip.ZipEntry("map.png")); z.write(new byte[]{1, 2, 3}); z.closeEntry();
+        z.putNextEntry(new java.util.zip.ZipEntry("map.txt")); z.write(text.toByteArray()); z.closeEntry();
+        z.close();
+        float[] path = map(w).picture(false).path;
+        for (byte[] from : new byte[][]{java.nio.file.Files.readAllBytes(f.toPath()), text.toByteArray(), zip.toByteArray()}) {
+            java.io.ByteArrayOutputStream got = new java.io.ByteArrayOutputStream();
+            assertTrue(Lines.bring(new java.io.ByteArrayInputStream(from), got));
+            Mapper m = new Mapper();
+            Lines.read(new java.io.ByteArrayInputStream(got.toByteArray()), m::line);
+            assertArrayEquals(path, m.picture(false).path, 0);
+            assertEquals("Sample home", m.picture(true).devices.get(0).name);
+        }
+        for (byte[] not : new byte[][]{{}, {5}, "hello\nthere".getBytes(), Arrays.copyOf(zip.toByteArray(), 60), {'P', 'K', 3, 4}, {0x1f, (byte) 0x8b, 8}}) {
+            boolean took = false;
+            try { took = Lines.bring(new java.io.ByteArrayInputStream(not), new java.io.ByteArrayOutputStream()); } catch (java.io.IOException expected) { }
+            assertFalse(took);
+        }
+        assertTrue(f.delete());
+    }
+
     @Test public void brokenLinesAreSkipped() {
         Mapper m = new Mapper();
         for (String l : new String[]{"", "S", "S\tx\t1\t1", "E\t1\t1\t0\t0\t5\t!!", "M\t1\t1", "W", "D\t1\tWi-Fi\taa\t-40", "Q\t9", "E\t1\t1\t0\t0\t5\tAAAA"}) m.line(l);

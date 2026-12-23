@@ -94,7 +94,7 @@ final class Mapper {
     private double floor, twist, firstHeading;
     private double[] field;
     private int pings, walks = 1;
-    private boolean pocket, haveFirst, starting;
+    private boolean pocket, starting;
     private float sound = Float.NaN, high = Float.NaN, soundLast, highLast;
     private float[] aim = {1, 0, 0};
     private long lastStep = -9999, clock, shift, lastTurnAt;
@@ -108,6 +108,8 @@ final class Mapper {
     static String floor(long ms, double z) { return String.format(Locale.US, "Z\t%d\t%.2f", ms, z); }
     static String pocket(long ms, boolean in) { return "P\t" + ms + "\t" + (in ? 1 : 0); }
     static String again() { return "W"; }
+    /** What follows is another map of the same place, which began here and turned this way. */
+    static String join(double x, double y, double turn) { return String.format(Locale.US, "J\t%.3f\t%.3f\t%.4f", x, y, turn); }
     static String ping(long ms, float[] aim, double quiet, double high, byte[] profile) {
         return String.format(Locale.US, "E\t%d\t%.3f\t%.3f\t%.3f\t%.1f\t%.1f\t%s", ms, aim[0], aim[1], aim[2], quiet, high, Base64.getEncoder().encodeToString(profile));
     }
@@ -134,13 +136,15 @@ final class Mapper {
                 case "S": stepped(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])); break;
                 case "Z": floor = Double.parseDouble(p[2]); time(p[1]); break;
                 case "P": pocket = p[2].equals("1"); glide = new Glide(); echoes = new Echoes(); time(p[1]); field = null; lately.clear(); break;
-                case "W": restart(); break;
+                case "W": restart(p); break;
+                case "J": joined(Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])); break;
                 case "E": echo(time(p[1]), aim(p), Float.parseFloat(p[5]), Float.parseFloat(p[6]), Base64.getDecoder().decode(p[7])); break;
                 case "M": magnetic(time(p[1]), aim(p), Double.parseDouble(p[5]), Double.parseDouble(p[6]), Float.parseFloat(p[7])); break;
                 case "D": device(p); break;
                 case "C": seen(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]), Double.parseDouble(p[4])); break;
                 case "G": glimpse(time(p[1]), p[2]); break;
                 case "A": shaken(p); break;
+                case "B": break; // when Android changed its mind about the phone's own magnetism, for looking into later
                 default: return;
             }
         } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
@@ -162,9 +166,28 @@ final class Mapper {
         return aim = new float[]{x * c - y * s, x * s + y * c, z};
     }
 
-    private void restart() {
+    /** Where each joined map began: x, y, turn, step, and the direction of its first step. The first is this map itself. */
+    private final List<double[]> starts = new ArrayList<>();
+
+    private void restart(String[] p) {
         if (laps.count() == 0) return;
-        laps.again();
+        double[] start = starts.get(0);
+        if (p.length > 2) for (double[] s : starts) if (Math.hypot(s[0] - Double.parseDouble(p[1]), s[1] - Double.parseDouble(p[2])) < 0.01) start = s;
+        firstHeading = start[4];
+        laps.again((int) start[3]);
+        fresh();
+        starting = true;
+    }
+
+    private void joined(double x, double y, double turn) {
+        if (laps.count() == 0) return;
+        laps.jump(x, y);
+        fresh();
+        twist = turn - laps.turned(laps.count());
+        starts.add(new double[]{x, y, turn, laps.count(), Double.NaN});
+    }
+
+    private void fresh() {
         heights.add(0f);
         times.add(clock + 60000);
         twist = 0;
@@ -176,7 +199,7 @@ final class Mapper {
         floor = 0;
         shift = clock + 60000;
         walks++;
-        starting = true;
+        began.add(shift);
         pocket = false;
         field = null;
         lately.clear();
@@ -189,13 +212,15 @@ final class Mapper {
     private double eyeX, eyeY; // where the last step ended, as the camera would put it
     private long eyeAt = -99999;
     private boolean eyeKnown;
-    private double eyeFirstZ = Double.NaN;
+    private final List<Double> eyeFirst = new ArrayList<>(); // how high the camera called the first thing it saw, on each walk
+    private final List<Long> began = new ArrayList<>(java.util.Collections.singletonList(Long.MIN_VALUE)); // when each walk did
 
     private boolean seeing(long ms) { return eyeKnown && ms - eyeAt < 1000; }
 
     private void seen(long ms, double x, double y, double z) {
         if (!eyeKnown) { eyeKnown = true; eyeX = x; eyeY = y; }
-        if (Double.isNaN(eyeFirstZ)) eyeFirstZ = z;
+        while (eyeFirst.size() < walks) eyeFirst.add(Double.NaN);
+        if (Double.isNaN(eyeFirst.get(walks - 1))) eyeFirst.set(walks - 1, z);
         eyeAt = ms;
         eye.add(new double[]{ms, x, y, z});
         if (eye.size() > 60) eye.remove(0);
@@ -235,10 +260,12 @@ final class Mapper {
     }
 
     /** How high the camera's zero is above the floor: the floor is the flat thing low down that it sees most of. */
-    private double eyeBase() {
+    private double eyeBase(int walk) {
+        double eyeFirstZ = walk < eyeFirst.size() ? eyeFirst.get(walk) : Double.NaN;
         int[] at = new int[200];
         int all = 0;
         for (Glimpse g : glimpses) {
+            if (walkOf(g.ms) != walk) continue;
             for (int i = 2; i < g.at.length; i += 3) {
                 int k = (int) Math.floor((g.at[i] - eyeFirstZ) * 20) + 60; // 5 cm a step, down to 3 metres below
                 if (k >= 0 && k < at.length) { at[k]++; all++; }
@@ -279,7 +306,9 @@ final class Mapper {
     }
 
     private void node(long ms, double heading, double length) {
-        if (!haveFirst) { firstHeading = heading; haveFirst = true; }
+        if (starts.isEmpty()) starts.add(new double[]{0, 0, 0, 0, heading});
+        double[] last = starts.get(starts.size() - 1);
+        if (Double.isNaN(last[4])) last[4] = heading + laps.turned(laps.count());
         if (starting) {
             double off = firstHeading - heading - laps.turned(laps.count());
             twist += off;
@@ -499,10 +528,17 @@ final class Mapper {
         place(readings);
         for (List<Heard> list : strengths.values()) place(list);
         place(knocks);
-        base = eyeBase();
+        base = new double[walks];
+        for (int i = 0; i < walks; i++) base[i] = eyeBase(i);
     }
 
-    private double base;
+    private double[] base = {0};
+
+    private int walkOf(long ms) {
+        int i = began.size() - 1;
+        while (began.get(i) > ms) i--;
+        return i;
+    }
 
     private void place(List<? extends Spot> spots) {
         int k = 0;
@@ -540,7 +576,7 @@ final class Mapper {
         if (e.seen) {
             gave[0] = at[0] + e.ox * c - e.oy * s;
             gave[1] = at[1] + e.ox * s + e.oy * c;
-            gave[2] = e.oz + base;
+            gave[2] = e.oz + base[Math.min(walkOf(e.ms), base.length - 1)];
             return;
         }
         double arm = e.pocket ? 0 : ARM;
@@ -556,6 +592,7 @@ final class Mapper {
             double[] at = laps.place(g.step);
             double off = laps.turned(g.step), c = Math.cos(off), s = Math.sin(off);
             java.util.Set<Integer> once = new java.util.HashSet<>();
+            double base = this.base[walkOf(g.ms)];
             for (int i = 0; i < g.at.length; i += 3) {
                 double z = g.at[i + 2] + base;
                 double x = at[0] + g.at[i] * c - g.at[i + 1] * s, y = at[1] + g.at[i] * s + g.at[i + 1] * c;

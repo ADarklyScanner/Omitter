@@ -111,7 +111,7 @@ final class SessionScreens {
                 .setView(box)
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Share", (d, w) -> {
-                    StringBuilder b = new StringBuilder("Liminal session, ").append(title(events)).append('\n');
+                    StringBuilder b = new StringBuilder("Omitter session, ").append(title(events)).append('\n');
                     for (Timeline.Event e : events) b.append(row(e)).append('\n');
                     share.accept("Share session", b.toString());
                 })

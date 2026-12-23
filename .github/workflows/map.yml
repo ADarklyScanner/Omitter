@@ -1,8 +1,8 @@
-name: Liminal Map
+name: Map on a virtual phone
 on:
-  push: { branches: [map-app] }
+  push: { paths-ignore: ['**.md'] }
   workflow_dispatch:
-concurrency: { group: map, cancel-in-progress: true }
+concurrency: { group: 'map-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -12,12 +12,9 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      # Liminal's signing key, so new versions install over old ones
-      - uses: actions/cache/restore@v4
-        with: { path: ~/fieldplay.keystore, key: fieldplay-signing-1, fail-on-cache-miss: true }
-      - run: gradle :map:testDebugUnitTest :map:lintDebug :map:assembleDebug
+      - run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
-        with: { name: Liminal-Map-apk, path: map/build/outputs/apk/debug/map-debug.apk }
+        with: { name: map-test-build, path: app/build/outputs/apk/debug/app-debug.apk }
   phone:
     needs: apk
     runs-on: ubuntu-latest
@@ -33,7 +30,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: actions/download-artifact@v4
-        with: { name: Liminal-Map-apk }
+        with: { name: map-test-build, path: app/build/outputs/apk/debug }
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm

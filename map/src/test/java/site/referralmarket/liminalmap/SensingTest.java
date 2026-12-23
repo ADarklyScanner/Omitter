@@ -9,6 +9,18 @@ import java.util.List;
 import java.util.Random;
 
 public class SensingTest {
+    @Test public void aChangeOfMindDoesNotMoveTheMagneticMap() {
+        Steady s = new Steady();
+        assertEquals(20, s.take(new float[]{60, 5, -40, 40, 5, 0}, 1)[0], 0); // still finding out
+        assertEquals(25, s.take(new float[]{60, 5, -40, 35, 5, 0}, 3)[0], 0);
+        assertEquals(26, s.take(new float[]{61, 5, -40, 10, 5, 0}, 3)[0], 0); // jumped by 25, and the reading only by 1
+        assertTrue(s.news);
+        assertEquals(26, s.take(new float[]{61, 5, -40, 10, 5, 0}, 1)[0], 0);
+        assertFalse(s.news);
+        s.take(new float[]{61, 5, -40, 10, 5, 0}, 0); // Android gave up and the phone gets waved about
+        assertEquals(49, s.take(new float[]{61, 5, -40, 12, 5, 0}, 3)[0], 0);
+    }
+
     @Test public void hearsWallsAtTheRightDistance() {
         hears(Chirp.silent());
         hears(Chirp.audible());

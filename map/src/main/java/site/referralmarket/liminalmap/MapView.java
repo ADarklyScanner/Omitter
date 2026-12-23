@@ -28,6 +28,7 @@ final class MapView extends View {
     private final Path path = new Path();
     private final android.graphics.Matrix flat = new android.graphics.Matrix();
     private final ScaleGestureDetector pinch;
+    private static final float LOW = 0.7f;
     private float lastX, lastY;
     private int fingers;
     private static final int SHADES = 8, SOLIDS = 4;
@@ -128,10 +129,11 @@ final class MapView extends View {
         for (Mapper.Device d : picture.devices) if ((d.kind + d.address).equals(device)) chosen = d;
         float[] v = chosen != null ? around(chosen) : picture.layer(layer);
         ground(c);
+        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, 0.09, -9, LOW); // carpets and shoes must not hide the colours
         float[] ends = floor(c, v, chosen != null ? 0.25f : v == picture.magnetic || v == picture.hum || v == picture.sound || v == picture.high ? 0.125f : 0.25f);
         trail(c);
-        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, 0.09);
-        dots(c, picture.walls, 0xFF5A3F8F, 0xFFF1EAFF, 0.085);
+        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, 0.09, LOW, 9);
+        dots(c, picture.walls, 0xFF5A3F8F, 0xFFF1EAFF, 0.085, -9, 9);
         taps(c);
         if (ends != null) pins(c, v, ends, chosen);
         if (chosen != null && chosen.place != null) ring(c, chosen);
@@ -229,13 +231,14 @@ final class MapView extends View {
     }
 
     /** The room: what the camera saw in dull purple, and what answered the chirps brighter on top. */
-    private void dots(Canvas c, float[] v, int low, int high, double size) {
+    private void dots(Canvas c, float[] v, int low, int high, double size, float from, float to) {
         if (v.length == 0) return;
         Arrays.fill(filled, 0);
         float base = picture.path.length > 2 ? picture.path[2] : 0;
         for (int i = 0; i < v.length; i += 4) {
             float over = v[i + 2] - base;
             over -= Math.floor((over + 0.3f) / 2.8f) * 2.8f; // height above the nearest floor
+            if (over < from || over >= to) continue;
             if (over > 1.9f && tilt > 0.6) continue; // looking down, the ceiling would hide the rooms
             int shade = Math.max(0, Math.min(SHADES - 1, (int) ((over + 0.1f) / 2.6f * SHADES)));
             int b = shade * SOLIDS + Math.min(SOLIDS - 1, (int) (v[i + 3] * SOLIDS));

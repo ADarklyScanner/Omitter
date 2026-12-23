@@ -37,10 +37,10 @@ def tab(name):
 
 android = int(adb('shell', 'getprop', 'ro.build.version.sdk', out=True))
 adb('uninstall', APP)
-adb('install', '-r', '-g', 'app/build/outputs/apk/debug/app-debug.apk')
+adb('install', '-r', '-g', APK)
 adb('logcat', '-c')
 sensor('light', '100'); sensor('magnetic-field', '10:40:10')
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(8)
+launch(); time.sleep(8)
 
 # home
 shot('a-home')
@@ -145,7 +145,7 @@ press('Start all', 'Running: '); time.sleep(3); shot('t-all'); press('Stop all',
 crash = crashes()
 # what was chosen is still chosen next time
 tab('More'); adb('shell', 'input', 'keyevent', '3'); time.sleep(3); adb('shell', 'am', 'force-stop', APP); time.sleep(2)
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(6); tab('More')
+launch(); time.sleep(6); tab('More')
 check('Settings are remembered', checked('Test changes automatically') is False)
 crash += crashes()
 bad = [name for name, good in results if not good]

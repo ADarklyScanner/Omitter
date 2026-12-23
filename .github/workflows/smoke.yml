@@ -1,6 +1,6 @@
 name: Try it on a virtual phone
 on:
-  push: { branches-ignore: [map-app] } # Liminal Map has its own
+  push: { paths-ignore: ['**.md'] }
   workflow_dispatch:
 jobs:
   smoke:

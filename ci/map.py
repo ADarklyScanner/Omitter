@@ -1,12 +1,11 @@
-"""Uses Liminal Map on a virtual phone the way a person would, and fails on any crash or dead button."""
+"""Uses the map on a virtual phone the way a person would, and fails on any crash or dead button."""
 import io, subprocess, sys, time, zipfile
 
 from PIL import Image
 
 import phone
-from phone import adb, back, crashes, screen, sensor, shot, tap
+from phone import APK, APP, adb, back, crashes, launch, screen, sensor, shot, tap
 
-phone.APP = APP = 'site.referralmarket.liminalmap'
 bad = []
 
 def check(what, ok):
@@ -26,15 +25,20 @@ def settle():
         elif 'ft walked' in screen(): return
         time.sleep(5)
 
+def opened():
+    """From nothing to the map."""
+    launch(); time.sleep(3)
+    return tap('Map this place', wait=4)
+
 def walk(steps):
     """Bounces the phone like someone walking."""
     for i in range(steps):
         for up in ('13.2', '6.4'):
             sensor('acceleration', f'0:{up}:0'); time.sleep(0.2)
 
-adb('install', '-r', '-g', 'map-debug.apk')
+adb('install', '-r', '-g', APK)
 adb('logcat', '-c')
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
+check('opens from the first screen', opened())
 settle()
 check('example opens', says('ft walked', 40)); shot('1-example')
 for layer in ('Electric hum', 'Sound', 'Sound too high to hear', 'All signals', 'Wi-Fi', 'Bluetooth', 'Cell'):
@@ -61,7 +65,7 @@ check('keeps going in a pocket', 'WalkService' in dump and 'isForeground=true' i
 walk(10)
 sensor('proximity', '1'); time.sleep(4); adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); time.sleep(2); shot('10-out-again')
 adb('shell', 'input', 'keyevent', '3'); time.sleep(3)
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4)
+launch(); time.sleep(4)
 check('still walking after leaving', says('Stop', 5))
 check('stop', tap('Stop', wait=6)); shot('11-saved')
 steps = 'ft walked' in screen(); check('saved', steps and 'Example home' not in screen())
@@ -76,26 +80,40 @@ try:
 except Exception as e:
     print('got', name, len(packed), packed[:200])
     check(f'shared file opens ({e!r})', False)
-check('something to share to', 'Share this map' in screen() or 'Liminal Map 20' in screen() or 'No apps' in screen() or 'Bluetooth device' in screen()); back()
+check('something to share to', 'Share this map' in screen() or 'Omitter map 20' in screen() or 'No apps' in screen() or 'Bluetooth device' in screen()); back()
 
 tap('Start walking'); check('asks where it goes', tap('Add to this map', wait=8)); walk(8); shot('12-adding')
 check('stop again', tap('Stop', wait=6)); check('two walks', says('in 2 walks', 6)); shot('13-two-walks')
 tap('Maps'); shot('14-maps'); check('change', tap('Change this one')); check('rename', tap('Rename'))
 adb('shell', 'input', 'text', 'Kitchen'); time.sleep(1); shot('15-rename'); tap('Save'); check('renamed', says('Kitchen', 5))
-adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
+adb('shell', 'am', 'force-stop', APP); opened()
 check('there after closing', says('Kitchen', 20) and says('in 2 walks', 10)); shot('16-reopened')
+tap('Maps'); tap('Change this one'); check('backup', tap('Save a backup', wait=6)); shot('16a-backup')
+for word in ('SAVE', 'Save'):
+    if tap(word, wait=6): break
+check('backup saved', adb('shell', 'ls /sdcard/Download/Kitchen.zip /sdcard/Documents/Kitchen.zip /sdcard/Kitchen.zip 2>/dev/null | grep -q Kitchen') == 0)
 tap('Maps'); tap('Change this one'); tap('Delete'); check('delete', tap('Delete', wait=4)); check('gone', says('Example home', 15))
+tap('Maps'); check('opens a file', tap('Open a map file', wait=6)); shot('16b-pick')
+if 'Kitchen.zip' not in screen():
+    if not tap('Show roots', wait=3): adb('shell', 'input', 'tap', '75', '180'); time.sleep(3)
+    tap('Downloads', wait=4)
+check('back from its backup', tap('Kitchen.zip', wait=8) and says('Kitchen', 20) and says('in 2 walks', 10)); shot('16c-back')
+tap('Start walking'); tap('New map', wait=8); walk(6); tap('Stop', wait=6)
+tap('Maps'); check('merge', tap('Merge maps')); shot('16d-merge')
+text = [t for t in phone.spots() if t[0] in ('Kitchen',) or ' AM' in t[0] or ' PM' in t[0]]
+for t in text[-2:]: adb('shell', 'input', 'tap', str((t[1] + t[3]) // 2), str((t[2] + t[4]) // 2)); time.sleep(1)
+tap('Merge', wait=6); check('does not guess at maps without walls', says('Not merged', 30)); shot('16e-not-merged'); tap('Close')
 
 # a walk that gets cut off is kept
-tap('Start walking', wait=8); walk(16); time.sleep(8)
-adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
+tap('Start walking'); tap('New map', wait=8); walk(16); time.sleep(8)
+adb('shell', 'am', 'force-stop', APP); opened()
 check('cut off walk is kept', says('ft walked', 30) and 'Example home' not in screen() and '"0 ft' not in screen()); shot('17-rescued')
 
 # saying no to everything still works
 adb('shell', 'am', 'force-stop', APP); adb('shell', 'pm', 'clear', APP); time.sleep(3)
 for p in ('RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'BLUETOOTH_SCAN', 'POST_NOTIFICATIONS'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(8)
+opened(); time.sleep(8)
 tap('Start walking'); tap('Start', wait=4); tap('Use the camera', wait=4); phone.refuse(); phone.refuse(); time.sleep(5); shot('18-refused')
 check('walks without permissions', says('Stop', 10)); tap('Stop', wait=5)
 

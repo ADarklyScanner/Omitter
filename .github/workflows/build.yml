@@ -1,6 +1,6 @@
 name: Build APK
 on:
-  push: { branches-ignore: [map-app] } # Liminal Map has its own
+  push: { paths-ignore: ['**.md'] }
   workflow_dispatch:
 jobs:
   apk:
@@ -11,13 +11,22 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      # One signing key kept between builds, so new versions install over old ones
-      - uses: actions/cache@v4
-        with: { path: ~/fieldplay.keystore, key: fieldplay-signing-1 }
-      - run: |
-          [ -f ~/fieldplay.keystore ] || keytool -genkeypair -keystore ~/fieldplay.keystore -storepass android \
-            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname CN=FieldPlay
-          keytool -list -keystore ~/fieldplay.keystore -storepass android | grep -i fingerprint
       - run: gradle testDebugUnitTest lintDebug assembleDebug
       - uses: actions/upload-artifact@v4
-        with: { name: Liminal-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: test-build-only, path: app/build/outputs/apk/debug/app-debug.apk }
+      # The key that says an update really comes from here. Kept as a secret, never in a cache: anyone can read those.
+      - id: sign
+        env: { SIGNING: '${{ secrets.OMITTER_SIGNING }}' }
+        run: |
+          if [ -z "$SIGNING" ]; then echo "::warning::No OMITTER_SIGNING secret yet, so there is no Omitter to install, only the test build"; exit 0; fi
+          export OMITTER_PASS="${SIGNING%%:*}"
+          echo "::add-mask::$OMITTER_PASS"
+          echo "${SIGNING#*:}" | tr -d ' \r\n' | base64 -d > ~/omitter.keystore
+          gradle assembleRelease
+          "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          rm ~/omitter.keystore
+          mv app/build/outputs/apk/release/app-release.apk Omitter.apk
+          echo made=yes >> "$GITHUB_OUTPUT"
+      - if: steps.sign.outputs.made == 'yes'
+        uses: actions/upload-artifact@v4
+        with: { name: Omitter, path: Omitter.apk }

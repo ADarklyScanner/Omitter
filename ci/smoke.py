@@ -3,9 +3,9 @@ import re, sys, time
 
 from phone import *
 
-adb('install', '-r', '-g', 'app/build/outputs/apk/debug/app-debug.apk')
+adb('install', '-r', '-g', APK)
 adb('logcat', '-c')
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
+launch()
 time.sleep(8)
 shot('1-home')
 ok = tap('Make'); shot('2-make')
@@ -65,7 +65,7 @@ adb('shell', 'input', 'keyevent', '3'); time.sleep(8)  # home button, app keeps 
 held = b'KeepService' in adb('shell', 'dumpsys', 'activity', 'services', APP, out=True)
 print('kept running in the background:', held)
 ok &= held
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(4); shot('15-back')
+launch(); time.sleep(4); shot('15-back')
 ok &= tap('Stop all')
 
 # nothing Android does to the screen may end a session
@@ -92,7 +92,7 @@ print('check: left out of backup', private); ok &= private
 for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
 time.sleep(2)
-adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(6)
+launch(); time.sleep(6)
 ok &= tap('Watch'); ok &= tap('Start watching'); refuse(); time.sleep(4); shot('18-refused')
 text = screen()
 started = 'Stop watching' in text and 'Not allowed' in text

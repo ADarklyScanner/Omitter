@@ -93,6 +93,19 @@ public class RulesTest {
         assertEquals("0", Rules.number(0));
     }
 
+    @Test public void sharedLogsNameNobody() {
+        String log = "2026-12-22 19:00:01  Heard Wi-Fi: Sam's: house (5 dBm) aa:bb:cc:dd:ee:01 (-60 dBm) first time\n"
+                + "2026-12-22 19:00:02  Heard Bluetooth: Unnamed 11:22:33:44:55:66 (-80 dBm), seen on 2 days\n"
+                + "2026-12-22 19:00:03  A sound | Sound level 2 to 30 dB | running: nothing\n"
+                + "19:00:04  Heard Wi-Fi: Sam's: house (5 dBm) AA:BB:CC:DD:EE:01 (-61 dBm) again\n"
+                + "something else about 11:22:33:44:55:66";
+        assertEquals("2026-12-22 19:00:01  Heard Wi-Fi: Wi-Fi 1 (-60 dBm) first time\n"
+                + "2026-12-22 19:00:02  Heard Bluetooth: Bluetooth 2 (-80 dBm), seen on 2 days\n"
+                + "2026-12-22 19:00:03  A sound | Sound level 2 to 30 dB | running: nothing\n"
+                + "19:00:04  Heard Wi-Fi: Wi-Fi 1 (-61 dBm) again\n"
+                + "something else about device 2", Rules.nameless(log));
+    }
+
     @Test public void strongerIsNotCalledCloser() {
         assertFalse(Rules.plain("Strongest Bluetooth", -80, -50).contains("closer"));
     }

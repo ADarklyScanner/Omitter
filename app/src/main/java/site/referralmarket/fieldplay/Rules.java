@@ -1,6 +1,10 @@
 package site.referralmarket.fieldplay;
 
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Judgement calls with no Android in them, so each build can test them. */
 final class Rules {
@@ -60,6 +64,26 @@ final class Rules {
         if (with == 0 && blank == 0) return "Seen once: did not happen again in " + of * 2 + " tries";
         if (with - blank <= 1) return "No link found: " + first;
         return "Unclear: " + first;
+    }
+
+    private static final String ADDRESS = "(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}";
+    private static final Pattern HEARD = Pattern.compile("(Heard ([^:\\n]+): )[^\\n]*?(" + ADDRESS + ")(?= \\(-?\\d+ dBm\\))|(" + ADDRESS + ")");
+
+    /**
+     * What gets shared, with every device's name and address swapped for a number. A router's
+     * address can be looked up on a map, so it would tell people where this was.
+     */
+    static String nameless(String text) {
+        Map<String, Integer> known = new HashMap<>();
+        StringBuffer out = new StringBuffer();
+        Matcher m = HEARD.matcher(text);
+        while (m.find()) {
+            String address = (m.group(3) != null ? m.group(3) : m.group(4)).toUpperCase(Locale.US);
+            if (!known.containsKey(address)) known.put(address, known.size() + 1);
+            String put = m.group(3) != null ? m.group(1) + m.group(2) + " " + known.get(address) : "device " + known.get(address);
+            m.appendReplacement(out, Matcher.quoteReplacement(put));
+        }
+        return m.appendTail(out).toString();
     }
 
     /** No more digits than the size of the number deserves. */

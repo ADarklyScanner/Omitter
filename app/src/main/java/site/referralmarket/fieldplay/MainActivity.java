@@ -439,7 +439,7 @@ public class MainActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(Look.dp(this, 6), Look.dp(this, 10), Look.dp(this, 2), Look.dp(this, 8));
-        TextView title = Look.text(this, "Liminal", 22, Look.GOLD);
+        TextView title = Look.text(this, "Omitter", 22, Look.GOLD);
         title.setTypeface(Typeface.SERIF);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         for (int i = 0; i < tells.length; i++) {
@@ -497,6 +497,10 @@ public class MainActivity extends Activity {
         job(root, "Find a device", () -> {
             showTab(3);
             if (!watcher.running()) watch();
+        });
+        job(root, "Map this place", () -> {
+            stopEverything(); // the map needs the microphone and speaker to itself
+            startActivity(new Intent(this, site.referralmarket.liminalmap.MainActivity.class));
         });
         toggle(root, "Keep running when I leave", keep, on -> {
             keep = on;
@@ -956,7 +960,7 @@ public class MainActivity extends Activity {
     private void startWatching() {
         notAllowed = refused();
         timeline.begin("Started watching. " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
-                + ", Liminal " + version() + ", sensitivity " + watcher.sensitivity + (notAllowed.isEmpty() ? "" : ". Not allowed: " + notAllowed));
+                + ", Omitter " + version() + ", sensitivity " + watcher.sensitivity + (notAllowed.isEmpty() ? "" : ". Not allowed: " + notAllowed));
         sessionChanges = 0;
         latest = "";
         watcher.start();
@@ -1602,14 +1606,15 @@ public class MainActivity extends Activity {
         paintExtras();
     }
 
-    private void share(String title, String text) {
+    private void share(String title, String full) {
+        String text = Rules.nameless(full);
         Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
         if (text.length() < 20000) {
             send.putExtra(Intent.EXTRA_TEXT, text);
         } else { // too long to hand over as it is
             String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
             try {
-                Uri file = ShareFile.write(this, title.replace("Share", "Liminal") + " " + day + ".txt", text);
+                Uri file = ShareFile.write(this, title.replace("Share", "Omitter") + " " + day + ".txt", text);
                 send.putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 send.setClipData(ClipData.newRawUri(title, file));
             } catch (IOException e) {

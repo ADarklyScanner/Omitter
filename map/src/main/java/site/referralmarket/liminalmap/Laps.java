@@ -59,15 +59,23 @@ final class Laps {
         rebuild();
     }
 
-    /** A new walk on the same map, begun where the first one began. Its directions start out unsure. */
-    void again() {
-        double[] at = place[place.length - 1];
+    /** A new walk on the same map, begun where the walk that started with this step began. Its directions start out unsure. */
+    void again(int start) {
+        double[] at = place[place.length - 1], to = place(start);
         int from = steps.size();
-        step(Math.atan2(-at[1], -at[0]) - turned(from), Math.hypot(at[0], at[1]), null, false, Math.toRadians(15), STRETCH);
-        matches.add(new Match(0, from + 1, true));
+        step(Math.atan2(to[1] - at[1], to[0] - at[0]) - turned(from), Math.hypot(to[0] - at[0], to[1] - at[1]), null, false, Math.toRadians(15), STRETCH);
+        matches.add(new Match(start, from + 1, true));
         lastReading = null;
         hope = null;
         solve();
+    }
+
+    /** Goes straight to a known spot, without having walked there. */
+    void jump(double x, double y) {
+        double[] at = place[place.length - 1];
+        sure(Math.atan2(y - at[1], x - at[0]) - turned(steps.size()), Math.hypot(x - at[0], y - at[1]), null);
+        lastReading = null;
+        hope = null;
     }
 
     private boolean step(double heading, double length, double[] field, boolean pocket, double loose, double stretchy) {

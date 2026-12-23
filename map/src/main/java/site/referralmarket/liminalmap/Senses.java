@@ -110,7 +110,7 @@ final class Senses implements SensorEventListener {
         on = true;
         works = listen(Sensor.TYPE_GAME_ROTATION_VECTOR, 10000) || listen(Sensor.TYPE_ROTATION_VECTOR, 10000);
         works &= listen(Sensor.TYPE_ACCELEROMETER, 10000);
-        listen(Sensor.TYPE_MAGNETIC_FIELD, 5000); // as fast as Android gives without asking, to catch the flicker of house current
+        if (!listen(Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED, 5000)) listen(Sensor.TYPE_MAGNETIC_FIELD, 5000); // as fast as Android gives without asking, to catch the flicker of house current
         listen(Sensor.TYPE_PRESSURE, 100000);
         listen(Sensor.TYPE_PROXIMITY, 200000);
         PowerManager power = context.getSystemService(PowerManager.class);
@@ -228,6 +228,11 @@ final class Senses implements SensorEventListener {
                 shake(ms, turn[0] * v[0] + turn[1] * v[1] + turn[2] * v[2], turn[3] * v[0] + turn[4] * v[1] + turn[5] * v[2], up);
                 break;
             case Sensor.TYPE_MAGNETIC_FIELD: magnetic(ms, v); break;
+            case Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED:
+                float[] field = steady.take(v, e.accuracy);
+                if (steady.news) listener.line(String.format(java.util.Locale.US, "B\t%d\t%.1f\t%.1f\t%.1f\t%d", ms - started, v[3], v[4], v[5], e.accuracy));
+                magnetic(ms, field);
+                break;
             case Sensor.TYPE_PRESSURE: pressure(ms, v[0]); break;
             case Sensor.TYPE_PROXIMITY:
                 near = v[0] < Math.min(5, e.sensor.getMaximumRange());
@@ -236,6 +241,7 @@ final class Senses implements SensorEventListener {
         }
     }
 
+    private final Steady steady = new Steady();
     private final StringBuilder shaken = new StringBuilder();
     private long shakeAt, shakeFrom;
     private double sumX, sumY, sumUp;
@@ -257,7 +263,7 @@ final class Senses implements SensorEventListener {
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {
-        if (sensor.getType() != Sensor.TYPE_MAGNETIC_FIELD) return;
+        if (sensor.getType() != Sensor.TYPE_MAGNETIC_FIELD && sensor.getType() != Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED) return;
         unsure = accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE;
         tell();
     }
