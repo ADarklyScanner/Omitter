@@ -50,6 +50,14 @@ Other rooms and phones may do worse. Don't use it for measurements you're going 
 
 **Hollow squares** were passed once. Treat them as a first guess.
 
+## Close look
+
+- It gives distances, not shapes. Side by side things at the same distance show as one.
+- In simulation, two things show as two when one is at least 0.8 inch further away (*Sharp*) or 1.2 inches (*Silent*). Not yet measured on a real phone.
+- Nothing nearer than about 7 inches is listed.
+- It can't see through walls, doors, glass or lids. The sound bounces off. Thin cloth and gaps let some through.
+- Soft things such as clothes and cushions may not answer at all, so silence doesn't mean empty.
+
 ## What each layer means
 
 | Layer | What it shows | What it doesn't |

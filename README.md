@@ -31,6 +31,10 @@ It also has a full scan for nearby devices you haven't marked as known, a warmer
 
 Under **Maps** you can save a backup of a map, open a map file, and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place.
 
+## Close look
+
+Point the charging port at one thing and hold still. It adds up a few seconds of chirps and lists how far everything in that direction is, such as how deep a dark gap goes and whether something is partway in. It compares both microphones to tell what's ahead from what's beside or behind the phone. *Sharp* uses a wide sweep you can hear as ticking. *Silent* is too high for most people but blurrier.
+
 ## Keeping your data
 
 **Export all** (under More) saves everything to one file: sessions, readings, sound clips, finds, known devices, settings and maps. **Import** puts it back after a reset or on another phone.
@@ -40,7 +44,7 @@ Under **Maps** you can save a backup of a map, open a map file, and merge severa
 | | Tried on a real phone | Passes on virtual phones or in simulation, no confirmed real result yet | Built, not tried with the real thing |
 |---|---|---|---|
 | **Causes** | Watching for changes, logs | Cause test, sweep, sessions, device lists | Home-made coil, USB radio receiver, NFC |
-| **Maps** | Sonar walls, camera tracking, magnetic layer | Lining up repeated laps, pocket mode, locating a device, merging separate maps | Wi-Fi layer, electrical hum checked against a known source |
+| **Maps** | Sonar walls, camera tracking, magnetic layer | Lining up repeated laps, pocket mode, locating a device, merging separate maps, Close look | Wi-Fi layer, electrical hum checked against a known source |
 
 "A real phone" means one Galaxy S25 Ultra. All the mapping was in one room.
 
