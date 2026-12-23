@@ -47,6 +47,15 @@ final class Laps {
         return step(heading, length, field, pocket, TURN);
     }
 
+    /** Steps counted from shaking only guess at length. This one's came from shaking. */
+    void guessed() { steps.get(steps.size() - 1)[3] = steps.get(steps.size() - 1)[1]; }
+
+    /** Makes every guessed step this much of its guess. */
+    void stride(double share) {
+        for (double[] s : steps) if (s[3] > 0) s[1] = s[3] * share;
+        rebuild();
+    }
+
     /** A new walk on the same map, begun where the first one began. Its directions start out unsure. */
     void again() {
         double[] at = place[place.length - 1];
@@ -59,7 +68,7 @@ final class Laps {
     }
 
     private boolean step(double heading, double length, double[] field, boolean pocket, double loose) {
-        steps.add(new double[]{heading, length, loose});
+        steps.add(new double[]{heading, length, loose, 0});
         fix = java.util.Arrays.copyOf(fix, steps.size());
         stretch = java.util.Arrays.copyOf(stretch, steps.size());
         double[] at = place[place.length - 1];

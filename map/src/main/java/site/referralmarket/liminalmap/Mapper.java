@@ -166,7 +166,11 @@ final class Mapper {
     private void stepped(long ms, double heading, double length) {
         lastStep = ms;
         slid = slidX = slidY = 0; // a felt step already covers it
-        node(ms, heading + twist, length);
+        felt.add(new double[]{ms, length});
+        if (felt.size() > 40) felt.remove(0);
+        node(ms, heading + twist, length * stride);
+        laps.guessed();
+        if (stride != 1) laps.stride(stride);
     }
 
     private void node(long ms, double heading, double length) {
@@ -205,18 +209,56 @@ final class Mapper {
         if (v < 0) return;
         double dt = Math.max(0, Math.min(1000, glide.at - glideAt)) / 1000.0;
         glideAt = glide.at;
+        compare(v, dt);
         if (v == 0 || Math.abs(at[2]) > 0.45) { // stopped, or pointing up or down; bits of nothing must not add up to a step
-            if (++idle > 1) { slid = slidX = slidY = 0; run = 0; }
+            if (++idle > 1) {
+                if (slid >= 0.15 && run > 1) slideStep(); // a single step
+                slid = slidX = slidY = 0;
+                run = 0;
+            }
             return;
         }
         idle = 0;
         run++;
-        if (Math.abs(glide.at - lastStep) < 2200 || glide.at <= times.get(times.size() - 1)) return;
+        if (Math.abs(glide.at - lastStep) < 1500 || glide.at <= times.get(times.size() - 1)) return;
         slid += v * dt;
         slidX += at[0]; slidY += at[1];
-        if (slid < 0.4 || run < 4) return;
+        if (slid >= 0.4 && run > 3) slideStep();
+    }
+
+    private void slideStep() {
         node(glide.at, Math.atan2(slidY, slidX), slid);
         slid = slidX = slidY = 0;
+    }
+
+    private final List<double[]> felt = new ArrayList<>(); // time and length of the latest steps
+    private double stride = 1, heardAll, feltAll, heardNow;
+    private long heardFrom;
+
+    /** Steps are short indoors and people differ, so their length is learned from how far the walls say they went. */
+    private void compare(double v, double dt) {
+        if (v > 0) {
+            if (heardNow == 0) heardFrom = glide.at;
+            heardNow += v * dt;
+            return;
+        }
+        if (heardNow == 0) return;
+        double steps = 0, first = 0, last = 0, before = 0;
+        int n = 0;
+        for (double[] f : felt) {
+            if (f[0] < heardFrom - 500 || f[0] > glide.at + 300) continue;
+            if (n++ == 0) { first = f[0]; before = f[1]; }
+            steps += f[1];
+            last = f[0];
+        }
+        // at a brisk pace the walls slide by too quickly to judge
+        if (n > 2 && (steps - before) / Math.max(1, last - first) * 1000 < 1) {
+            heardAll += heardNow;
+            feltAll += steps;
+            stride = Math.max(0.6, Math.min(1.1, (heardAll + 0.6) / (feltAll + 0.6)));
+            laps.stride(stride);
+        }
+        heardNow = 0;
     }
 
     private boolean moving(long ms) {

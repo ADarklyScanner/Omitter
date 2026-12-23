@@ -4,12 +4,13 @@ import java.util.Arrays;
 
 /**
  * How fast the phone is moving, going by the echoes. Walking toward a wall makes its echo come sooner each time, so
- * the right speed is the one that makes a couple of seconds of echoes line up best. Slow, careful walking hardly
+ * the right speed is the one that makes a second and a half of echoes line up best. Slow, careful walking hardly
  * shakes the phone, and steps alone would miss it.
  */
 final class Glide {
-    static final int HALF = 12, EVERY = 4;
-    private static final int LONG = HALF * 2 + 1, FROM = Sonar.bin(0.45);
+    private static final int HALF = 6, EVERY = 2, LONG = HALF * 2 + 1;
+    private static final double FAST = 0.15; // steps of speed tried, in metres a second
+    private static final int FROM = Sonar.bin(0.45);
     private static final double ARM = 0.4, APART = 0.05;
     private static final int TURNS = 21, FAR = 84, SPEEDS = 9;
 
@@ -35,7 +36,7 @@ final class Glide {
         return out;
     }
 
-    /** Metres a second about a second and a half ago, or -1 when it is not time for an answer. */
+    /** Metres a second a moment ago, or -1 when it is not time for an answer. */
     double add(long ms, float[] aim, byte[] profile) {
         float[] now = standout(profile);
         memory[remembered++ % memory.length] = now;
@@ -74,7 +75,7 @@ final class Glide {
                 double th = facing + Math.toRadians((a - TURNS / 2) * 8), nx = Math.cos(th), ny = Math.sin(th), all = 3;
                 for (int k = 0; k < LONG; k++) {
                     int q = (first + k) % LONG;
-                    double moved = s * 0.1 * (when[q] - at) / 1000.0;
+                    double moved = s * FAST * (when[q] - at) / 1000.0;
                     line[k] = nx * (gx * moved + ARM * aims[q][0]) + ny * (gy * moved + ARM * aims[q][1]);
                     weight[k] = Math.max(0, aims[q][0] * nx + aims[q][1] * ny);
                     all += weight[k];
@@ -96,7 +97,7 @@ final class Glide {
         double gain = total(best) - total(0);
         older = before;
         before = score.clone();
-        return gain > 1.2 ? best * 0.1 : 0;
+        return gain > 1.2 ? best * FAST : 0;
     }
 
     private double total(int s) { return score[s] * 2 + before[s] + older[s] * 0.5; }
