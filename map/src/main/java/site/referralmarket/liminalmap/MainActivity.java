@@ -136,16 +136,18 @@ public class MainActivity extends Activity {
         Session s = Session.current;
         Mapper.Picture p = s.picture;
         map.show(p, layer, device, s.walking);
-        title.setText(s.walking ? (adding == null ? "New map" : Maps.name(this, adding)) : showing == null ? "Example home (made up)" : Maps.name(this, showing));
+        say(title, s.walking ? (adding == null ? "New map" : Maps.name(this, adding)) : showing == null ? "Example home (made up)" : Maps.name(this, showing));
         String line = s.walking ? s.status : !s.ready ? "Opening" : Math.round(p.metres * 3.281) + " ft walked"
                 + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet" : "");
         if (s.ready && !s.walking && empty(p)) line = "Nothing on this map for " + name().toLowerCase(java.util.Locale.US);
-        if (!line.contentEquals(status.getText())) status.setText(line);
-        layerButton.setText("Showing: " + name());
-        walkButton.setText(s.walking ? "Stop" : "Start walking");
+        say(status, line);
+        say(layerButton, "Showing: " + name());
+        say(walkButton, s.walking ? "Stop" : "Start walking");
         mapsButton.setEnabled(!s.walking);
         mapsButton.setAlpha(s.walking ? 0.4f : 1);
     }
+
+    private static void say(TextView where, String what) { if (!what.contentEquals(where.getText())) where.setText(what); }
 
     private boolean empty(Mapper.Picture p) { return device.isEmpty() && p.layer(layer).length == 0; }
 

@@ -67,6 +67,7 @@ final class Ears {
             AudioRecord record = open();
             if (record == null) { listener.deaf(true); SystemClock.sleep(1000); continue; }
             loud();
+            total = 0;
             try {
                 record.startRecording();
                 if (!chosen) choose(record);
@@ -188,7 +189,7 @@ final class Ears {
                 if (middle > best) { best = middle; side = s; mic = m; clear = room.get(room.size() / 2); }
             }
         }
-        chosen = best > 0;
+        chosen = best > 0 && !resting;
         return clear;
     }
 
@@ -199,6 +200,7 @@ final class Ears {
             int n = record.read(into, at, into.length - at);
             if (n <= 0) throw new IllegalStateException();
             at += n;
+            total += n / record.getChannelCount();
         }
     }
 
@@ -233,8 +235,7 @@ final class Ears {
             first[0] = first[0] < 0 ? guess : first[0] + Math.round((guess - first[0]) * 0.05);
             sonar.feed(block, which, channels, n / channels);
         }
-        total = 0;
     }
 
-    private long total;
+    private long total; // samples taken since this microphone was opened
 }
