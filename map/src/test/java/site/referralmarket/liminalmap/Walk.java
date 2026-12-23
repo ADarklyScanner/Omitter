@@ -91,6 +91,7 @@ final class Walk {
         while (Math.hypot(tx - x, ty - y) > 0.35) {
             double want = Math.atan2(ty - y, tx - x) + home.random.nextGaussian() * 0.05;
             double length = Math.min(Math.hypot(tx - x, ty - y), 0.62 + home.random.nextGaussian() * 0.04);
+            if (camera) for (double turn; Math.abs(turn = Math.IEEEremainder(want - facing, 2 * Math.PI)) > 0.3; ) { ms += 125; facing += Math.signum(turn) * 0.25; sense(facing, 0); }
             for (int i = 0; i < 4; i++) {
                 ms += 125;
                 x += Math.cos(want) * length / 4;
@@ -122,6 +123,7 @@ final class Walk {
         for (double up : new double[]{0, 0.6, -0.6}) {
             for (int i = 0; i < 72; i++) { ms += 120; sense(facing + i * Math.PI / 36, up + home.random.nextGaussian() * 0.05); }
         }
-        ms += 1500;
+        if (!camera) { ms += 1500; return; }
+        for (int i = 0; i < 12; i++) { ms += 125; sense(facing, 0); } // a camera watches pauses and turns too
     }
 }

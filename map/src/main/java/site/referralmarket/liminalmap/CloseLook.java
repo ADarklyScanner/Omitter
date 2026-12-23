@@ -148,10 +148,16 @@ public class CloseLook extends Activity implements SensorEventListener {
         return s;
     }
 
+    private float[] drawn;
+
+    /** Only when it changes, so the screen can come to rest and a screen reader can keep up. */
+    private static void say(TextView v, String s) { if (!s.contentEquals(v.getText())) v.setText(s); }
+
     private void paint() {
-        hold.setText(held ? "Look again" : "Keep this");
-        pitch.setText(silent ? "Silent" : "Sharp");
-        pitch.setContentDescription(silent ? "Silent chirps. Press for sharper ones you can hear" : "Sharp ticks. Press for silent ones");
+        say(hold, held ? "Look again" : "Keep this");
+        say(pitch, silent ? "Silent" : "Sharp");
+        String about = silent ? "Silent chirps. Press for sharper ones you can hear" : "Sharp ticks. Press for silent ones";
+        if (!about.contentEquals(pitch.getContentDescription() == null ? "" : pitch.getContentDescription())) pitch.setContentDescription(about);
         Probe.Echo last = null, first = null;
         StringBuilder b = new StringBuilder();
         for (Probe.Echo e : echoes) {
@@ -166,9 +172,10 @@ public class CloseLook extends Activity implements SensorEventListener {
         else if (last == null) h = "Point the charging port at it and hold still";
         else if (last == first) h = "Something " + far(first.metres) + " ahead";
         else h = "Goes back " + far(last.metres) + ", with something at " + far(first.metres);
-        head.setText(h);
-        list.setText(b);
-        chart.invalidate();
+        say(head, h);
+        say(list, b.toString());
+        if (drawn != loud && (drawn == null || drawn.length + loud.length > 0)) chart.invalidate();
+        drawn = loud;
     }
 
     /** Distances and the curve they came from. No sound. */

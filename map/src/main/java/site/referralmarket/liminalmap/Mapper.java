@@ -202,6 +202,7 @@ final class Mapper {
         shift = clock + 60000;
         walks++;
         began.add(shift);
+        pace.clear();
         pocket = false;
         field = null;
         lately.clear();
@@ -214,15 +215,28 @@ final class Mapper {
     private double eyeX, eyeY; // where the last step ended, as the camera would put it
     private long eyeAt = -99999;
     private boolean eyeKnown;
-    private final List<Double> eyeFirst = new ArrayList<>(); // how high the camera called the first thing it saw, on each walk
-    private final List<Long> began = new ArrayList<>(java.util.Collections.singletonList(Long.MIN_VALUE)); // when each walk did
+    private final List<double[]> pace = new ArrayList<>(); // the camera's last moments, to tell when it is guessing
+    private final List<Double> eyeFirst = new ArrayList<>(); // how high the camera called the first thing it saw, each time it found its place
+    private final List<Long> began = new ArrayList<>(java.util.Collections.singletonList(Long.MIN_VALUE)); // when each time was
 
     private boolean seeing(long ms) { return eyeKnown && ms - eyeAt < 1000; }
 
     private void seen(long ms, double x, double y, double z) {
         if (!eyeKnown) { eyeKnown = true; eyeX = x; eyeY = y; }
-        while (eyeFirst.size() < walks) eyeFirst.add(Double.NaN);
-        if (Double.isNaN(eyeFirst.get(walks - 1))) eyeFirst.set(walks - 1, z);
+        if (!pace.isEmpty() && ms - pace.get(pace.size() - 1)[0] > 700) { // it was lost, and its heights start over
+            pace.clear();
+            began.add(ms);
+            if (Math.hypot(x - eyeX, y - eyeY) > 1.5) { eyeX = x; eyeY = y; eye.clear(); }
+        }
+        pace.add(new double[]{ms, x, y});
+        while (ms - pace.get(0)[0] > Breaks.RECENT) pace.remove(0);
+        if (Breaks.guessing(pace, pace.size() - 1)) {
+            eyeX = x; eyeY = y; eyeAt = -99999;
+            eye.clear();
+            return;
+        }
+        while (eyeFirst.size() < began.size()) eyeFirst.add(Double.NaN);
+        if (Double.isNaN(eyeFirst.get(began.size() - 1))) eyeFirst.set(began.size() - 1, z);
         eyeAt = ms;
         eye.add(new double[]{ms, x, y, z});
         if (eye.size() > 60) eye.remove(0);
@@ -262,7 +276,7 @@ final class Mapper {
     }
 
     /** How high the camera's zero is above the floor: the floor is the flat thing low down that it sees most of. */
-    private double eyeBase(int walk) {
+    private double eyeBase(int walk, double before) {
         double eyeFirstZ = walk < eyeFirst.size() ? eyeFirst.get(walk) : Double.NaN;
         int[] at = new int[200];
         int all = 0;
@@ -274,6 +288,7 @@ final class Mapper {
             }
             if (all > 20000) break; // the first floor is the one to measure from
         }
+        if (all < 200 && !Double.isNaN(before)) return before;
         if (all < 200) return Double.isNaN(eyeFirstZ) ? 0 : HAND - eyeFirstZ;
         int best = 0, most = 0;
         for (int k = 1; k < 60 - 10; k++) { // anything half a metre or more below the hand
@@ -530,8 +545,8 @@ final class Mapper {
         place(readings);
         for (List<Heard> list : strengths.values()) place(list);
         place(knocks);
-        base = new double[walks];
-        for (int i = 0; i < walks; i++) base[i] = eyeBase(i);
+        base = new double[began.size()];
+        for (int i = 0; i < base.length; i++) base[i] = eyeBase(i, i == 0 ? Double.NaN : base[i - 1]);
     }
 
     private double[] base = {0};

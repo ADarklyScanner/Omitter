@@ -49,6 +49,9 @@ final class Senses implements SensorEventListener {
     volatile String eyeTrouble = "";
     private volatile boolean waiting; // for the camera to find its place, so the walk is followed from its first step
     private long waitUntil, eyeSaid;
+    private float eyeX, eyeY; // and from its idea of here, once it has been lost
+    private float[] lastPlace = {0, 0, 0};
+    private boolean found;
     private double eyeTurn; // from the camera's idea of ahead to the turn sensor's
     private double swing;   // what the turn sensor has drifted since
     private boolean swung;
@@ -94,8 +97,21 @@ final class Senses implements SensorEventListener {
         eye = !camera ? null : new Eye(context, new Eye.Listener() {
             @Override public void pose(long ms, float[] place, float[] to) { handler.post(() -> placed(ms, place, to)); }
             @Override public void points(long ms, float[] points) { handler.post(() -> { if (on && swung) listener.line(Mapper.shape(ms - started, ahead(points))); }); }
-            @Override public void state(boolean sees, String trouble) { seeing = sees; eyeTrouble = trouble; }
+            @Override public void state(boolean sees, String trouble) {
+                if (seeing && !sees) handler.post(() -> { if (on && swung && !pocket && !hidden) lost(); });
+                seeing = sees;
+                eyeTrouble = trouble;
+            }
         });
+    }
+
+    volatile boolean astray; // the camera had its place and lost it
+
+    /** Said with a buzz, because nobody is looking at the screen while they walk. */
+    private void lost() {
+        astray = found = true;
+        android.os.Vibrator v = context.getSystemService(android.os.Vibrator.class);
+        if (v != null && v.hasVibrator()) v.vibrate(android.os.VibrationEffect.createWaveform(new long[]{0, 120, 90, 120}, -1));
     }
 
     private void tell() { listener.state(deaf, pocket, unsure); }
@@ -177,13 +193,26 @@ final class Senses implements SensorEventListener {
         float[] mine = aimAt(ms);
         if (mine != null && Math.hypot(mine[0], mine[1]) > 0.3 && Math.hypot(to[0], to[1]) > 0.3) {
             double off = Math.IEEEremainder(Math.atan2(to[1], to[0]) + eyeTurn - Math.atan2(mine[1], mine[0]), 2 * Math.PI);
+            if (found) { // back after being lost: if it came back turned, it came back in the wrong place too
+                found = false;
+                float[] now = ahead(place);
+                listener.line(String.format(java.util.Locale.US, "B\t%d\tlost\t%.0f\t%.2f\t%.2f\t%.2f", ms - started, Math.toDegrees(off), now[0] - lastPlace[0], now[1] - lastPlace[1], now[2] - lastPlace[2]));
+                if (Math.abs(off) > Math.toRadians(8)) {
+                    eyeTurn -= off;
+                    off = 0;
+                    eyeX = eyeY = 0;
+                    now = ahead(place);
+                    eyeX = lastPlace[0] - now[0]; // go on from where it was last sure
+                    eyeY = lastPlace[1] - now[1];
+                }
+            }
             if (swung) swing += off * 0.05; else eyeTurn = -off;
             swung = true;
             waiting = false;
         }
         if (!swung || ms - eyeSaid < 100) return;
         eyeSaid = ms;
-        float[] at = ahead(place);
+        float[] at = lastPlace = ahead(place);
         listener.line(Mapper.camera(ms - started, at[0], at[1], at[2]));
     }
 

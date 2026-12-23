@@ -354,7 +354,7 @@ public class MainActivity extends Activity {
     private void stop() {
         Session.current.stop(file -> {
             File kept = file == null ? null : Maps.keep(getApplicationContext(), file, adding);
-            if (kept != null) showing = kept;
+            if (kept != null) { showing = kept; broken(kept, false); }
             else toast(file == null ? "Nothing was mapped" : "Couldn't save this walk");
             if (kept == null) open(showing);
             if (front) refresh();
@@ -473,10 +473,30 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Close", null).show();
     }
 
+    /** Offers to take a walk apart where the camera lost its place. */
+    private void broken(File f, boolean asked) {
+        new Thread(() -> {
+            int n = Maps.pieces(f).size();
+            handler.post(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                if (n == 0) { if (asked) toast("No place to split this one"); return; }
+                new AlertDialog.Builder(this).setTitle("The camera lost its place")
+                        .setMessage((n == 1 ? "Only one part of this walk is good enough to be a map." : n + " parts of this walk don't line up with each other, but each makes a map of its own.")
+                                + " The whole walk stays in Maps too.")
+                        .setNegativeButton("Leave it", null)
+                        .setPositiveButton(n == 1 ? "Keep the good part" : "Split into " + n, (d, w) -> new Thread(() -> {
+                            List<File> made = Maps.split(getApplicationContext(), f);
+                            handler.post(() -> { if (made.isEmpty()) toast("Couldn't split it"); else if (!walking() && !isDestroyed()) open(made.get(0)); });
+                        }).start()).show();
+            });
+        }).start();
+    }
+
     private void change() {
         File f = showing;
         new AlertDialog.Builder(this).setTitle(Maps.name(this, f))
-                .setItems(new String[]{"Rename", "Save a backup", "Delete"}, (d, i) -> {
+                .setItems(new String[]{"Rename", "Save a backup", "Delete", "Split where the camera got lost"}, (d, i) -> {
+                    if (i == 3) broken(f, true);
                     if (i == 0) rename(f);
                     if (i == 1) {
                         copying = f;

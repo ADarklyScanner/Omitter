@@ -130,7 +130,7 @@ final class Session {
         if (pocket) return "In your pocket. Chirps are off, still mapping";
         if (s.waiting()) return s.eyeTrouble.isEmpty() ? "Starting the camera" : s.eyeTrouble;
         if (deaf) return "Can't hear its own chirps. Is something covering the bottom edge?";
-        if (s.usesCamera() && !s.seeing && !s.eyeTrouble.isEmpty()) return s.eyeTrouble;
+        if (s.usesCamera() && !s.seeing && !s.eyeTrouble.isEmpty()) return s.eyeTrouble + (s.astray ? "\nGo back to where you just were and look around slowly" : "");
         if (tilted) return "The magnetic sensor is off. Wave the phone in a figure 8";
         Mapper.Picture p = picture;
         if (p.steps == 0) return p.echoes < 20 ? "Point the bottom edge at the walls" : "Good. Now walk, and stop every few steps to point around";

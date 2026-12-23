@@ -349,16 +349,10 @@ final class MapView extends View {
             double up = (v[i + 2] - 1.1 - cz) * cosT / sinT; // higher looks further away
             double wx = v[i] + up * sinY, wy = v[i + 1] + up * cosY;
             float x = (float) (wx * co + wy * si), y = (float) (wy * co - wx * si);
-            boolean once = v[i + 4] < 1.5f / Mapper.SURE && most > 1.5f / Mapper.SURE; // hollow where nothing has backed it up yet
-            paint.setColor(Look.ramp(ramp, (v[i + 3] - low) / Math.max(1e-6f, high - low)) & 0xFFFFFF | (once ? 70 : (int) (130 + 115 * v[i + 4])) << 24);
+            boolean once = v[i + 4] < 1.5f / Mapper.SURE && most > 1.5f / Mapper.SURE; // paler where nothing has backed it up yet
+            paint.setColor(Look.ramp(ramp, (v[i + 3] - low) / Math.max(1e-6f, high - low)) & 0xFFFFFF | (once ? 105 : (int) (130 + 115 * v[i + 4])) << 24);
             paint.setStyle(Paint.Style.FILL);
             c.drawRect(x - half, y - half, x + half, y + half, paint);
-            if (!once) continue;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(half * 0.16f);
-            paint.setColor(paint.getColor() & 0xFFFFFF | 200 << 24);
-            float in = half * 0.8f;
-            c.drawRect(x - in, y - in, x + in, y + in, paint);
         }
         paint.setAntiAlias(true);
         c.restore();
@@ -451,14 +445,13 @@ final class MapView extends View {
     /** Where the phone was tapped on a wall. */
     private void taps(Canvas c) {
         float[] v = picture.taps;
-        paint.setColor(0xFFFFC94A);
-        paint.setStrokeWidth(Look.dp(getContext(), 2));
+        paint.setStyle(Paint.Style.FILL);
         for (int i = 0; i + 2 < v.length; i += 3) {
             float x = sx(v[i], v[i + 1]), y = sy(v[i], v[i + 1], v[i + 2]);
-            paint.setStyle(Paint.Style.STROKE);
-            c.drawLine(x, y, x, sy(v[i], v[i + 1], v[i + 2] - 1.2), paint);
-            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xB30B0714);
             c.drawCircle(x, y, Look.dp(getContext(), 4), paint);
+            paint.setColor(0xFFFFC94A);
+            c.drawCircle(x, y, Look.dp(getContext(), 2.5f), paint);
         }
     }
 

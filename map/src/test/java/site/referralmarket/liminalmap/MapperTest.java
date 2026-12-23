@@ -468,6 +468,67 @@ public class MapperTest {
         assertEquals(0, Here.tell(new Mapper.Picture(), 0, 0, 1).length);
     }
 
+    /** The same walk, with a camera that goes wild for a few seconds, is gone for a while, and comes back turned, moved and too high. */
+    private static java.util.List<String> lost(Walk w, long at) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        double c = Math.cos(0.8), s = Math.sin(0.8);
+        for (String l : w.lines) {
+            String[] p = l.split("\t", -1);
+            long ms = p.length > 1 && p[1].matches("\\d+") ? Long.parseLong(p[1]) : 0;
+            if (ms > at + 3000 && ms < at + 9000 && "CG".contains(p[0])) continue;
+            if (p[0].equals("C") && ms > at) {
+                double x = Double.parseDouble(p[2]), y = Double.parseDouble(p[3]), wild = Math.max(0, 3000 - ms + at) / 1000.0;
+                l = ms <= at + 3000 ? Mapper.camera(ms, (float) (x + (3 - wild) * 3), (float) y, Float.parseFloat(p[4]))
+                        : Mapper.camera(ms, (float) (x * c - y * s + 4), (float) (x * s + y * c - 1), Float.parseFloat(p[4]) + 0.4f);
+            } else if (p[0].equals("G") && ms > at) {
+                if (ms <= at + 3000) continue;
+                String[] g = p[2].split(" ");
+                float[] f = new float[g.length];
+                for (int i = 0; i + 2 < g.length; i += 3) {
+                    double x = Integer.parseInt(g[i]) / 100.0, y = Integer.parseInt(g[i + 1]) / 100.0;
+                    f[i] = (float) (x * c - y * s + 4); f[i + 1] = (float) (x * s + y * c - 1); f[i + 2] = Integer.parseInt(g[i + 2]) / 100f + 0.4f;
+                }
+                l = Mapper.shape(ms, f);
+            }
+            out.add(l);
+        }
+        return out;
+    }
+
+    private static Breaks breaks(java.util.List<String> lines) {
+        Breaks b = new Breaks();
+        for (String l : lines) b.line(l);
+        return b;
+    }
+
+    @Test public void aWalkComesApartWhereTheCameraGotLost() {
+        for (int room = 0; room < 3; room++) {
+            Walk w = furnished(room, 0);
+            assertEquals("a good walk stays whole", 0, breaks(w.lines).pieces().size());
+            long end = 0;
+            for (String l : w.lines) if (l.startsWith("C")) end = Long.parseLong(l.split("\t")[1]);
+            java.util.List<String> bad = lost(w, end / 2);
+            java.util.List<long[]> pieces = breaks(bad).pieces();
+            assertEquals(2, pieces.size());
+            assertEquals(end / 2.0, pieces.get(0)[1], 2000);
+            assertEquals(end / 2.0 + 9000, pieces.get(1)[0], 2000);
+            for (long[] piece : pieces) {
+                java.util.List<String> part = new java.util.ArrayList<>();
+                for (String l : bad) if (Breaks.in(l, piece)) part.add(l);
+                Mapper.Picture p = map(part).picture(true);
+                assertTrue("size " + p.room.size[0], p.room.size[0] < 6.5);
+                assertTrue(p.walls.length > 400);
+            }
+            Mapper.Picture whole = map(bad).picture(true); // even unsplit, the wild part is no walking and the floor stays level
+            float far = 0;
+            for (int i = 0; i < whole.path.length; i += 3) far = Math.max(far, Math.max(Math.abs(whole.path[i]), Math.abs(whole.path[i + 1])));
+            assertTrue("went " + far, far < 8);
+            int low = 0, all = 0;
+            for (int i = 2; i < whole.ground.length; i += 3) { all++; if (Math.abs(whole.ground[i]) < 0.15) low++; }
+            assertTrue("level floor " + low + " of " + all, low > all * 0.9);
+        }
+    }
+
     @Test public void brokenLinesAreSkipped() {
         Mapper m = new Mapper();
         for (String l : new String[]{"", "S", "S\tx\t1\t1", "E\t1\t1\t0\t0\t5\t!!", "M\t1\t1", "W", "D\t1\tWi-Fi\taa\t-40", "Q\t9", "E\t1\t1\t0\t0\t5\tAAAA"}) m.line(l);

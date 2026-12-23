@@ -42,13 +42,15 @@ Other rooms and phones may do worse. Don't use it for measurements you're going 
 
 **Walls.** Sonar reaches about 5 meters and mostly sees hard surfaces that face the phone, around hand height. Curtains, sofas and open doorways leave gaps. A gap doesn't mean there's no wall.
 
+**When the camera gets lost.** It can come back turned, moved and at the wrong height, and it doesn't say so. The app watches for gaps and impossible speeds and offers to split the walk there. A slow slip can still get past it.
+
 **Without the camera.** Position is worked out from your steps, the motion sensors and the echoes, and the error grows as you walk. Repeated laps should pull it back. So far that has only been shown in simulation.
 
 **Corners.** A stepped corner or a slanted wall between narrow faces bounces sound away from the phone, and curtains soak it up. Expect one straight line where there are several short ones, or nothing.
 
 **Merging.** Two maps are merged only when their walls fit one way clearly better than any other. It needs the camera on and about 100 feet of walking in each. Rooms built exactly alike, such as two hotel rooms, can be taken for the same one if the map has no Wi-Fi readings to tell them apart. The maps you started with are kept.
 
-**Hollow squares** were passed once. Treat them as a first guess.
+**Paler squares** were passed once. Treat them as a first guess.
 
 ## Close look
 

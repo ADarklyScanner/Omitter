@@ -116,6 +116,7 @@ tap('Maps'); shot('14-maps'); check('change', tap('Change this one')); check('re
 adb('shell', 'input', 'text', 'Kitchen'); time.sleep(1); shot('15-rename'); tap('Save'); check('renamed', says('Kitchen', 5))
 adb('shell', 'am', 'force-stop', APP); opened()
 check('there after closing', says('Kitchen', 20) and says('in 2 walks', 10)); shot('16-reopened')
+tap('Maps'); tap('Change this one'); check('nothing to split', tap('Split where the camera got lost', wait=1) and 'Delete' not in screen())
 tap('Maps'); tap('Change this one'); check('backup', tap('Save a backup', wait=6)); shot('16a-backup')
 for word in ('SAVE', 'Save'):
     if tap(word, wait=6): break

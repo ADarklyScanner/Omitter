@@ -100,6 +100,32 @@ final class Maps {
         return m.picture(true);
     }
 
+    /** Makes a map of each stretch between the places the camera got lost, and keeps the whole walk too. The longest comes first. */
+    static List<File> split(Context c, File whole) {
+        List<File> made = new ArrayList<>();
+        List<long[]> pieces = pieces(whole);
+        long at = System.currentTimeMillis();
+        for (int i = 0; i < pieces.size(); i++) {
+            long[] piece = pieces.get(i);
+            File part = new File(c.getCacheDir(), "splitting.gz"), to = new File(folder(c), at + i + ".gz");
+            IOException[] failed = {null};
+            try (Writer out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(part)), StandardCharsets.UTF_8)) {
+                Lines.read(new FileInputStream(whole), line -> { try { if (Breaks.in(line, piece)) out.write(line + "\n"); } catch (IOException e) { failed[0] = e; } });
+            } catch (IOException e) { failed[0] = e; }
+            if (failed[0] != null || !part.renameTo(to)) { part.delete(); continue; }
+            rename(c, to, name(c, whole) + ", part " + (i + 1));
+            made.add(to);
+        }
+        made.sort((a, b) -> Long.compare(b.length(), a.length()));
+        return made;
+    }
+
+    static List<long[]> pieces(File f) {
+        Breaks b = new Breaks();
+        try { Lines.read(new FileInputStream(f), b::line); } catch (IOException e) { return new ArrayList<>(); }
+        return b.pieces();
+    }
+
     /** Adds a map from a file. Null when there is no map in it. */
     static File bring(Context c, InputStream from, String name) {
         File part = new File(c.getCacheDir(), "bringing.gz");
