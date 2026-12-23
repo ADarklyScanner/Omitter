@@ -12,7 +12,7 @@ import android.widget.TextView;
 
 /** Deep teal and gold. */
 final class Look {
-    static final int TEAL = 0xFF0B6E6E, CARD = 0xE60A3A3A, GOLD = 0xFFD9B66F, CREAM = 0xFFF4ECD8;
+    static final int TEAL = 0xFF0B6E6E, CARD = 0xFF0F4747, GOLD = 0xFFD9B66F, CREAM = 0xFFF4ECD8;
     static final int GREEN = 0xFF3FD18B, AMBER = 0xFFF0B443, RED = 0xFFE5534B, GREY = 0xFF6F8583;
 
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }

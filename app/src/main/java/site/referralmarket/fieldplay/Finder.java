@@ -67,13 +67,13 @@ final class Finder {
         verdict = "";
         report.setLength(0);
         report.append("Looking for: ").append((which == MANUAL ? "what you noticed" : watcher.signals.get(which).name)).append('\n');
-        compare("Everything", cause, (with, blank) -> {
+        compare("First pass", cause, (with, blank) -> {
             if (!Rules.convincing(with, blank)) {
                 verdict = Rules.result(with, blank, -1, -1, TRIALS);
                 finish(verdict);
                 return;
             }
-            compare("Everything, second pass", cause, (again, quiet) -> {
+            compare("Second pass", cause, (again, quiet) -> {
                 verdict = Rules.result(with, blank, again, quiet, TRIALS);
                 linked = Rules.convincing(again, quiet);
                 if (linked && !quick) trim(0); else finish(verdict);

@@ -180,7 +180,8 @@ public class MainActivity extends Activity {
     /** Things that come and go: what is running, and hardware that is plugged in. */
     private void paintExtras() {
         Config live = engine.current();
-        String now = finder.running() || sweep.running() ? "Testing" : live.mask == 0 && config.mask == 0 ? "" : "Running: " + config.names();
+        String now = finder.running() || sweep.running() ? "" : live.mask == 0 && config.mask == 0 ? "" : "Running: " + config.names();
+        paintAll();
         put(running, now);
         put(homeCard, !watcher.running() ? "Not watching" : "Watching for " + minutes(SystemClock.elapsedRealtime() - watchStarted)
                 + ", " + sessionChanges + (sessionChanges == 1 ? " change" : " changes") + (latest.isEmpty() ? "" : "\n" + latest));
@@ -222,7 +223,6 @@ public class MainActivity extends Activity {
         watcher.stop();
         startWatching();
         scanning = true;
-        allButton.setText("Stop all");
         handler.postDelayed(scanDone, SCAN_MS);
         showStatus("Full scan, about " + SCAN_MS / 1000 + " s");
     }
@@ -231,7 +231,6 @@ public class MainActivity extends Activity {
 
     private void showNew() {
         scanning = false;
-        allButton.setText(config.mask != 0 ? "Stop all" : "Start all");
         showStatus("");
         devices.showNew();
     }
@@ -559,14 +558,15 @@ public class MainActivity extends Activity {
         }
         toggle(root, "Show every signal", false, on -> { showAll = on; paintSignals(); });
 
-        root.addView(Look.heading(this, "Changes"));
+        anchors[0] = Look.heading(this, "Changes");
+        root.addView(anchors[0]);
         row = row(root);
         half(row, "Test a change", this::showChanges);
         half(row, "Sweep", this::startSweep);
         changeRows = new LinearLayout(this);
         changeRows.setOrientation(LinearLayout.VERTICAL);
         root.addView(changeRows, new LinearLayout.LayoutParams(-1, -2));
-        toggle(root, "Test changes automatically", true, on -> {
+        anchors[1] = toggle(root, "Test changes automatically", true, on -> {
             autoCheck = on;
             if (!on && autoTesting()) { stopTest(); changedSettings(); }
             renderLog();
@@ -604,7 +604,7 @@ public class MainActivity extends Activity {
         root = panels[3];
         Button scan = Look.main(this, "Full scan");
         scan.setOnClickListener(v -> fullScan());
-        root.addView(scan, wide(0));
+        root.addView(scan, wide());
         devicesButton = button(root, "Devices heard: 0", () -> devices.showAll());
         button(root, "Warmer / colder finder", () -> devices.chooseSeek());
 
@@ -637,8 +637,7 @@ public class MainActivity extends Activity {
         LinearLayout always = row(page);
         allButton = Look.main(this, "Start all");
         allButton.setOnClickListener(v -> {
-            if (config.mask != 0 || finder.running() || sweep.running() || hunting != null || seeking != null || scanning) stopAll();
-            else startAll();
+            if (busy()) stopAll(); else startAll();
         });
         always.addView(allButton, Look.cell(this, 0, 1));
         markButton = Look.main(this, "It happened");
@@ -655,14 +654,29 @@ public class MainActivity extends Activity {
             tabButtons[i].setOnClickListener(v -> showTab(tab));
             tabBar.addView(tabButtons[i], new LinearLayout.LayoutParams(0, -2, 1));
         }
+        panels[2].addOnLayoutChangeListener((v, l, t, right, b, ol, ot, or, ob) -> holdStill());
         showTab(0);
         setContentView(page);
     }
 
-    private LinearLayout.LayoutParams wide(int extra) {
+    private final View[] anchors = new View[2];
+    private final int[] anchorTops = new int[2];
+
+    /** Rows come and go on this tab. What is being looked at must not move because of it. */
+    private void holdStill() {
+        int at = scroll.getScrollY(), shift = 0;
+        for (int i = 0; i < anchors.length; i++) {
+            int top = anchors[i].getTop();
+            if (at > 0 && anchorTops[i] < at + scroll.getHeight()) shift = top - anchorTops[i];
+            anchorTops[i] = top;
+        }
+        if (shift != 0 && panels[2].getVisibility() == View.VISIBLE) scroll.scrollBy(0, shift);
+    }
+
+    private LinearLayout.LayoutParams wide() {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         int gap = Look.dp(this, 4);
-        p.setMargins(gap, gap + extra, gap, gap);
+        p.setMargins(gap, gap, gap, gap);
         return p;
     }
 
@@ -671,7 +685,7 @@ public class MainActivity extends Activity {
     private Switch toggle(LinearLayout root, String label, boolean on, Flip flip) {
         Switch s = Look.toggle(this, label, on);
         s.setOnClickListener(v -> flip.to(s.isChecked()));
-        root.addView(s, wide(0));
+        root.addView(s, wide());
         return s;
     }
 
@@ -710,7 +724,7 @@ public class MainActivity extends Activity {
     private Button button(LinearLayout root, String label, Runnable action) {
         Button b = Look.button(this, label);
         b.setOnClickListener(v -> action.run());
-        root.addView(b, wide(0));
+        root.addView(b, wide());
         return b;
     }
 
@@ -835,7 +849,6 @@ public class MainActivity extends Activity {
         engine.stop();
         if (testing != null) { testing.verdict = atOnce(testing); testing = null; renderLog(); }
         for (int i = 0; i < buttons.length; i++) paint(i);
-        allButton.setText("Start all");
         showStatus("");
         keepScreenOn();
     }
@@ -1031,7 +1044,6 @@ public class MainActivity extends Activity {
         } catch (RuntimeException e) {
             toast("No sound for this, watch the screen");
         }
-        allButton.setText("Stop all");
         seekTick.run();
         keepScreenOn();
     }
@@ -1136,12 +1148,20 @@ public class MainActivity extends Activity {
                 text.isEmpty() ? -1 : finder.running() ? finder.progress() : sweep.running() ? sweep.progress() : -1);
     }
 
+    /** Something is going on that Stop all would end. */
+    private boolean busy() {
+        return config.mask != 0 || finder.running() || sweep.running() || hunting != null || seeking != null || scanning;
+    }
+
+    private void paintAll() { put(allButton, busy() ? "Stop all" : "Start all"); }
+
     /** The box over everything. done is 0 to 1, or -1 for no bar. */
     private void say(String text, double done) {
         put(status, text);
         statusBox.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         progress.setVisibility(done < 0 ? View.GONE : View.VISIBLE);
         if (done >= 0) progress.setProgress((int) Math.round(done * 1000));
+        paintAll();
     }
 
     /** Slow or environmental readings cannot be judged in a few seconds, and copies repeat another signal. */
@@ -1218,7 +1238,7 @@ public class MainActivity extends Activity {
             row.setPadding(Look.dp(this, 14), Look.dp(this, 10), Look.dp(this, 14), Look.dp(this, 10));
             Look.press(this, row, Look.CARD, 0, 0);
             row.setOnClickListener(v -> choose(c));
-            changeRows.addView(row, wide(0));
+            changeRows.addView(row, wide());
         }
         Change.save(this, "changes.tsv", changes, watcher.signals);
     }
@@ -1229,7 +1249,6 @@ public class MainActivity extends Activity {
         finder.cancel();
         handler.removeCallbacks(timeUp);
         sweep.start(config);
-        allButton.setText("Stop all");
         keepScreenOn();
     }
 
@@ -1291,7 +1310,6 @@ public class MainActivity extends Activity {
             graph.clear();
             showTab(2);
         }
-        allButton.setText("Stop all");
         huntTick.run();
         keepScreenOn();
     }
@@ -1595,7 +1613,7 @@ public class MainActivity extends Activity {
 
     private void paint(int mode) {
         boolean on = config.has(mode);
-        if (allButton != null) allButton.setText(config.mask != 0 ? "Stop all" : "Start all");
+        if (allButton != null) paintAll();
         buttons[mode].setText(Config.NAMES[mode] + (on ? "\nOn" : "\nOff"));
         buttons[mode].setTextColor(on ? Look.CREAM : 0xFFC9D9D4);
         Look.press(this, buttons[mode], on ? Look.TEAL : Look.CARD, Look.GOLD, on ? 1.5f : 0);

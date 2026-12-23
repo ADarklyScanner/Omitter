@@ -24,7 +24,7 @@ def press(label, expect=None, lacks=None, name=None, **how):
     return text
 
 def checked(label):
-    at = re.search(r'text="%s"[^>]*?checked="(\w+)"' % label, screen())
+    at = re.search(r'text="%s[^"]*"[^>]*?checked="(\w+)"' % label, screen())
     return at and at.group(1) == 'true'
 
 def switch(label):
