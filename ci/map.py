@@ -1,5 +1,5 @@
 """Uses the map on a virtual phone the way a person would, and fails on any crash or dead button."""
-import io, subprocess, sys, time, zipfile
+import io, re, subprocess, sys, time, zipfile
 
 from PIL import Image
 
@@ -7,6 +7,7 @@ import phone
 from phone import APK, APP, adb, back, crashes, launch, screen, sensor, shot, tap
 
 bad = []
+LAYERS = ['All signals', 'Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell', 'One device']
 
 def check(what, ok):
     print('check:', what, 'ok' if ok else 'FAILED')
@@ -16,6 +17,23 @@ def says(words, wait=15):
     for look in range(wait):
         if words in screen(): return True
         time.sleep(1)
+    return False
+
+def picked(label):
+    return re.search(r'<node[^>]*text="%s"[^>]*selected="true"' % re.escape(label), screen()) is not None
+
+def pick(label):
+    """Presses a button in the row of layers, sliding the row along until it shows."""
+    for go in range(12):
+        row = [t for t in phone.spots() if t[0] in LAYERS and t[2] > 1200]
+        for text, x1, y1, x2, y2 in row:
+            if text == label and x2 - x1 > 90:
+                adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(2)
+                return label == 'One device' or picked(label)
+        if not row: return False
+        y = str((row[0][2] + row[0][4]) // 2)
+        on = LAYERS.index(label) > LAYERS.index(row[0][0])
+        adb('shell', 'input', 'swipe', *(('800', y, '350', y) if on else ('350', y, '800', y)), '400'); time.sleep(1)
     return False
 
 def settle():
@@ -41,12 +59,20 @@ adb('logcat', '-c')
 check('opens from the first screen', opened())
 settle()
 check('example opens', says('ft walked', 40)); shot('1-example')
-for layer in ('Electric hum', 'Sound', 'Sound too high to hear', 'All signals', 'Wi-Fi', 'Bluetooth', 'Cell'):
-    tap('Showing'); check('layer ' + layer, tap(layer, wait=2) and says('Showing: ' + layer, 5)); shot('2-' + layer.replace(' ', '-'))
-tap('Showing'); tap('One device'); shot('3-devices')
-check('one device', tap('Home router', wait=4) and says('Showing: Home router', 5)); shot('4-router')
+for layer in ('All signals', 'Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell'):
+    check('layer ' + layer, pick(layer)); shot('2-' + layer.replace(' ', '-'))
+pick('One device'); shot('3-devices')
+check('one device', tap('Home router', wait=4) and picked('One device')); shot('4-router')
+pick('All signals')
+for view in ('Top', 'Side', 'Angle'): check('view ' + view, tap(view, wait=3)); shot('5-' + view)
 adb('shell', 'input', 'swipe', '540', '1200', '850', '700', '500'); time.sleep(1); shot('5-turned')
-tap('Showing'); tap('Magnetic field')
+tap('Top', wait=3)
+for at in ((540, 900), (400, 1000), (640, 760), (540, 1200)):
+    adb('shell', 'input', 'tap', *map(str, at)); time.sleep(2)
+    if 'Walked over' in screen(): break
+check('a spot tells what is there', 'Walked over' in screen() and 'Nearest wall' in screen()); shot('5-spot')
+tap('Walked over'); check('and goes away', 'Walked over' not in screen())
+tap('Angle'); pick('Magnetic')
 tap('More'); check('how to', tap('How to walk a map') and says('charging port', 5)); shot('6-how-to'); tap('Close')
 tap('More'); tap('Chirps'); check('chirps', tap('Audible') is True); tap('More'); check('chirps kept', says('Chirps: audible', 5)); shot('7-more'); back()
 
@@ -54,7 +80,7 @@ sensor('proximity', '1')
 check('start', tap('Start walking', wait=4)); check('how to comes first', says('charging port', 5)); tap('Start', wait=3)
 check('asks about the camera', says('Follow the room by camera', 5)); shot('8a-camera'); tap('Without it', wait=12)
 shot('8-walking')
-check('lists everything it records', all(w in screen() for w in ('Echoes', 'Wall taps', 'Magnetic', 'Hum', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell')))
+listed = screen(); check('lists everything it records', all(w in listed for w in ('Echoes', 'Wall taps', 'Magnetic', 'Hum', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell')))
 check('says it hears nothing here', says("Can't hear its own chirps") or says('Point the bottom edge', 2))
 walk(14); time.sleep(2); shot('9-walked')
 stepped = 'ft walked' in screen() or 'hear its own' in screen(); check('walking screen alive', stepped)

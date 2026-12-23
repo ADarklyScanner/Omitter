@@ -1,6 +1,6 @@
-# What these apps can and can't tell you
+# What Omitter can and can't tell you
 
-## Don't use them for
+## Don't use it for
 
 - **Electrical safety.** A quiet reading doesn't mean a wire is dead or a wall is safe to drill.
 - **Microwave leaks.** The phone has nothing that can measure them.
@@ -8,7 +8,7 @@
 - **Proving nobody is tracking you.** A tracker that is off, quiet or using another kind of radio won't show up.
 - **Paranormal evidence.** An unexplained change is only unexplained.
 
-## The cause test (Liminal)
+## The cause test
 
 **What it does.** Six tries with the outputs on and six with everything off, shuffled. To pass, the change has to happen in at least 4 of the 6 "on" tries and at least 3 more times than in the "off" tries. Then it has to pass a second time. Only then does it say *Linked*. The two rounds take about four minutes.
 
@@ -31,7 +31,7 @@ So *No link found* and *Unclear* don't rule a cause out. These figures are calcu
 
 **Too slow to test.** Some readings change too slowly to be tested this way. The app says so.
 
-## The map (Liminal Map)
+## The map
 
 **Accuracy so far.** One phone, one room, with the camera on:
 
@@ -43,6 +43,12 @@ Other rooms and phones may do worse. Don't use it for measurements you're going 
 **Walls.** Sonar reaches about 5 meters and mostly sees hard surfaces that face the phone, around hand height. Curtains, sofas and open doorways leave gaps. A gap doesn't mean there's no wall.
 
 **Without the camera.** Position is worked out from your steps, the motion sensors and the echoes, and the error grows as you walk. Repeated laps should pull it back. So far that has only been shown in simulation.
+
+**Corners.** A stepped corner or a slanted wall between narrow faces bounces sound away from the phone, and curtains soak it up. Expect one straight line where there are several short ones, or nothing.
+
+**Merging.** Two maps are merged only when their walls fit one way clearly better than any other. It needs the camera on and about 100 feet of walking in each. Rooms built exactly alike, such as two hotel rooms, can be taken for the same one if the map has no Wi-Fi readings to tell them apart. The maps you started with are kept.
+
+**Hollow squares** were passed once. Treat them as a first guess.
 
 ## What each layer means
 

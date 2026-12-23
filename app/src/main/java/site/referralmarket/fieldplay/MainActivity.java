@@ -51,6 +51,8 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -87,7 +89,9 @@ public class MainActivity extends Activity {
     private ImageView preview;
     private LinearLayout radioBox;
     private TextView running;
-    private boolean keep, leavingForDriver, thrifting, tooHot;
+    private boolean keep, thrifting, tooHot;
+    private boolean leaving; // for another app that comes straight back, so nothing stops
+    private boolean replaced; // what is in memory is out of date and must not be saved
     private long lastTouch;
     private Config thriftConfig;
     private String thriftName = "", notAllowed = "";
@@ -102,7 +106,7 @@ public class MainActivity extends Activity {
     private TextView homeCard;
     private LinearLayout statusBox, changeRows;
     private ProgressBar progress;
-    private static final int SCAN_MS = 45000;
+    private static final int SCAN_MS = 45000, EXPORT = 6, IMPORT = 7;
     private static final String[] SENSES = {Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_SCAN,
             Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
     private Known known;
@@ -212,6 +216,7 @@ public class MainActivity extends Activity {
     }
 
     private void saveHistory() {
+        if (replaced) return;
         for (Watcher.Device d : watcher.found.values()) history.heard(d);
         history.save();
     }
@@ -383,8 +388,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() {
         saveHistory();
-        settings().edit().putInt("sensitivity", Math.round(watcher.sensitivity * 10)).apply();
-        if (!leavingForDriver) {
+        if (!replaced) settings().edit().putInt("sensitivity", Math.round(watcher.sensitivity * 10)).apply();
+        if (!leaving) {
             eye.stop(); // Android does not allow the camera from behind
             if (!keep) stopEverything();
         }
@@ -621,6 +626,10 @@ public class MainActivity extends Activity {
         toggle(root, "Keep sound clips", false, on -> clips.on = on);
         slider(root, 50, settings().getInt("sensitivity", 20), p -> watcher.sensitivity = Math.max(1, p) / 10f, () -> "Sensitivity: " + watcher.sensitivity);
         root.addView(Look.heading(this, "Saved"));
+        row = row(root);
+        half(row, "Export all", () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").putExtra(Intent.EXTRA_TITLE,
+                "Omitter " + new SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(new Date()) + ".zip"), EXPORT));
+        half(row, "Import", () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), IMPORT));
         row = row(root);
         half(row, "Share log", this::shareLog);
         half(row, "Clear log", this::confirmClear);
@@ -1449,6 +1458,56 @@ public class MainActivity extends Activity {
         if (!log.add(line)) toast("Could not save the log");
     }
 
+    /** Opens Android's own file screen. */
+    private void pick(Intent what, int request) {
+        leaving = true;
+        try {
+            startActivityForResult(what.addCategory(Intent.CATEGORY_OPENABLE), request);
+        } catch (ActivityNotFoundException e) {
+            leaving = false;
+            toast("This phone has no file picker");
+        }
+    }
+
+    private void exportTo(Uri file) {
+        saveHistory();
+        known.save();
+        recorder.flush();
+        AlertDialog busy = new AlertDialog.Builder(this).setMessage("Exporting").setCancelable(false).show();
+        String version = version();
+        new Thread(() -> {
+            String said;
+            try (OutputStream out = getContentResolver().openOutputStream(file)) {
+                Backup.write(this, out, version);
+                said = "Exported";
+            } catch (IOException | RuntimeException e) {
+                said = "Export failed: " + e.getMessage();
+            }
+            String last = said;
+            handler.post(() -> { busy.dismiss(); toast(last); });
+        }).start();
+    }
+
+    private void importFrom(Uri file) {
+        stopEverything();
+        AlertDialog busy = new AlertDialog.Builder(this).setMessage("Importing").setCancelable(false).show();
+        replaced = true;
+        new Thread(() -> {
+            String wrong = null;
+            try (InputStream in = getContentResolver().openInputStream(file)) {
+                Backup.read(this, in);
+            } catch (IOException | RuntimeException e) {
+                wrong = String.valueOf(e.getMessage());
+            }
+            String why = wrong;
+            handler.post(() -> {
+                busy.dismiss();
+                toast(why == null ? "Imported" : "Import failed: " + why);
+                if (why == null) recreate(); else replaced = false;
+            });
+        }).start();
+    }
+
     private void confirmClear() {
         new AlertDialog.Builder(this)
                 .setTitle("Clear log?")
@@ -1581,10 +1640,10 @@ public class MainActivity extends Activity {
     private void toggleRadio() {
         if (radio.running()) { radio.stop(); paintExtras(); return; }
         try {
-            leavingForDriver = true;
+            leaving = true;
             startActivityForResult(Radio.driver(), 3);
         } catch (ActivityNotFoundException e) {
-            leavingForDriver = false;
+            leaving = false;
             new AlertDialog.Builder(this).setTitle("Needs another app")
                     .setMessage("The plug-in receiver runs through a free app called Rtl-sdr driver. Install it, then try again.")
                     .setPositiveButton("OK", null)
@@ -1594,8 +1653,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        leaving = false;
+        if (request == EXPORT || request == IMPORT) {
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            if (request == EXPORT) exportTo(data.getData());
+            else new AlertDialog.Builder(this)
+                    .setTitle("Import?")
+                    .setMessage("This replaces everything saved here now, except maps. Maps are added to yours.")
+                    .setPositiveButton("Replace", (d, w) -> importFrom(data.getData()))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
         if (request != 3) return;
-        leavingForDriver = false;
         if (result != RESULT_OK) {
             String why = data == null ? null : data.getStringExtra("detailed_exception_message");
             toast(why == null ? "The radio did not start" : why);
