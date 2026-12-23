@@ -30,7 +30,13 @@ def pick(name):
                     adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(3)
             if not where(place): continue
             tap(place)
-        if where(name): return tap(name, wait=5)
+        at = where(name)
+        if not at: continue
+        # through the screen itself: Android 11's file screen ignores anything that is not a finger
+        for down in ('1', '0'): adb('emu', 'event', 'mouse', str(at[0]), str(at[1]), '0', down); time.sleep(0.1)
+        time.sleep(6)
+        if 'documentsui' not in screen(): return True
+        print('file screen: touching', at, 'did nothing')
     return False
 
 adb('uninstall', APP); adb('install', '-r', '-g', APK); adb('logcat', '-c')
