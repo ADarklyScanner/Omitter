@@ -181,8 +181,8 @@ final class Senses implements SensorEventListener {
         float c = (float) Math.cos(eyeTurn), s = (float) Math.sin(eyeTurn);
         float[] out = v.clone();
         for (int i = 0; i + 2 < v.length; i += 3) {
-            out[i] = v[i] * c - v[i + 1] * s;
-            out[i + 1] = v[i] * s + v[i + 1] * c;
+            out[i] = v[i] * c - v[i + 1] * s + eyeX;
+            out[i + 1] = v[i] * s + v[i + 1] * c + eyeY;
         }
         return out;
     }
