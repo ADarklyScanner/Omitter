@@ -32,12 +32,12 @@ def pick(name):
             if not where(place): continue
             tap(place)
         at = where(name)
-        for up in (0, 60, 260):  # its name, just above it, its picture
-            if not at: break
-            x, y = str(at[0]), str(at[1] - up)
-            adb('shell', 'input', 'swipe', x, y, x, y, '80'); time.sleep(6)
-            if 'documentsui' not in screen(): return True
-            print('file screen: pressing', x, y, 'did nothing')
+        if not at: continue
+        # through the screen itself: Android 11's file screen ignores anything that is not a finger
+        for down in ('1', '0'): adb('emu', 'event', 'mouse', str(at[0]), str(at[1]), '0', down); time.sleep(0.1)
+        time.sleep(6)
+        if 'documentsui' not in screen(): return True
+        print('file screen: touching', at, 'did nothing')
     return False
 
 adb('uninstall', APP); adb('install', '-r', '-g', APK); adb('logcat', '-c')
@@ -63,10 +63,6 @@ check('the app is empty', len(files()) <= 1)
 tap('More'); tap('Import', wait=6); shot('x3-import')
 found = pick('Liminal 20'); shot('x4-ask')
 check('the export can be picked', found and 'replaces everything' in screen())
-if not found:
-    log = adb('logcat', '-d', out=True).decode(errors='ignore').splitlines()
-    print('\n'.join('DBG ' + l for l in log if re.search(r'ocumentsui|DocumentsUI|Documents |MediaProvider|DownloadStorage|picker', l, re.I))[-9000:])
-    print('DBG', re.findall(r'<node[^>]*Liminal[^>]*>', screen()))
 tap('Replace', wait=8); shot('x5-imported')
 after = files()
 check('every file is back', before and all(after.get(n) == h for n, h in before.items()))
