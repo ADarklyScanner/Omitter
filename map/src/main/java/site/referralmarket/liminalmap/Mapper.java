@@ -20,6 +20,7 @@ final class Mapper {
     static final class Picture {
         float[] walls = {};      // x, y, z, how solid 0 to 1
         float[] shape = {};      // the same, for what the camera saw
+        float[] ground = {};     // x, y, z of the floor it saw
         float[] magnetic = {};   // x, y, z, average, how solid
         float[] sound = {};
         float[] high = {};       // the part of it above 18,000 Hz
@@ -47,7 +48,7 @@ final class Mapper {
 
         /** Takes over the slow parts from the last full picture. */
         void borrow(Picture full) {
-            walls = full.walls; shape = full.shape; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
+            walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
             signals = full.signals; devices = full.devices;
         }
     }
@@ -71,6 +72,8 @@ final class Mapper {
     private static final class Echo extends Spot { float[] far, loud; }
     private static final class Reading extends Spot { float strength, sound, high, hum; }
     private static final class Heard extends Spot { int strength; }
+    /** A whole ping, kept when the camera knows just where it was heard. */
+    private static final class Chirped extends Spot { float[] loud; }
     /** What the camera saw of the room: x, y, z from that step for each point. */
     private static final class Glimpse { int step; float[] at; long ms; }
 
@@ -181,6 +184,7 @@ final class Mapper {
     // the camera's own idea of where the phone is, before any turning to fit an older walk
     private final List<double[]> eye = new ArrayList<>(); // time, x, y, z of the last few seconds
     private final List<Glimpse> glimpses = new ArrayList<>();
+    private final List<Chirped> chirps = new ArrayList<>();
     private double eyeX, eyeY; // where the last step ended, as the camera would put it
     private long eyeAt = -99999;
     private boolean eyeKnown;
@@ -229,13 +233,24 @@ final class Mapper {
         glimpses.add(g);
     }
 
-    /** How high the camera's zero is above the floor: from the lowest things it saw, or else a guess at how high it is held. */
+    /** How high the camera's zero is above the floor: the floor is the flat thing low down that it sees most of. */
     private double eyeBase() {
-        List<Float> z = new ArrayList<>();
-        for (Glimpse g : glimpses) { for (int i = 2; i < g.at.length; i += 3) z.add(g.at[i]); if (z.size() > 1500) break; }
-        if (z.size() < 200) return Double.isNaN(eyeFirstZ) ? 0 : HAND - eyeFirstZ;
-        java.util.Collections.sort(z);
-        return Math.max(0.5, Math.min(2.2, -(z.get(z.size() / 33) - eyeFirstZ))) - eyeFirstZ;
+        int[] at = new int[200];
+        int all = 0;
+        for (Glimpse g : glimpses) {
+            for (int i = 2; i < g.at.length; i += 3) {
+                int k = (int) Math.floor((g.at[i] - eyeFirstZ) * 20) + 60; // 5 cm a step, down to 3 metres below
+                if (k >= 0 && k < at.length) { at[k]++; all++; }
+            }
+            if (all > 20000) break; // the first floor is the one to measure from
+        }
+        if (all < 200) return Double.isNaN(eyeFirstZ) ? 0 : HAND - eyeFirstZ;
+        int best = 0, most = 0;
+        for (int k = 1; k < 60 - 10; k++) { // anything half a metre or more below the hand
+            int here = at[k - 1] + at[k] + at[k + 1];
+            if (here > most) { most = here; best = k; }
+        }
+        return Math.max(0.5, Math.min(2.2, (60 - best - 0.5) / 20.0)) - eyeFirstZ;
     }
 
     private void note(Spot s, long ms, float[] at) {
@@ -289,6 +304,7 @@ final class Mapper {
         float c = (float) Math.cos(off), s = (float) Math.sin(off);
         for (Echo e : kept) turnBack(e, c, s);
         for (Reading e : readings) turnBack(e, c, s);
+        for (Chirped e : chirps) turnBack(e, c, s);
         for (List<Heard> l : strengths.values()) for (Heard e : l) turnBack(e, c, s);
         for (Glimpse g : glimpses) {
             if (g.ms < shift) continue;
@@ -375,9 +391,16 @@ final class Mapper {
     private void echo(long ms, float[] at, float quiet, float up, byte[] profile) {
         if (profile.length != Sonar.BINS) return;
         pings++;
-        slide(ms, at, profile);
         sound = soundLast = quiet;
         high = highLast = up;
+        if (!pocket && eyeWas(ms) != null) {
+            Chirped c = new Chirped();
+            note(c, ms, at);
+            c.loud = Glide.standout(profile);
+            chirps.add(c);
+            return;
+        }
+        slide(ms, at, profile);
         double[] far = echoes.pick(profile, moving(ms));
         if (far.length == 0) return;
         Echo e = new Echo();
@@ -479,17 +502,20 @@ final class Mapper {
     }
 
     /** The room as the camera saw it. A spot has to be seen more than once. */
-    private float[] shape() {
-        Grid grid = new Grid(CELL);
+    private float[] shape(Picture p) {
+        Grid grid = new Grid(CELL), floors = new Grid(CELL * 1.5);
         for (Glimpse g : glimpses) {
             double[] at = laps.place(g.step);
             double off = laps.turned(g.step), c = Math.cos(off), s = Math.sin(off);
             java.util.Set<Integer> once = new java.util.HashSet<>();
             for (int i = 0; i < g.at.length; i += 3) {
                 double z = g.at[i + 2] + base;
-                if (z < 0.12) continue; // the floor would only hide what is on it
-                int key = grid.key(at[0] + g.at[i] * c - g.at[i + 1] * s, at[1] + g.at[i] * s + g.at[i + 1] * c, z);
-                if (once.add(key)) grid.add(key, 1);
+                double x = at[0] + g.at[i] * c - g.at[i + 1] * s, y = at[1] + g.at[i] * s + g.at[i + 1] * c;
+                double level = heights.get(Math.min(g.step, heights.size() - 1));
+                // depth is only good to a hand's width or so, and a rough floor would hide what stands on it
+                boolean flat = Math.abs(z - level) < 0.25;
+                int key = flat ? floors.key(x, y, level) : grid.key(x, y, z);
+                if (once.add(flat ? ~key : key)) (flat ? floors : grid).add(key, 1);
             }
         }
         List<float[]> list = new ArrayList<>();
@@ -501,6 +527,10 @@ final class Mapper {
             }
             if (around >= 2) list.add(new float[]{(float) x, (float) y, (float) z, Math.min(1, around / 10)});
         });
+        List<float[]> under = new ArrayList<>();
+        floors.each((x, y, z, v, key) -> { if (v >= 2) under.add(new float[]{(float) x, (float) y, (float) z}); });
+        p.ground = new float[under.size() * 3];
+        for (int i = 0; i < under.size(); i++) System.arraycopy(under.get(i), 0, p.ground, i * 3, 3);
         float[] out = new float[list.size() * 4];
         for (int i = 0; i < list.size(); i++) System.arraycopy(list.get(i), 0, out, i * 4, 4);
         return out;
@@ -526,7 +556,7 @@ final class Mapper {
             }
         }
         out.pings = pings;
-        out.echoes = kept.size();
+        out.echoes = kept.size() + chirps.size();
         out.path = new float[(laps.count() + 1) * 3];
         for (int i = 0; i <= laps.count(); i++) {
             double[] p = laps.place(i);
@@ -544,8 +574,13 @@ final class Mapper {
         out.sound = floorOf(r -> r.sound);
         out.high = floorOf(r -> r.high);
         out.hum = floorOf(r -> r.hum);
+        out.shape = shape(out);
         out.walls = walls();
-        out.shape = shape();
+        if (chirps.size() > 60) {
+            float[] sure = Overlay.walls(aimed(), out.ground);
+            out.walls = java.util.Arrays.copyOf(out.walls, out.walls.length + sure.length);
+            System.arraycopy(sure, 0, out.walls, out.walls.length - sure.length, sure.length);
+        }
         double[] at = new double[6];
         for (Device d : devices.values()) {
             List<Heard> all = strengths.get(d.kind + d.address);
@@ -622,6 +657,19 @@ final class Mapper {
         float[] out = new float[list.size() * 4];
         for (int i = 0; i < list.size(); i++) System.arraycopy(list.get(i), 0, out, i * 4, 4);
         return out;
+    }
+
+    /** Every chirp the camera placed: where the speaker was, which way it faced, and what came back. */
+    private List<Overlay.Chirp> aimed() {
+        List<Overlay.Chirp> list = new ArrayList<>();
+        double[] at = new double[6];
+        for (Chirped c : chirps) {
+            put(c, at);
+            double flat = Math.hypot(at[3], at[4]);
+            if (flat < 0.5) continue; // pointed at the floor or the ceiling
+            list.add(new Overlay.Chirp(at[0] + at[3] * Overlay.TIP, at[1] + at[4] * Overlay.TIP, at[2], at[3] / flat, at[4] / flat, c.loud));
+        }
+        return list;
     }
 
     // settled by trying them on pretend rooms, see MapperTest

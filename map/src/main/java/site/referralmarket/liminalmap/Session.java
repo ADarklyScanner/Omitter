@@ -134,6 +134,7 @@ final class Session {
         Mapper.Picture p = picture;
         if (p.steps == 0) return p.echoes < 20 ? "Point the bottom edge at the walls" : "Good. Now walk, and stop every few steps to point around";
         String walked = Math.round(p.metres * 3.281) + " ft walked";
+        if (s.usesCamera() && s.seeing && p.me[5] < 0.2f) return walked + "\nTip the far end up, so the camera sees walls and not just floor";
         return p.laps > 0 ? walked + ", lined up with earlier laps " + p.laps + (p.laps == 1 ? " time" : " times") : walked;
     }
 

@@ -127,9 +127,10 @@ final class MapView extends View {
         Mapper.Device chosen = null;
         for (Mapper.Device d : picture.devices) if ((d.kind + d.address).equals(device)) chosen = d;
         float[] v = chosen != null ? around(chosen) : picture.layer(layer);
+        ground(c);
         float[] ends = floor(c, v, chosen != null ? 0.25f : v == picture.magnetic || v == picture.hum || v == picture.sound || v == picture.high ? 0.125f : 0.25f);
         trail(c);
-        dots(c, picture.shape, 0xFF3A2A66, 0xFF8E7BC0, 0.09);
+        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, 0.09);
         dots(c, picture.walls, 0xFF5A3F8F, 0xFFF1EAFF, 0.085);
         if (ends != null) pins(c, v, ends, chosen);
         if (chosen != null && chosen.place != null) ring(c, chosen);
@@ -165,6 +166,31 @@ final class MapView extends View {
         return out;
     }
 
+    private void lean() {
+        // flat tiles all lean the same way, so the canvas leans instead and each is a plain rectangle
+        flat.setValues(new float[]{(float) (cosY * scale), (float) (-sinY * scale), (float) (midX - (cx * cosY - cy * sinY) * scale),
+                (float) (-sinY * sinT * scale), (float) (-cosY * sinT * scale), (float) (midY + (cx * sinY + cy * cosY) * sinT * scale), 0, 0, 1});
+    }
+
+    /** The floor the camera saw, which is the outline of the place. */
+    private void ground(Canvas c) {
+        float[] v = picture.ground;
+        if (v.length == 0) return;
+        lean();
+        c.save();
+        c.concat(flat);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setAntiAlias(false);
+        paint.setColor(0xFF1C1433);
+        for (int i = 0; i + 2 < v.length; i += 3) {
+            double up = (v[i + 2] - cz) * cosT / sinT; // higher looks further away
+            float x = (float) (v[i] + up * sinY), y = (float) (v[i + 1] + up * cosY);
+            c.drawRect(x - 0.08f, y - 0.08f, x + 0.08f, y + 0.08f, paint);
+        }
+        paint.setAntiAlias(true);
+        c.restore();
+    }
+
     /** Coloured tiles. Gives back the lowest and highest colour values, or null when there is nothing. */
     private float[] floor(Canvas c, float[] v, float half) {
         int n = v.length / 5;
@@ -174,9 +200,7 @@ final class MapView extends View {
         Arrays.sort(sorted);
         float low = sorted[(int) ((n - 1) * 0.02)], high = sorted[(int) ((n - 1) * 0.98)];
         paint.setStyle(Paint.Style.FILL);
-        // flat tiles all lean the same way, so the canvas leans instead and each is a plain rectangle
-        flat.setValues(new float[]{(float) (cosY * scale), (float) (-sinY * scale), (float) (midX - (cx * cosY - cy * sinY) * scale),
-                (float) (-sinY * sinT * scale), (float) (-cosY * sinT * scale), (float) (midY + (cx * sinY + cy * cosY) * sinT * scale), 0, 0, 1});
+        lean();
         c.save();
         c.concat(flat);
         paint.setAntiAlias(false);
