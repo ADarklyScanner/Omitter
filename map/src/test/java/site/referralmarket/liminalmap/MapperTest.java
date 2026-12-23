@@ -152,6 +152,26 @@ public class MapperTest {
         assertTrue("hum at " + Arrays.toString(at), Math.hypot(at[0] - 8.2, at[1] - 6) < 1.2);
     }
 
+    @Test public void aCutOffWalkIsReadUpToTheCut() throws Exception {
+        Walk w = new Walk(new PretendHome(1, PretendHome.room(9, 7, 2.5)), 1, 1);
+        w.pocket = true;
+        w.to(8, 1); w.to(8, 6);
+        java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream();
+        java.io.Writer out = new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(file, 4096, true), "UTF-8");
+        for (int i = 0; i < w.lines.size(); i++) { out.write(w.lines.get(i) + "\n"); if (i % 20 == 19) out.flush(); }
+        out.close();
+        byte[] all = file.toByteArray();
+        int before = 0;
+        for (int cut = 0; cut <= all.length; cut += 7) {
+            int[] n = {0};
+            Mapper m = new Mapper();
+            Lines.read(new java.io.ByteArrayInputStream(all, 0, cut), line -> { n[0]++; m.line(line); });
+            assertTrue("cut at " + cut + " read less than before", n[0] >= before - 1);
+            before = n[0];
+            if (cut > all.length / 2) assertTrue("cut at " + cut + ": " + n[0] + " of " + w.lines.size(), n[0] > w.lines.size() / 3 && m.picture(true).steps > 3);
+        }
+    }
+
     @Test public void brokenLinesAreSkipped() {
         Mapper m = new Mapper();
         for (String l : new String[]{"", "S", "S\tx\t1\t1", "E\t1\t1\t0\t0\t5\t!!", "M\t1\t1", "W", "D\t1\tWi-Fi\taa\t-40", "Q\t9", "E\t1\t1\t0\t0\t5\tAAAA"}) m.line(l);

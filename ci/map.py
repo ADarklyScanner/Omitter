@@ -74,10 +74,10 @@ tap('Maps'); tap('Change this one'); tap('Delete'); check('delete', tap('Delete'
 # a walk that gets cut off is kept
 tap('Start walking', wait=8); walk(16); time.sleep(8)
 adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-n', APP + '/.MainActivity')
-check('cut off walk is kept', says('ft walked', 20) and 'Example home' not in screen()); shot('17-rescued')
+check('cut off walk is kept', says('ft walked', 30) and 'Example home' not in screen() and '"0 ft' not in screen()); shot('17-rescued')
 
 # saying no to everything still works
-adb('shell', 'pm', 'clear', APP)
+adb('shell', 'am', 'force-stop', APP); adb('shell', 'pm', 'clear', APP); time.sleep(3)
 for p in ('RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'BLUETOOTH_SCAN', 'POST_NOTIFICATIONS'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
 adb('shell', 'am', 'start', '-n', APP + '/.MainActivity'); time.sleep(8)

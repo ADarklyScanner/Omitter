@@ -1,5 +1,5 @@
 <resources>
-    <style name="Night" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="NightBase" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">#B79CF0</item>
         <item name="android:windowBackground">#0B0714</item>
         <item name="android:colorBackgroundFloating">#1B1030</item>
@@ -8,4 +8,5 @@
         <item name="android:statusBarColor">#0B0714</item>
         <item name="android:navigationBarColor">#0B0714</item>
     </style>
+    <style name="Night" parent="NightBase" />
 </resources>

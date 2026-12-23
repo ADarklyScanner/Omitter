@@ -18,7 +18,8 @@ final class MapView extends View {
     private Mapper.Picture picture = new Mapper.Picture();
     private String layer = Mapper.MAGNETIC, device = "";
     private boolean live;
-    private double yaw = -0.5, tilt = 0.95, zoom = 1, slideX, slideY; // tilt: 0 from the side, a quarter turn from above
+    private static final double YAW = -0.5, TILT = 0.95;
+    private double yaw = YAW, tilt = TILT, zoom = 1, slideX, slideY; // tilt: 0 from the side, a quarter turn from above
     private double cx, cy, cz, reach = 3;
     private double sinY, cosY, sinT, cosT, scale, midX, midY;
     private float[] pinned; // the layer the pins were worked out for
@@ -56,7 +57,7 @@ final class MapView extends View {
         invalidate();
     }
 
-    void again() { yaw = -0.5; tilt = 0.95; zoom = 1; slideX = slideY = 0; }
+    void again() { yaw = YAW; tilt = TILT; zoom = 1; slideX = slideY = 0; }
 
     /** Keeps everything in view as it grows, until the person takes over. */
     private void fit() {
@@ -75,7 +76,16 @@ final class MapView extends View {
         cx += ((x1 + x2) / 2 - cx) * ease;
         cy += ((y1 + y2) / 2 - cy) * ease;
         cz += ((z1 + z2) / 2 - cz) * ease;
-        reach += (Math.max(2.5, Math.hypot(x2 - x1, y2 - y1) / 2 * 0.82 + 0.3) - reach) * ease;
+        double mx = (x1 + x2) / 2, my = (y1 + y2) / 2, wide = 0, tall = 0, s = Math.sin(YAW), c = Math.cos(YAW);
+        for (int pass = 0; pass < 2; pass++) {
+            float[] v = pass == 0 ? picture.path : picture.walls;
+            for (int i = 0; i + 2 < v.length; i += pass == 0 ? 3 : 4) {
+                wide = Math.max(wide, Math.abs((v[i] - mx) * c - (v[i + 1] - my) * s));
+                tall = Math.max(tall, Math.abs((v[i] - mx) * s + (v[i + 1] - my) * c) * Math.sin(TILT) + 1.2);
+            }
+        }
+        double shape = getWidth() == 0 ? 1 : getHeight() / (double) getWidth();
+        reach += (Math.max(2.5, Math.max(wide, tall / shape * Math.min(1, shape)) + 0.5) - reach) * ease;
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {

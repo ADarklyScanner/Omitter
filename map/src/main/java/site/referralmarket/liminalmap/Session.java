@@ -7,18 +7,15 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
-import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 /** One map: opened from a file, being walked, or both when a walk is added to an old map. */
@@ -49,16 +46,10 @@ final class Session {
     /** Reads a map back, one line at a time, the way it was walked. */
     void open(InputStream from) {
         handler.post(() -> {
-            read(from, mapper::line);
+            Lines.read(from, mapper::line);
             redraw(true);
             ready = true;
         });
-    }
-
-    static void read(InputStream from, Consumer<String> each) {
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(new GZIPInputStream(from), StandardCharsets.UTF_8))) {
-            for (String line; (line = in.readLine()) != null; ) each.accept(line);
-        } catch (IOException ignored) { } // cut short: keep what there was
     }
 
     /** old is the map to add to, or null for a new one. */
@@ -73,7 +64,7 @@ final class Session {
         handler.post(() -> {
             try {
                 out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(Maps.unfinished(context)), 4096, true), StandardCharsets.UTF_8);
-                if (old != null) read(new FileInputStream(old), line -> { write(line); mapper.line(line); });
+                if (old != null) Lines.read(new FileInputStream(old), line -> { write(line); mapper.line(line); });
             } catch (IOException e) {
                 status = "No room to save this walk";
             }
