@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -48,7 +50,14 @@ final class Maps {
     /** A walk the app never got to finish, after a crash or a dead battery. */
     static File rescue(Context c) {
         File f = unfinished(c);
-        if (f.length() < 500) { f.delete(); return null; }
+        if (!f.exists()) return null;
+        boolean[] walked = {f.length() > 20000}; // that much is never nothing
+        if (!walked[0]) {
+            try {
+                Lines.read(new FileInputStream(f), line -> walked[0] |= line.startsWith("S") || line.startsWith("E"));
+            } catch (IOException ignored) { }
+        }
+        if (!walked[0]) { f.delete(); return null; }
         return keep(c, f, null);
     }
 }
