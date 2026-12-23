@@ -61,7 +61,7 @@ final class Change {
                 String[] p = line.split("\t", -1);
                 if (p.length < 11) continue;
                 int signal = Finder.MANUAL;
-                for (int i = 0; i < signals.size(); i++) if (signals.get(i).name.equals(p[0])) signal = i;
+                for (int i = 0; i < signals.size(); i++) if (signals.get(i).name.equals(Rules.sensor(p[0]))) signal = i;
                 if (signal == Finder.MANUAL && !p[0].isEmpty()) continue;
                 Config c = new Config();
                 c.mask = Integer.parseInt(p[1]); c.onMs = Integer.parseInt(p[2]); c.offMs = Integer.parseInt(p[3]);

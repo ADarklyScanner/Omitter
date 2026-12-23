@@ -20,6 +20,16 @@ public class RulesTest {
         assertFalse(Rules.self("Radio burst", SOUND | BUZZ | TORCH));
     }
 
+    /** Names as a Galaxy S25 Ultra gives them. */
+    @Test public void sensorsOnARealPhone() {
+        assertEquals("lsm6dsv_0 Gyroscope (raw, uncorrected)", Rules.sensor("lsm6dsv_0 Gyroscope-Uncalibrated Non-wakeup"));
+        assertEquals("Tilt Detector", Rules.sensor("Tilt Detector  Wakeup"));
+        assertEquals("Hall IC", Rules.sensor("Hall IC"));
+        assertTrue(Rules.self("STK6D2X Rear ALS", TORCH)); // it sits right beside the flash
+        assertTrue(Rules.self("Back_Tap", BUZZ));
+        assertFalse(Rules.self("Hall IC", TORCH));
+    }
+
     @Test public void passingNeedsAClearGap() {
         assertTrue(Rules.convincing(4, 1));
         assertFalse(Rules.convincing(3, 0));

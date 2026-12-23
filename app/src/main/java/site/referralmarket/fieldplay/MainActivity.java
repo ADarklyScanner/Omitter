@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.StatusBarManager;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.graphics.drawable.Icon;
 import android.bluetooth.BluetoothAdapter;
@@ -17,6 +18,7 @@ import android.content.SharedPreferences;
 import android.content.IntentFilter;
 import android.graphics.Insets;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -48,7 +50,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
@@ -1464,8 +1469,8 @@ public class MainActivity extends Activity {
     }
 
     private void shareLog() {
-        String text = log.tail(1500);
-        if (text == null) toast("The log is empty"); else share("Share log", text);
+        String text = log.tail(20000);
+        if (text == null) toast("Nothing in the log yet"); else share("Share log", text);
     }
 
     /** Cycles things that set off cheap toys and sensors, until something answers. */
@@ -1598,7 +1603,20 @@ public class MainActivity extends Activity {
     }
 
     private void share(String title, String text) {
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
+        if (text.length() < 20000) {
+            send.putExtra(Intent.EXTRA_TEXT, text);
+        } else { // too long to hand over as it is
+            String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+            try {
+                Uri file = ShareFile.write(this, title.replace("Share", "Liminal") + " " + day + ".txt", text);
+                send.putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newRawUri(title, file));
+            } catch (IOException e) {
+                toast("Could not write the file to share");
+                return;
+            }
+        }
         startActivity(Intent.createChooser(send, title));
     }
 

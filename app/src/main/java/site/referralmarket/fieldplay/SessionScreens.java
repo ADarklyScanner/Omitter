@@ -112,9 +112,7 @@ final class SessionScreens {
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Share", (d, w) -> {
                     StringBuilder b = new StringBuilder("Liminal session, ").append(title(events)).append('\n');
-                    int from = Math.max(0, events.size() - 1500); // longer than this will not fit through Android's share
-                    if (from > 0) b.append("Only the last 1,500 lines fit\n");
-                    for (int i = from; i < events.size(); i++) b.append(row(events.get(i))).append('\n');
+                    for (Timeline.Event e : events) b.append(row(e)).append('\n');
                     share.accept("Share session", b.toString());
                 })
                 .show();

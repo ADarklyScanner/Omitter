@@ -21,6 +21,11 @@ final class Rules {
         return Math.max(floor / sensitivity, spread * 6 / Math.min(1, sensitivity));
     }
 
+    /** A sensor's name without the part that only matters to Android. */
+    static String sensor(String name) {
+        return name.replace("-Uncalibrated", " (raw, uncorrected)").replaceAll("\\s*(Non-)?[Ww]ake-?up\\s*$", "").trim();
+    }
+
     /** True when the outputs that were on could move this reading all by themselves. */
     static boolean self(String signal, int mask) {
         String s = signal.toLowerCase(Locale.US);
@@ -28,14 +33,14 @@ final class Rules {
         boolean sound = (mask & (1 << Config.SPEAKER)) != 0;
         boolean light = (mask & ((1 << Config.TORCH) | (1 << Config.SCREEN))) != 0;
         boolean motion = any(s, "movement", "rotation", "gravity", "acceler", "gyro", "orient", "tilt", "motion",
-                "step", "pose", "game");
+                "step", "pose", "game", "tap", "drop");
         boolean magnet = any(s, "magnet", "compass", "geomag", "orient");
         if (motion && (buzz || sound)) return true;
         // the speaker and motor have magnets of their own, and the flash draws a lot of current
         if (magnet && (buzz || sound || (mask & (1 << Config.TORCH)) != 0)) return true;
         if (s.contains("sound") && (sound || buzz)) return true;
         if (s.contains("pressure") && (sound || buzz)) return true;
-        if (any(s, "light", "camera", "proximity", "color", "cct", "flicker") && light) return true;
+        if (any(s, "light", "camera", "proximity", "color", "cct", "flicker", " als") && light) return true;
         return false;
     }
 
