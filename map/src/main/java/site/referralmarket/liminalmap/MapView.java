@@ -75,7 +75,7 @@ final class MapView extends View {
         cx += ((x1 + x2) / 2 - cx) * ease;
         cy += ((y1 + y2) / 2 - cy) * ease;
         cz += ((z1 + z2) / 2 - cz) * ease;
-        reach += (Math.max(2.5, Math.hypot(x2 - x1, y2 - y1) / 2 + 0.6) - reach) * ease;
+        reach += (Math.max(2.5, Math.hypot(x2 - x1, y2 - y1) / 2 * 0.82 + 0.3) - reach) * ease;
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
@@ -185,7 +185,7 @@ final class MapView extends View {
         if (p.length < 6) return;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Look.dp(getContext(), 1.2f));
-        paint.setColor(0x60E9E1F7);
+        paint.setColor(0x40E9E1F7);
         path.rewind();
         path.moveTo(sx(p[0], p[1]), sy(p[0], p[1], p[2]));
         for (int i = 3; i < p.length; i += 3) path.lineTo(sx(p[i], p[i + 1]), sy(p[i], p[i + 1], p[i + 2]));
@@ -209,7 +209,7 @@ final class MapView extends View {
         }
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth((float) Math.max(2.5, scale * 0.075));
+        paint.setStrokeWidth((float) Math.max(3, scale * 0.085));
         for (int b = 0; b < batch.length; b++) {
             if (filled[b] == 0) continue;
             int color = Look.mix(0xFF5A3F8F, 0xFFF1EAFF, b / SOLIDS / (float) (SHADES - 1));
@@ -241,7 +241,7 @@ final class MapView extends View {
                 : layer.equals(Mapper.MAGNETIC) ? new String[]{"Lowest", "Highest"}
                 : layer.equals(Mapper.SOUND) || layer.equals(Mapper.HIGH) ? new String[]{"Quietest", "Loudest"}
                 : layer.equals(Mapper.HUM) ? new String[]{"Least", "Most"} : new String[]{"Quietest", "Busiest"};
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < (chosen != null && chosen.place != null ? 1 : 2); i++) { // the ring already marks the strong end
             float x = v[at[i]], y = v[at[i] + 1], z = v[at[i] + 2] - 1.1f;
             label(c, sx(x, y), sy(x, y, z), names[i], i == 0 ? 0xFFB7A6FF : 0xFFFBE58A);
         }
