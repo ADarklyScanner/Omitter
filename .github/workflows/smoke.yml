@@ -1,14 +1,19 @@
 name: Try it on a virtual phone
+# Everyday pushes get a quick look on one phone. Pushing to `ready` presses every button on every Android
+# version, which is done before a version goes out. `main` only takes what was already tried, so it is only built.
 on:
-  push: { branches: ['**'], paths-ignore: ['**.md'] }
+  push: { branches-ignore: [main], paths-ignore: ['**.md'] }
   workflow_dispatch:
+concurrency: { group: 'smoke-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    env:
+      FULL: ${{ github.ref == 'refs/heads/ready' || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 29, 30, 34]
+        api: ${{ fromJSON((github.ref == 'refs/heads/ready' || github.event_name == 'workflow_dispatch') && '[26, 29, 30, 34]' || '[34]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -27,10 +32,10 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
-            python3 ci/backup.py
+            [ "$FULL" != true ] || python3 ci/backup.py
             python3 ci/smoke.py
-            python3 ci/buttons.py
-            python3 ci/sharing.py
+            [ "$FULL" != true ] || python3 ci/buttons.py
+            [ "$FULL" != true ] || python3 ci/sharing.py
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'screens-${{ matrix.api }}', path: shots }
