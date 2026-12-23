@@ -19,7 +19,14 @@ import java.util.List;
 
 /** Chirps and listens. The sound itself is never kept, only how loud the echoes were. */
 final class Ears {
-    interface Listener { void ping(long elapsedMs, double quiet, double high, byte[] profile); void deaf(boolean is); }
+    interface Listener {
+        void ping(long elapsedMs, double quiet, double high, byte[] profile);
+        void deaf(boolean is);
+        /** Another phone's chirp, this many samples after ours. */
+        default void other(long elapsedMs, double after) { }
+        /** The chirp now going out, or null when it has stopped. */
+        default void chose(Chirp chirp) { }
+    }
 
     private final Context context;
     static final int AUTO = 0, SILENT = 1, AUDIBLE = 2, WIDE = 3;
@@ -32,6 +39,9 @@ final class Ears {
     interface Raw { void block(double[] near, double[] far); }
     private Raw raw;
     private final int wanted;
+    private Chirp only; // when two phones have to use the same one
+    private volatile Ranging.Tone answer;
+    private volatile Sonar listening;
     private Chirp chirp = Chirp.silent();
     private final Listener listener;
     private final AudioManager audio;
@@ -51,6 +61,19 @@ final class Ears {
         if (wanted == WIDE) chirp = Chirp.wide();
         this.listener = listener;
         audio = context.getSystemService(AudioManager.class);
+    }
+
+    /** For linking up with another phone: this chirp and no other. */
+    Ears(Context context, Chirp only, Listener listener) {
+        this(context, AUTO, listener);
+        this.only = chirp = only;
+    }
+
+    /** The other phone's chirp, to be listened for between the echoes, or null. */
+    void answer(Ranging.Tone them) {
+        answer = them;
+        Sonar s = listening;
+        if (s != null) s.answer = them;
     }
 
     Ears(Context context, boolean silent, Raw raw, Listener listener) {
@@ -80,7 +103,7 @@ final class Ears {
     private void run() {
         while (running) {
             if (resting) { SystemClock.sleep(100); continue; }
-            AudioRecord record = open();
+            AudioRecord record = open(context);
             if (record == null) { listener.deaf(true); SystemClock.sleep(1000); continue; }
             loud();
             total = 0;
@@ -88,11 +111,17 @@ final class Ears {
                 record.startRecording();
                 if (!chosen) choose(record);
                 chirpFrom(side);
-                if (raw != null) hand(record); else listen(record);
+                if (raw != null) hand(record);
+                else {
+                    listener.chose(chirp);
+                    listen(record);
+                }
             } catch (IllegalStateException e) {
                 listener.deaf(true);
                 SystemClock.sleep(500);
             } finally {
+                listening = null;
+                listener.chose(null);
                 quiet();
                 record.release();
             }
@@ -100,7 +129,7 @@ final class Ears {
     }
 
     @SuppressLint("MissingPermission") // checked before a walk starts
-    private AudioRecord open() {
+    static AudioRecord open(Context context) {
         if (!Phone.granted(context, android.Manifest.permission.RECORD_AUDIO)) return null;
         int[] sources = {MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC};
         for (int channels : new int[]{AudioFormat.CHANNEL_IN_STEREO, AudioFormat.CHANNEL_IN_MONO}) {
@@ -171,7 +200,7 @@ final class Ears {
     private void choose(AudioRecord record) {
         StringBuilder said = new StringBuilder();
         Try best;
-        if (raw != null) best = tryOut(record, chirp, 0, 1, said); // a close look has its own
+        if (raw != null || only != null) best = tryOut(record, chirp, 0, 1, said); // a close look, or a link-up, has its own
         else {
             Chirp kept = Tuning.named(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString(PICKED, ""));
             boolean allowed = kept != null && (wanted != SILENT || kept.lowHz >= 17500);
@@ -247,7 +276,7 @@ final class Ears {
     void test(Test test) {
         running = true;
         thread = new Thread(() -> {
-            AudioRecord record = open();
+            AudioRecord record = open(context);
             if (record == null) { test.failed(); return; }
             loud();
             try {
@@ -329,7 +358,10 @@ final class Ears {
                 listener.ping(first[0] + at * 1000 / Chirp.RATE, quiet, high, profile);
             }
             @Override public void deaf() { if (++silent[0] == 7) listener.deaf(true); }
+            @Override public void other(long at, double after) { listener.other(first[0] + at * 1000 / Chirp.RATE, after); }
         });
+        sonar.answer = answer;
+        listening = sonar;
         long read = 0;
         while (running && !resting) {
             int n = record.read(block, 0, block.length);

@@ -22,6 +22,9 @@ final class Here {
         value(out, p, Mapper.HIGH, "Too high to hear", "%.0f dB", x, y, z);
         double wall = wall(p.room.lines, x, y, z);
         if (wall < 20) out.add("Nearest wall\t" + String.format(Locale.US, "%.0f ft", wall * 3.281));
+        if (p.stay != null && Math.hypot(x - p.stay[0], y - p.stay[1]) < 1) {
+            out.add("Other phone\t" + (Float.isNaN(p.stayMagnetic) ? "was about here" : String.format(Locale.US, "was about here: %.0f µT, sound %.0f dB", p.stayMagnetic, p.staySound)));
+        }
         int at = near(p.magnetic, x, y, z, 0.6);
         if (at >= 0) {
             int times = Math.round(p.magnetic[at + 4] * Mapper.SURE);

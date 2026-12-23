@@ -219,6 +219,7 @@ final class MapView extends View {
         walls(c);
         taps(c);
         names(c);
+        stayed(c);
         if (ends != null) pins(c, v, ends, chosen);
         if (chosen != null && chosen.place != null) ring(c, chosen);
         if (spot != null) spot(c);
@@ -344,6 +345,24 @@ final class MapView extends View {
             if (((int) Math.floor(x * 4) + (int) Math.floor(y * 4) & 1) == 0) continue;
             if (!been.contains((long) Math.round(x * 2.0) << 20 ^ Math.round(y * 2.0))) c.drawRect(x - 0.07f, y - 0.07f, x + 0.07f, y + 0.07f, paint);
         }
+    }
+
+    /** The phone that was left in one place, with how sure that is. */
+    private void stayed(Canvas c) {
+        float[] s = picture.stay;
+        if (s == null) return;
+        double z = s[2] - 1.1, r = Math.max(0.15, s[3]);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Look.dp(getContext(), 2));
+        paint.setColor(0xFF9BF1FF);
+        path.rewind();
+        for (int i = 0; i <= 40; i++) {
+            double x = s[0] + r * Math.cos(i * Math.PI / 20), y = s[1] + r * Math.sin(i * Math.PI / 20);
+            if (i == 0) path.moveTo(sx(x, y), sy(x, y, z)); else path.lineTo(sx(x, y), sy(x, y, z));
+        }
+        c.drawPath(path, paint);
+        String far = Float.isNaN(picture.apart) ? "" : String.format(java.util.Locale.US, ", %.0f ft", picture.apart * 3.281);
+        label(c, sx(s[0], s[1]), sy(s[0], s[1], z), "Other phone" + far, 0xFF9BF1FF);
     }
 
     private void names(Canvas c) {

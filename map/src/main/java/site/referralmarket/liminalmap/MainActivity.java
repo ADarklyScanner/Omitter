@@ -714,7 +714,8 @@ public class MainActivity extends Activity {
         String[] kinds = {"automatic", "silent only", "audible allowed"};
         new AlertDialog.Builder(this).setTitle("More").setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
-                "Permissions", "Close look at one thing", "Share floor plan", "Test chirps at a wall"}, (d, i) -> {
+                "Permissions", "Close look at one thing", "Share floor plan", "Test chirps at a wall", "Sync another device"}, (d, i) -> {
+            if (i == 7) startActivity(new Intent(this, PairScreen.class));
             if (i == 6) { if (walking()) toast("Stop the walk first"); else testChirps(); }
             if (i == 5) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
             if (i == 0) howTo(null);

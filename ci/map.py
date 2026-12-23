@@ -175,6 +175,14 @@ text = [t for t in phone.spots() if t[0] in ('Kitchen',) or ' AM' in t[0] or ' P
 for t in text[-2:]: adb('shell', 'input', 'tap', str((t[1] + t[3]) // 2), str((t[2] + t[4]) // 2)); time.sleep(1)
 tap('Merge', wait=6); check('does not guess at maps without walls', says('Not merged', 30)); shot('16e-not-merged'); tap('Close')
 
+# linking two phones: a virtual one has nothing to link to, so it has to say so and let go
+tap('More'); check('sync in the menu', tap('Sync another device', wait=4) and says('This one stays put', 5)); shot('16i-sync')
+for p in ('BLUETOOTH_CONNECT', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE'): adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)
+tap('I walk with this one', wait=6); maybe('Allow'); maybe('While using the app'); time.sleep(3)
+seen = screen(); check('sync looks or says why not', any(w in seen for w in ('Looking for the other phone', 'Bluetooth is off', 'Location is off', 'Not allowed yet', 'turn on Bluetooth', 'No Bluetooth'))); shot('16j-looking')
+maybe('Deny'); maybe('Cancel'); back()
+check('and lets go', 'Start walking' in screen())
+
 # a walk that gets cut off is kept
 tap('Start walking'); tap('New map', wait=4); maybe('Start anyway'); walk(16); time.sleep(8)
 adb('shell', 'am', 'force-stop', APP); opened()

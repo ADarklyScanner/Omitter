@@ -175,13 +175,67 @@ final class Laps {
         }
     }
 
+    /** Distances to a phone that stayed put: after which step, x and y on from there, metres, and which walk. */
+    private List<double[]> ranges = new ArrayList<>();
+    private static final int ROWS = 48, EARLY = 40;
+    private static final double NEAR = 0.2, ODD = 0.6; // how wrong a distance may be, and where it starts to count for less
+
+    void ranges(List<double[]> all) {
+        List<double[]> some = new ArrayList<>();
+        int skip = Math.max(1, (all.size() + ROWS - 1) / ROWS);
+        for (int i = 0; i < all.size(); i += skip) some.add(all.get(i));
+        ranges = some;
+        settle();
+    }
+
+    /** Where each walk's other phone seems to be, going by the path as it stands. */
+    private java.util.Map<Integer, double[]> stays() {
+        java.util.Map<Integer, List<double[]>> from = new java.util.HashMap<>();
+        for (double[] r : ranges) {
+            double[] p = place((int) r[0]);
+            from.computeIfAbsent((int) r[4], key -> new ArrayList<>()).add(new double[]{p[0] + r[1], p[1] + r[2], r[3]});
+        }
+        java.util.Map<Integer, double[]> out = new java.util.HashMap<>();
+        for (java.util.Map.Entry<Integer, List<double[]>> e : from.entrySet()) {
+            // the start of a walk has drifted least, so it says best where the other phone is
+            double[] at = Ranging.locate(e.getValue().subList(0, Math.min(e.getValue().size(), EARLY)));
+            if (at != null) out.put(e.getKey(), at);
+        }
+        return out;
+    }
+
     private void solve() {
         int n = steps.size(), k = matches.size();
-        if (k == 0) { fix = new double[n]; stretch = new double[n]; rebuild(); return; }
+        if (k == 0 && ranges.isEmpty()) { fix = new double[n]; stretch = new double[n]; rebuild(); return; }
+        rebuild();
+        java.util.Map<Integer, double[]> stay = stays();
+        List<double[]> used = new ArrayList<>();
+        for (double[] r : ranges) if (stay.containsKey((int) r[4]) && (int) r[0] <= n) used.add(r);
+        int rows = 2 * k + used.size();
+        if (rows == 0) { fix = new double[n]; stretch = new double[n]; rebuild(); return; }
         for (int round = 0; round < 3; round++) {
             rebuild();
-            double[][] by = new double[2 * k][]; // how each match's gap reacts to each correction
-            double[] gap = new double[2 * k];
+            double[][] by = new double[rows][]; // how each match's gap reacts to each correction
+            double[] gap = new double[rows];
+            for (int m = 0; m < used.size(); m++) {
+                double[] r = used.get(m), at = stay.get((int) r[4]);
+                int b = (int) r[0];
+                double qx = place[b][0] + r[1], qy = place[b][1] + r[2];
+                double d = Math.max(0.05, Math.hypot(qx - at[0], qy - at[1])), ux = (qx - at[0]) / d, uy = (qy - at[1]) / d;
+                double[] row = new double[2 * n];
+                double off = d - r[3], now = 0;
+                double w = Math.abs(off) < ODD ? 1 : ODD * ODD / (off * off); // bounced off a wall, most likely
+                for (int i = 0; i < b; i++) {
+                    double[] from = place[i], to = place[i + 1];
+                    double dx = qx - from[0], dy = qy - from[1], sx = to[0] - from[0], sy = to[1] - from[1];
+                    double turn = -dy * ux + dx * uy, grow = (sx * ux + sy * uy) / (1 + stretch[i]);
+                    row[i] = w * turn * steps.get(i)[2];
+                    row[n + i] = w * grow * steps.get(i)[4];
+                    now += w * (turn * fix[i] + grow * stretch[i]);
+                }
+                by[2 * k + m] = row;
+                gap[2 * k + m] = now - w * off;
+            }
             for (int m = 0; m < k; m++) {
                 int a = matches.get(m).a, b = matches.get(m).b;
                 double[] p = place[a], q = place[b];
@@ -207,19 +261,19 @@ final class Laps {
                 gap[2 * m] = rx;
                 gap[2 * m + 1] = ry;
             }
-            double[][] s = new double[2 * k][2 * k];
-            for (int i = 0; i < 2 * k; i++) {
+            double[][] s = new double[rows][rows];
+            for (int i = 0; i < rows; i++) {
                 for (int j = 0; j <= i; j++) {
                     double sum = 0;
                     for (int c = 0; c < 2 * n; c++) sum += by[i][c] * by[j][c];
                     s[i][j] = s[j][i] = sum;
                 }
-                s[i][i] += SAME * SAME;
+                s[i][i] += i < 2 * k ? SAME * SAME : NEAR * NEAR;
             }
             double[] pull = cholesky(s, gap);
             for (int c = 0; c < n; c++) {
                 double f = 0, g = 0;
-                for (int i = 0; i < 2 * k; i++) { f += by[i][c] * pull[i]; g += by[i][n + c] * pull[i]; }
+                for (int i = 0; i < rows; i++) { f += by[i][c] * pull[i]; g += by[i][n + c] * pull[i]; }
                 fix[c] = f * steps.get(c)[2];
                 stretch[c] = Math.max(-0.4, Math.min(0.4, g * steps.get(c)[4]));
             }

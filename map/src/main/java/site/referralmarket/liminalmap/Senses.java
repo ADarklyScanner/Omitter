@@ -94,6 +94,16 @@ final class Senses implements SensorEventListener {
         ears = new Ears(context, chirps, new Ears.Listener() {
             @Override public void ping(long ms, double quiet, double high, byte[] profile) { handler.post(() -> heard(ms, quiet, high, profile)); }
             @Override public void deaf(boolean is) { handler.post(() -> { deaf = is; tell(); }); }
+            @Override public void other(long ms, double after) {
+                Pairing p = Pairing.current;
+                if (p != null) p.apart(after, ms);
+            }
+            @Override public void chose(Chirp c) {
+                Pairing p = Pairing.current;
+                if (p == null || p.stays) return;
+                p.use(c);
+                ears.answer(c == null ? null : Ranging.answer(c));
+            }
         });
         eye = !camera ? null : new Eye(context, new Eye.Listener() {
             @Override public void pose(long ms, float[] place, float[] to) { handler.post(() -> placed(ms, place, to)); }
@@ -147,6 +157,18 @@ final class Senses implements SensorEventListener {
             eye.rest(hidden);
             eye.start();
         }
+        Pairing p = Pairing.current;
+        if (p != null && !p.stays) {
+            p.hush(); // the link-up chirps stop; this walk's take over
+            p.tell(new Pairing.Listener() {
+                @Override public void apart(double metres) {
+                    handler.post(() -> { if (on && !pocket && !waiting) listener.line(Mapper.apart(now(), metres)); });
+                }
+                @Override public void stayed(double magnetic, double sound) {
+                    handler.post(() -> { if (on && !waiting) listener.line(Mapper.stayed(now(), magnetic, sound)); });
+                }
+            });
+        }
         ears.start();
         poll.run();
     }
@@ -156,6 +178,11 @@ final class Senses implements SensorEventListener {
         on = false;
         handler.removeCallbacks(poll);
         ears.stop();
+        Pairing p = Pairing.current;
+        if (p != null && !p.stays) {
+            p.tell(null);
+            p.use(null);
+        }
         if (eye != null) eye.stop();
         sensors.unregisterListener(this);
         context.unregisterReceiver(news);

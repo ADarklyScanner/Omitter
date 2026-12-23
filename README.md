@@ -42,6 +42,12 @@ It also has a full scan for nearby devices you haven't marked as known, a warmer
 
 Under **Maps** you can save a backup of a map, open a map file, and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place. If the camera loses its place during a walk, the phone buzzes, and afterwards you can split the walk into the parts that are good.
 
+## Two phones
+
+Tap **Sync another device** on both, on the start screen or under More on the map. Pick **I walk with this one** on your phone and **This one stays put** on the other. They find each other over Bluetooth, chirp out loud until each has heard the other, and say **Ready**. Then leave the second phone where it is, screen on, and walk.
+
+While you walk, the map keeps the distance between the two, marks where the other phone seems to be, uses that to hold the path together, and records the magnetic strength and sound level where it lies. It only works where the phones can hear each other, roughly the same room. Nothing goes over the internet, and no sound is kept or sent.
+
 ## Close look
 
 Point the charging port at one thing and hold still. It adds up a few seconds of chirps and lists how far everything in that direction is, such as how deep a dark gap goes and whether something is partway in. It compares both microphones to tell what's ahead from what's beside or behind the phone. *Sharp* uses a wide sweep you can hear as ticking. *Silent* is too high for most people but blurrier.
@@ -55,7 +61,7 @@ Point the charging port at one thing and hold still. It adds up a few seconds of
 | | Tried on a real phone | Passes on virtual phones or in simulation, no confirmed real result yet | Built, not tried with the real thing |
 |---|---|---|---|
 | **Causes** | Watching for changes, logs | Cause test, sweep, sessions, device lists | Home-made coil, USB radio receiver, NFC |
-| **Maps** | Sonar walls, camera tracking, magnetic layer | Lining up repeated laps, pocket mode, locating a device, merging separate maps, Close look | Wi-Fi layer, electrical hum checked against a known source |
+| **Maps** | Sonar walls, camera tracking, magnetic layer | Lining up repeated laps, pocket mode, locating a device, merging separate maps, Close look, distance to a second phone | Wi-Fi layer, electrical hum checked against a known source |
 
 "A real phone" means one Galaxy S25 Ultra. All the mapping was in one room.
 
@@ -89,7 +95,7 @@ You can refuse any of these. That feature stops and the rest keeps working.
 | Location | Android requires it to scan for Wi-Fi and Bluetooth. Your location isn't saved. |
 | Microphone | Sound level and pitch, and echoes for the map. Short sound clips are saved only if you turn that on. |
 | Camera | Noticing movement, or tracking your position on a map. No pictures are saved. |
-| Bluetooth, nearby devices | Listing devices, and sending a beacon. |
+| Bluetooth, nearby devices | Listing devices, sending a beacon, and linking two phones. |
 | Notifications | Showing that it's still running. |
 | Internet | Talking to a USB radio driver app on the same phone. Nothing else uses it. |
 

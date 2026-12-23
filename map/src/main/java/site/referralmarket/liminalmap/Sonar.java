@@ -17,6 +17,8 @@ final class Sonar {
         void ping(long at, double direct, double quiet, double high, byte[] profile);
         /** A stretch in which the phone could not hear itself. */
         void deaf();
+        /** The other phone's chirp, this many samples after ours. */
+        default void other(long at, double after) { }
     }
 
     private final Chirp chirp;
@@ -26,8 +28,13 @@ final class Sonar {
     private boolean locked;
     private double usual;
     private int missed;
+    volatile Ranging.Tone answer; // the other phone's chirp, when there is one
+    private Ranging.Walk other;
+    private Ranging.Tone otherFor;
 
-    Sonar(Chirp chirp, Listener listener) { this.chirp = chirp; this.listener = listener; }
+    private final Ranging.Tone own;
+
+    Sonar(Chirp chirp, Listener listener) { this.chirp = chirp; this.listener = listener; own = Ranging.walkers(chirp); }
 
     /** How far away something is when its echo lands in this step. */
     static double metres(double bin) { return (bin + 0.5) * STEP / Chirp.RATE * SOUND / 2; }
@@ -127,7 +134,14 @@ final class Sonar {
                 for (int i = 0; i < STEP; i++) most = Math.max(most, match(heard + b * STEP + i));
                 profile[b] = pack(most / direct);
             }
-            listener.ping(heard, direct, 20 * Math.log10(Math.sqrt(sum / Math.max(1, n)) + 1), high(heard), profile);
+            Ranging.Tone them = answer;
+            if (them != otherFor) { otherFor = them; other = them == null ? null : new Ranging.Walk(them); }
+            boolean theirs = false; // the other phone spoke during this one, which is not an echo of anything
+            if (them != null && heard - Chirp.PERIOD >= Math.max(0, total - ring.length)) {
+                double after = other.after(this::at, heard, Ranging.between(this::at, heard, own));
+                if (!Double.isNaN(after)) { listener.other(heard, after); theirs = true; }
+            }
+            if (!theirs) listener.ping(heard, direct, 20 * Math.log10(Math.sqrt(sum / Math.max(1, n)) + 1), high(heard), profile);
             expected = heard + Chirp.PERIOD;
             base = expected - 1300;
         }

@@ -506,6 +506,10 @@ public class MainActivity extends Activity {
             stopEverything(); // the map needs the microphone and speaker to itself
             startActivity(new Intent(this, site.referralmarket.liminalmap.MainActivity.class));
         });
+        job(root, "Sync another device", () -> {
+            stopEverything();
+            startActivity(new Intent(this, site.referralmarket.liminalmap.PairScreen.class));
+        });
         job(root, "Play", () -> showTab(1));
         job(root, "Watch for changes", () -> {
             showTab(2);

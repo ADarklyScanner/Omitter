@@ -130,7 +130,7 @@ final class Session {
         if (s == null) return new String[0];
         String off = "off in a pocket", none = deaf ? "can't hear" : "listening";
         String eye = s.usesCamera() ? s.seeing ? "following" : pocket ? off : "not following" : "off";
-        return new String[]{
+        String[] lines = {
                 "Camera\t" + eye,
                 "Echoes\t" + (pocket ? off : deaf ? none : p.echoes + " caught"),
                 "Wall taps\t" + (p.taps.length == 0 ? "none yet" : p.taps.length / 3 + " marked"),
@@ -141,6 +141,12 @@ final class Session {
                 "Wi-Fi\t" + (p.wifiNow == 0 && !s.wifiTrouble.isEmpty() ? s.wifiTrouble : p.wifiNow == 0 ? "scanning" : p.wifiNow + (p.wifiNow == 1 ? " network" : " networks")),
                 "Bluetooth\t" + (p.bluetoothNow == 0 && !s.bluetoothTrouble.isEmpty() ? s.bluetoothTrouble : p.bluetoothNow == 0 ? "scanning" : p.bluetoothNow + (p.bluetoothNow == 1 ? " device" : " devices")),
                 "Cell\t" + (p.cellNow == 0 ? "no reading" : Math.round(p.cellNow) + " dBm")};
+        Pairing two = Pairing.current;
+        if (two != null && !two.stays) {
+            lines = java.util.Arrays.copyOf(lines, lines.length + 1);
+            lines[lines.length - 1] = "Other phone\t" + (pocket ? off : two.say());
+        }
+        return lines;
     }
 
     private String say() {
