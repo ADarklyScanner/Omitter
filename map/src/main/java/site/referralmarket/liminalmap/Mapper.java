@@ -22,6 +22,7 @@ final class Mapper {
         float[] shape = {};      // the same, for what the camera saw
         float[] ground = {};     // x, y, z of the floor it saw
         float[] taps = {};       // x, y, z of walls the phone was tapped on
+        Room room = new Room();  // the walls as lines
         float[] magnetic = {};   // x, y, z, average, how solid
         float[] sound = {};
         float[] high = {};       // the part of it above 18,000 Hz
@@ -49,7 +50,7 @@ final class Mapper {
 
         /** Takes over the slow parts from the last full picture. */
         void borrow(Picture full) {
-            walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
+            room = full.room; walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
             signals = full.signals; devices = full.devices;
         }
     }
@@ -656,10 +657,6 @@ final class Mapper {
         out.seeing = seeing(clock);
         for (int i = 0; i < 6; i++) out.me[i] = (float) me[i];
         if (!everything) return out;
-        out.magnetic = floorOf(r -> r.strength);
-        out.sound = floorOf(r -> r.sound);
-        out.high = floorOf(r -> r.high);
-        out.hum = floorOf(r -> r.hum);
         out.shape = shape(out);
         out.walls = walls();
         if (chirps.size() > 60) {
@@ -667,6 +664,14 @@ final class Mapper {
             out.walls = java.util.Arrays.copyOf(out.walls, out.walls.length + sure.length);
             System.arraycopy(sure, 0, out.walls, out.walls.length - sure.length, sure.length);
         }
+        out.room = Room.of(out.walls, out.taps, out.ground, out.path);
+        along = out.room.along;
+        out.magnetic = floorOf(r -> r.strength);
+        out.sound = floorOf(r -> r.sound);
+        out.high = floorOf(r -> r.high);
+        out.hum = floorOf(r -> r.hum);
+        out.walls = Room.company(out.walls);
+        out.shape = Room.company(out.shape);
         double[] at = new double[6];
         for (Device d : devices.values()) {
             List<Heard> all = strengths.get(d.kind + d.address);
@@ -684,34 +689,35 @@ final class Mapper {
             if (chosen.equals(d.kind + d.address) && !d.kind.equals(Signals.CELL)) copy.place = Locate.find(spots);
             out.devices.add(copy);
         }
-        out.signals = Signals.floor(out.devices, out.magnetic);
+        out.signals = Signals.floor(out.devices, out.magnetic, along);
         out.devices.sort((a, b) -> b.best - a.best);
         return out;
     }
+
+    private double along; // tiles lie square to the walls
+    static final int SURE = 4; // passes that make a spot fully solid
 
     /** One average for each quarter metre of floor. It takes more than one pass to look solid. */
     private float[] floorOf(java.util.function.Function<Reading, Float> what) {
         Map<Long, double[]> cells = new HashMap<>();
         double[] at = new double[6];
-        double most = 1;
+        double co = Math.cos(along), si = Math.sin(along);
         for (Reading r : readings) {
             float v = what.apply(r);
             if (Float.isNaN(v)) continue;
             put(r, at);
-            long i = Math.round(at[0] / FLOOR), j = Math.round(at[1] / FLOOR), k = Math.round((at[2] - HAND) / 1.5);
-            double[] c = cells.computeIfAbsent((i + 4096) << 32 | (j + 4096) << 8 | k + 64, key -> new double[]{i * FLOOR, j * FLOOR, 0, 0, 0, 0, -99999});
+            long i = Math.round((at[0] * co + at[1] * si) / FLOOR), j = Math.round((at[1] * co - at[0] * si) / FLOOR), k = Math.round((at[2] - HAND) / 1.5);
+            double[] c = cells.computeIfAbsent((i + 4096) << 32 | (j + 4096) << 8 | k + 64, key -> new double[]{(i * co - j * si) * FLOOR, (i * si + j * co) * FLOOR, 0, 0, 0, 0, -99999});
             c[2] += at[2]; c[3] += v; c[4]++;
             if (r.ms - c[6] > 8000) c[5]++; // a separate visit
             c[6] = r.ms;
-            most = Math.max(most, c[5]);
         }
         float[] out = new float[cells.size() * 5];
-        double full = Math.min(4, most);
         int n = 0;
         for (double[] c : cells.values()) {
             out[n++] = (float) c[0]; out[n++] = (float) c[1]; out[n++] = (float) (c[2] / c[4]);
             out[n++] = (float) (c[3] / c[4]);
-            out[n++] = (float) Math.min(1, c[5] / full);
+            out[n++] = (float) Math.min(1, c[5] / SURE);
         }
         return out;
     }

@@ -11,16 +11,18 @@ import android.widget.TextView;
 /** Midnight purple and black. */
 final class Look {
     static final int NIGHT = 0xFF0B0714, CARD = 0xFF221538, PURPLE = 0xFF5B2FA0, PALE = 0xFFE9E1F7, DIM = 0xFFA99BC4;
-    private static final int[] RAMP = {0xFF3B2A9E, 0xFF8A2FB5, 0xFFDB4C86, 0xFFF99A4E, 0xFFFBE58A};
+    /** Everything together, then one of its own for each sense, so a glance says which is showing. */
+    static final int[] MIXED = {0xFF3B2A9E, 0xFF8A2FB5, 0xFFDB4C86, 0xFFF99A4E, 0xFFFBE58A}, MAGNET = {0xFF16245E, 0xFF1F55B0, 0xFF2AA3DD, 0xFF9BF1FF},
+            CURRENT = {0xFF3D1D12, 0xFF8A3B12, 0xFFE07A1F, 0xFFFFD08A}, SOUND = {0xFF371447, 0xFF7D2487, 0xFFD9509F, 0xFFFFC2DC}, RADIO = {0xFF0F3A36, 0xFF17775A, 0xFF57BF4C, 0xFFE5F77C};
 
     private Look() { }
 
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
-    /** 0 to 1, dark violet through pink to yellow. */
-    static int ramp(float f) {
-        float at = Math.max(0, Math.min(0.9999f, Float.isNaN(f) ? 0 : f)) * (RAMP.length - 1);
-        return mix(RAMP[(int) at], RAMP[(int) at + 1], at - (int) at);
+    /** 0 to 1, dark to bright. */
+    static int ramp(int[] ramp, float f) {
+        float at = Math.max(0, Math.min(0.9999f, Float.isNaN(f) ? 0 : f)) * (ramp.length - 1);
+        return mix(ramp[(int) at], ramp[(int) at + 1], at - (int) at);
     }
 
     static int mix(int a, int b, float t) {
@@ -29,7 +31,27 @@ final class Look {
         return out;
     }
 
-    static int[] ramp() { return RAMP.clone(); }
+    /** A small button for picking one of several. */
+    static Button chip(Context c, String label) {
+        Button b = button(c, label, false);
+        b.setTextSize(13);
+        b.setMinHeight(dp(c, 40));
+        b.setMinimumHeight(dp(c, 40));
+        b.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        pick(b, false);
+        return b;
+    }
+
+    static void pick(Button b, boolean on) {
+        if (b.isSelected() == on && b.getTag() != null) return;
+        b.setTag("");
+        b.setSelected(on);
+        b.setTextColor(on ? NIGHT : PALE);
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(on ? 0xFFCDBBF7 : 0xD9221538);
+        box.setCornerRadius(dp(b.getContext(), 20));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55E9E1F7), box, null));
+    }
 
     static Button button(Context c, String label, boolean main) {
         Button b = new Button(c);

@@ -12,6 +12,7 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,11 +20,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
+import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -49,7 +52,8 @@ public class MainActivity extends Activity {
             Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS};
     private static final String[] LAYERS = {Mapper.MAGNETIC, Mapper.HUM, Mapper.SOUND, Mapper.HIGH,
             Signals.ALL, Signals.WIFI, Signals.BLUETOOTH, Signals.CELL};
-    private static final String ALL_SIGNALS = "All signals";
+    private static final String[] CALLED = {"Magnetic", "Hum", "Sound", "Too high to hear", "All signals", "Wi-Fi", "Bluetooth", "Cell", "One device"};
+    private static final int[] ORDER = {4, 0, 1, 2, 3, 5, 6, 7, 8}; // the mix first
     private static File showing, adding; // the saved map on screen, and the one a walk is being added to
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -57,7 +61,11 @@ public class MainActivity extends Activity {
     private MapView map;
     private TextView title, status;
     private final TextView[] now = new TextView[2]; // everything being recorded, and what it reads
-    private Button layerButton, walkButton, shareButton, mapsButton;
+    private final Button[] chips = new Button[CALLED.length];
+    private HorizontalScrollView bar;
+    private LinearLayout card; // what is being recorded, or what is known about the spot that was tapped
+    private String[] spot; // null when none is
+    private Button walkButton, shareButton, mapsButton;
     private String layer = Mapper.MAGNETIC, device = "", deviceName = "";
     private boolean front;
     private File copying, afterAsking, afterInstall;
@@ -103,31 +111,61 @@ public class MainActivity extends Activity {
         map.setContentDescription("Map");
         FrameLayout middle = new FrameLayout(this);
         middle.addView(map, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout list = new LinearLayout(this);
-        list.setPadding(side, 0, side, 0);
+        map.asked = at -> { spot = at == null ? null : Here.tell(Session.current.picture, at[0], at[1], at[2]); if (Session.current != null) refresh(); };
+        LinearLayout list = card = new LinearLayout(this);
+        int in = Look.dp(this, 12);
+        list.setPadding(in, Look.dp(this, 10), in, Look.dp(this, 10));
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(0xD90B0714);
+        box.setCornerRadius(in);
+        list.setBackground(box);
+        list.setOnClickListener(v -> map.forget());
         for (int i = 0; i < 2; i++) {
             now[i] = Look.text(this, "", 13, i == 0 ? Look.DIM : Look.PALE);
             now[i].setPadding(0, 0, Look.dp(this, 12), 0);
             list.addView(now[i]);
         }
-        middle.addView(list, new FrameLayout.LayoutParams(-2, -2));
+        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2);
+        corner.setMarginStart(Look.dp(this, 4));
+        middle.addView(list, corner);
+        LinearLayout views = new LinearLayout(this);
+        views.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < MapView.VIEWS.length; i++) {
+            int view = i;
+            Button b = Look.chip(this, MapView.VIEWS[i]);
+            b.setOnClickListener(v -> map.look(view));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+            p.setMargins(0, 0, 0, Look.dp(this, 6));
+            views.addView(b, p);
+        }
+        FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        right.setMarginEnd(Look.dp(this, 8));
+        middle.addView(views, right);
         page.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
-        layerButton = Look.button(this, "", false);
-        layerButton.setOnClickListener(v -> chooseLayer());
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), 0);
+        for (int i : ORDER) {
+            chips[i] = Look.chip(this, CALLED[i]);
+            chips[i].setOnClickListener(v -> { if (i == LAYERS.length) chooseDevice(); else layer(i); });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+            p.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 2));
+            row.addView(chips[i], p);
+        }
+        bar = new HorizontalScrollView(this);
+        bar.setHorizontalScrollBarEnabled(false);
+        bar.addView(row);
         walkButton = Look.button(this, "", true);
         walkButton.setOnClickListener(v -> { if (walking()) stop(); else askWhere(); });
         shareButton = Look.button(this, "Share", false);
         shareButton.setOnClickListener(v -> share());
         mapsButton = Look.button(this, "Maps", false);
         mapsButton.setOnClickListener(v -> maps());
-        LinearLayout first = new LinearLayout(this), second = new LinearLayout(this);
-        first.addView(layerButton, Look.cell(this, 1));
+        LinearLayout second = new LinearLayout(this);
         second.addView(walkButton, Look.cell(this, 2));
         second.addView(shareButton, Look.cell(this, 1));
         second.addView(mapsButton, Look.cell(this, 1));
-        first.setPadding(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), 0);
         second.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), Look.dp(this, 4));
-        page.addView(first);
+        page.addView(bar);
         page.addView(second);
         setContentView(page);
         if (Session.current == null) {
@@ -173,19 +211,22 @@ public class MainActivity extends Activity {
     private void refresh() {
         Session s = Session.current;
         Mapper.Picture p = s.picture;
-        map.show(p, layer, device, s.walking);
+        map.show(p, layer, device, name(), s.walking);
         say(title, s.walking ? (adding == null ? "New map" : Maps.name(this, adding)) : showing == null ? "Example home (made up)" : Maps.name(this, showing));
         String line = s.walking ? s.status : !s.ready ? "Opening" : Math.round(p.metres * 3.281) + " ft walked"
-                + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet" : "");
-        if (s.ready && !s.walking && empty(p)) line = "Nothing on this map for " + name().toLowerCase(java.util.Locale.US);
+                + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet"
+                : p.room.size[0] > 0 ? ", about " + Math.round(p.room.size[0] * 3.281) + " × " + Math.round(p.room.size[1] * 3.281) + " ft" : "");
+        if (s.ready && !s.walking && empty(p)) line = "Nothing on this map for " + name().toLowerCase(java.util.Locale.US)
+                + (layer.equals(Signals.WIFI) ? ". Turn Wi-Fi on before the next walk" : layer.equals(Signals.BLUETOOTH) ? ". Turn Bluetooth on before the next walk" : "");
         say(status, line);
-        String[] lines = s.walking ? s.now() : new String[0];
+        String[] lines = spot != null ? spot : s.walking ? s.now() : new String[0];
+        card.setVisibility(lines.length == 0 ? View.GONE : View.VISIBLE);
         for (int c = 0; c < 2; c++) {
             StringBuilder b = new StringBuilder();
             for (String l : lines) b.append(b.length() == 0 ? "" : "\n").append(l.split("\t")[c]);
             say(now[c], b.toString());
         }
-        say(layerButton, "Showing: " + name());
+        for (int i = 0; i < chips.length; i++) Look.pick(chips[i], i == LAYERS.length ? !device.isEmpty() : device.isEmpty() && layer.equals(LAYERS[i]));
         say(walkButton, s.walking ? "Stop" : "Start walking");
         mapsButton.setEnabled(!s.walking);
         mapsButton.setAlpha(s.walking ? 0.4f : 1);
@@ -197,7 +238,11 @@ public class MainActivity extends Activity {
 
     private boolean empty(Mapper.Picture p) { return device.isEmpty() && p.layer(layer).length == 0; }
 
-    private String name() { return !device.isEmpty() ? deviceName : layer.equals(Signals.ALL) ? ALL_SIGNALS : layer; }
+    private String name() {
+        if (!device.isEmpty()) return deviceName;
+        for (int i = 0; i < LAYERS.length; i++) if (layer.equals(LAYERS[i])) return CALLED[i];
+        return layer;
+    }
 
     private void open(File file) {
         if (Session.current != null) Session.current.close();
@@ -355,18 +400,11 @@ public class MainActivity extends Activity {
 
     // choices
 
-    private void chooseLayer() {
-        List<String> names = new ArrayList<>();
-        for (String l : LAYERS) names.add(l.equals(Signals.ALL) ? ALL_SIGNALS : l);
-        names.add("One device");
-        new AlertDialog.Builder(this).setTitle("Show")
-                .setItems(names.toArray(new String[0]), (d, i) -> {
-                    if (i == LAYERS.length) { chooseDevice(); return; }
-                    device = "";
-                    layer = LAYERS[i];
-                    saved.edit().putString("layer", layer).apply();
-                    refresh();
-                }).show();
+    private void layer(int i) {
+        device = "";
+        layer = LAYERS[i];
+        saved.edit().putString("layer", layer).apply();
+        refresh();
     }
 
     private void chooseDevice() {

@@ -14,12 +14,13 @@ final class Signals {
     private Signals() { }
 
     /** floor is x, y, z, value, how solid for each spot walked. Gives the same shape back for each kind, in half metre spots. */
-    static Map<String, float[]> floor(List<Mapper.Device> devices, float[] floor) {
+    static Map<String, float[]> floor(List<Mapper.Device> devices, float[] floor, double along) {
+        double co = Math.cos(along), si = Math.sin(along);
         Map<Long, float[]> spots = new HashMap<>();
         for (int i = 0; i + 4 < floor.length; i += 5) {
-            long a = Math.round(floor[i] / SIZE), b = Math.round(floor[i + 1] / SIZE), c = Math.round(floor[i + 2] / 2);
+            long a = Math.round((floor[i] * co + floor[i + 1] * si) / SIZE), b = Math.round((floor[i + 1] * co - floor[i] * si) / SIZE), c = Math.round(floor[i + 2] / 2);
             float[] s = spots.computeIfAbsent((a + 4096) << 32 | (b + 4096) << 8 | c + 64,
-                    k -> new float[]{(float) (a * SIZE), (float) (b * SIZE), 0, 0, 0});
+                    k -> new float[]{(float) ((a * co - b * si) * SIZE), (float) ((a * si + b * co) * SIZE), 0, 0, 0});
             s[2] += floor[i + 2]; s[3]++; s[4] = Math.max(s[4], floor[i + 4]);
         }
         float[][] at = spots.values().toArray(new float[0][]);
@@ -110,10 +111,13 @@ final class Signals {
 
     private static float sq(float x) { return x * x; }
 
-    /** The spots with the least and the most, as positions in the array, or null when they hardly differ. */
+    /** The spots with the least and the most, as positions in the array, or null when they hardly differ. Spots passed only once don't count when there are better ones. */
     static int[] ends(float[] v, double worth) {
         int low = -1, high = -1;
+        float most = 0;
+        for (int i = 0; i + 4 < v.length; i += 5) most = Math.max(most, v[i + 4]);
         for (int i = 0; i + 4 < v.length; i += 5) {
+            if (v[i + 4] < Math.min(most, 1.5f / Mapper.SURE)) continue;
             if (low < 0 || v[i + 3] < v[low + 3]) low = i;
             if (high < 0 || v[i + 3] > v[high + 3]) high = i;
         }

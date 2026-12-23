@@ -419,6 +419,55 @@ public class MapperTest {
         assertTrue(f.delete());
     }
 
+    /** Lines have to lie on real walls, and most of the walls have to get one. */
+    @Test public void wallsBecomeLines() {
+        for (int room = 0; room < 3; room++) {
+            Walk w = furnished(room, 0);
+            Mapper m = map(w);
+            Mapper.Picture p = m.picture(true);
+            double[] lay = lay(w, m);
+            float[] v = p.room.lines;
+            double right = 0, all = 0;
+            boolean[] found = new boolean[4];
+            for (int i = 0; i < v.length; i += 6) {
+                double[] a = home(lay, v[i], v[i + 1]), b = home(lay, v[i + 2], v[i + 3]);
+                double length = Math.hypot(a[0] - b[0], a[1] - b[1]);
+                for (double f = 0.05; f < 1; f += 0.1) {
+                    double x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, best = 9;
+                    for (int k = 0; k < w.home.blocks.length; k++) {
+                        double[] q = w.home.blocks[k];
+                        if (k == 4 || k == 5) continue; // floor and ceiling
+                        double d = Math.hypot(Math.max(Math.max(q[0] - x, x - q[3]), 0), Math.max(Math.max(q[1] - y, y - q[4]), 0));
+                        if (d < 0.2 && k < 4 && length > 1.2) found[k] = true;
+                        best = Math.min(best, d);
+                    }
+                    all += length / 10;
+                    if (best < 0.2) right += length / 10;
+                }
+            }
+            int n = 0;
+            for (boolean f : found) if (f) n++;
+            System.out.printf("wall lines: %.0f%% on something real, %d of 4 walls found%n", right / all * 100, n);
+            assertTrue("lines right " + right / all, right / all > 0.85);
+            assertTrue("walls found " + n, n >= 3);
+            double turn = Math.IEEEremainder(p.room.along + lay[2], Math.PI / 2);
+            assertEquals("direction of the walls", 0, turn, 0.05);
+        }
+    }
+
+    @Test public void aSpotTellsWhatIsThere() {
+        PretendHome h = new PretendHome(1, PretendHome.room(9, 7, 2.5));
+        Walk w = new Walk(h, 1, 1);
+        w.pocket = true;
+        w.devices = new String[][]{{"Wi-Fi", "aa", "Router", "8", "1", "1", "-35"}};
+        for (int i = 0; i < 5; i++) { w.to(8, 1); w.to(8, 6); w.to(1, 6); w.to(1, 1); }
+        Mapper.Picture p = map(w).picture(true);
+        String said = String.join("|", Here.tell(p, p.magnetic[0], p.magnetic[1], p.magnetic[2]));
+        assertTrue(said, said.contains("Magnetic\t") && said.contains("Wi-Fi\t-") && said.contains("Walked over\t"));
+        assertEquals(0, Here.tell(p, 500, 500, 1).length);
+        assertEquals(0, Here.tell(new Mapper.Picture(), 0, 0, 1).length);
+    }
+
     @Test public void brokenLinesAreSkipped() {
         Mapper m = new Mapper();
         for (String l : new String[]{"", "S", "S\tx\t1\t1", "E\t1\t1\t0\t0\t5\t!!", "M\t1\t1", "W", "D\t1\tWi-Fi\taa\t-40", "Q\t9", "E\t1\t1\t0\t0\t5\tAAAA"}) m.line(l);
