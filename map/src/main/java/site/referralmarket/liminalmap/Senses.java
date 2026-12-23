@@ -178,6 +178,8 @@ final class Senses implements SensorEventListener {
 
     boolean usesCamera() { return eye != null; }
 
+    String trying() { return ears.trying; }
+
     boolean blind() { return eye != null && eye.blind; }
 
     private float[] ahead(float[] v) {

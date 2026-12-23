@@ -215,6 +215,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         if (Session.current != null) Session.current.hide(true);
+        stopTest();
         front = false; handler.removeCallbacks(draw); handler.removeCallbacks(tilt); super.onPause(); }
 
     /** The guide follows the hand, so it looks more often than the rest of the screen. */
@@ -702,10 +703,11 @@ public class MainActivity extends Activity {
     }
 
     private void more() {
-        String[] kinds = {"automatic", "silent", "audible"};
+        String[] kinds = {"automatic", "silent only", "audible allowed"};
         new AlertDialog.Builder(this).setTitle("More").setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
-                "Permissions", "Close look at one thing", "Share floor plan"}, (d, i) -> {
+                "Permissions", "Close look at one thing", "Share floor plan", "Test chirps at a wall"}, (d, i) -> {
+            if (i == 6) { if (walking()) toast("Stop the walk first"); else testChirps(); }
             if (i == 5) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
             if (i == 0) howTo(null);
             if (i == 1) chirps();
@@ -716,12 +718,53 @@ public class MainActivity extends Activity {
     }
 
     private void chirps() {
-        new AlertDialog.Builder(this).setTitle("Chirps").setSingleChoiceItems(new String[]{"Automatic: silent if this phone can",
-                "Silent: too high for most adults, but pets may hear it", "Audible: reaches further"}, saved.getInt("chirps", Ears.AUTO), (d, i) -> {
-            saved.edit().putInt("chirps", i).apply();
+        new AlertDialog.Builder(this).setTitle("Chirps").setSingleChoiceItems(new String[]{"Automatic: silent unless none works well",
+                "Silent only: too high for most adults, but pets may hear it", "Audible allowed: takes whichever works best"}, saved.getInt("chirps", Ears.AUTO), (d, i) -> {
+            saved.edit().putInt("chirps", i).remove(Ears.PICKED).apply(); // a new choice starts over
             d.dismiss();
             if (walking()) toast("Starts with the next walk");
         }).show();
+    }
+
+    private Ears testing;
+
+    private void testChirps() {
+        if (!Phone.granted(this, Manifest.permission.RECORD_AUDIO)) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2); return; }
+        new AlertDialog.Builder(this).setTitle("Test chirps")
+                .setMessage("Point the charging end at a bare wall, about 3 ft away, and hold still for 20 seconds.")
+                .setPositiveButton("Start", (d, w) -> runTest())
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void runTest() {
+        AlertDialog shown = new AlertDialog.Builder(this).setTitle("Test chirps").setMessage("Starting")
+                .setNegativeButton("Cancel", null).create();
+        Ears ears = testing = new Ears(getApplicationContext(), saved.getInt("chirps", Ears.AUTO), null);
+        shown.setOnDismissListener(d -> { if (testing == ears) stopTest(); });
+        shown.setCanceledOnTouchOutside(false);
+        shown.show();
+        ears.test(new Ears.Test() {
+            private void say(String words) {
+                handler.post(() -> {
+                    if (testing != ears) return;
+                    shown.setMessage(words);
+                });
+            }
+            @Override public void step(int at, int of) { say("Trying chirp " + at + " of " + of); }
+            @Override public void done(Chirp best) {
+                say(best == null ? "Couldn't hear a wall. Move a little closer to a bare one and try again."
+                        : "Best here: " + best.lowHz / 1000 + " to " + best.highHz / 1000 + " kHz, "
+                        + (best.lowHz >= 17500 ? "silent to most adults" : "you can hear it") + ". Walks will use it.");
+                handler.post(() -> { if (testing == ears && shown.isShowing()) shown.getButton(AlertDialog.BUTTON_NEGATIVE).setText("Done"); });
+            }
+            @Override public void failed() { say("Couldn't use the microphone."); }
+        });
+    }
+
+    private void stopTest() {
+        Ears ears = testing;
+        testing = null;
+        if (ears != null) ears.stop();
     }
 
     private void howTo(Runnable then) {

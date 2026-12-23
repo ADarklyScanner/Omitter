@@ -23,6 +23,11 @@ final class Ears {
 
     private final Context context;
     static final int AUTO = 0, SILENT = 1, AUDIBLE = 2, WIDE = 3;
+    /** Where the wall test keeps its pick. */
+    static final String PICKED = "picked chirp";
+    private static final double CLEAR_ENOUGH = 45; // below this the pick from another place isn't holding up
+    /** Said while the chirps are being tried, otherwise empty. */
+    volatile String trying = "";
     /** For a close look: everything heard over a few chirps, from the microphone next to the speaker and from the other one, or null. */
     interface Raw { void block(double[] near, double[] far); }
     private Raw raw;
@@ -138,7 +143,7 @@ final class Ears {
     private void chirpFrom(int which) {
         hush();
         short[] loop = new short[Chirp.PERIOD * 2];
-        for (int i = 0; i < Chirp.LENGTH; i++) loop[i * 2 + which] = (short) (chirp.cos[i] * (wanted == WIDE ? 18000 : 30000));
+        for (int i = 0; i < Chirp.LENGTH; i++) loop[i * 2 + which] = (short) (chirp.cos[i] * (chirp.name.equals("wide") ? 18000 : 30000));
         AudioTrack t = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
@@ -155,56 +160,137 @@ final class Ears {
         track = t;
     }
 
-    /** Tries both speakers with each microphone and keeps the pair that hears itself best. */
+    /** A chirp on the speaker and microphone that suit it. */
+    private static final class Try {
+        Chirp chirp;
+        int side, mic;
+        Tuning.Heard heard;
+    }
+
+    /** Goes through the chirps and keeps the one that does best where the phone is now. */
     private void choose(AudioRecord record) {
         StringBuilder said = new StringBuilder();
-        double clear = tryOut(record, said);
-        // echoes come back about 50 dB weaker than the chirp itself, so there has to be that much room above the noise
-        if (wanted == AUTO && clear < 52 && running && !resting) {
-            Chirp silent = chirp;
-            int s = side, m = mic;
-            chirp = Chirp.audible();
-            if (tryOut(record, said) < clear + 3) { chirp = silent; side = s; mic = m; }
+        Try best;
+        if (raw != null) best = tryOut(record, chirp, 0, 1, said); // a close look has its own
+        else {
+            Chirp kept = Tuning.named(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString(PICKED, ""));
+            boolean allowed = kept != null && (wanted != SILENT || kept.lowHz >= 17500);
+            trying = "Testing the chirp";
+            best = allowed ? tryOut(record, kept, 0, 1, said) : null; // what the wall test picked
+            if (best == null || best.heard.clear < CLEAR_ENOUGH) {
+                int of = Tuning.silent().size() + (wanted == SILENT ? 0 : Tuning.audible().size());
+                best = scan(record, Tuning.silent(), 0, of, said);
+                if (wanted == AUDIBLE || wanted == AUTO && best.heard.clear < Tuning.CLEAR) {
+                    Try loud = scan(record, Tuning.audible(), Tuning.silent().size(), of, said);
+                    // asked for, the best wins outright; otherwise one you can hear has to be clearly better
+                    if (loud.heard.clear > best.heard.clear + (wanted == AUDIBLE ? 0 : 3)) best = loud;
+                }
+            }
         }
+        chirp = best.chirp;
+        side = best.side;
+        mic = best.mic;
+        chosen = best.heard.direct > 0 && running && !resting;
+        trying = "";
         about = said.toString();
     }
 
-    /** How far the chirp stands out above everything else, in dB. */
-    private double tryOut(AudioRecord record, StringBuilder said) {
+    /** The best of these by how clearly each hears itself. Both speakers are tried for the first, then the one that won. */
+    private Try scan(AudioRecord record, List<Chirp> these, int done, int of, StringBuilder said) {
+        Try best = null;
+        int speaker = -1;
+        for (Chirp c : these) {
+            trying = "Trying chirps, " + ++done + " of " + of;
+            Try t = tryOut(record, c, speaker < 0 ? 0 : speaker, speaker < 0 ? 1 : speaker, said);
+            if (speaker < 0 && t.heard.direct > 0) speaker = t.side;
+            if (best == null || t.heard.clear > best.heard.clear) best = t;
+        }
+        return best;
+    }
+
+    /** One chirp on these speakers, heard by each microphone. The strongest pairing speaks for it. */
+    private Try tryOut(AudioRecord record, Chirp c, int from, int to, StringBuilder said) {
         int channels = record.getChannelCount();
         short[] skip = new short[Chirp.RATE * 4 / 10 * channels], heard = new short[Chirp.RATE * 8 / 10 * channels];
-        double best = 0, clear = 0;
-        for (int s = 0; s < 2 && running && !resting; s++) {
+        Try best = new Try();
+        best.chirp = c;
+        best.side = from;
+        best.heard = new Tuning.Heard(0, 0, 0, 0);
+        chirp = c;
+        for (int s = from; s <= to && running && !resting; s++) {
             chirpFrom(s);
             fill(record, skip);
             fill(record, heard);
             for (int m = 0; m < channels; m++) {
-                List<Double> strength = new ArrayList<>(), room = new ArrayList<>();
-                Sonar sonar = new Sonar(chirp, new Sonar.Listener() {
-                    @Override public void ping(long at, double direct, double quiet, double high, byte[] profile) {
-                        strength.add(direct);
-                        byte[] tail = java.util.Arrays.copyOfRange(profile, profile.length - 60, profile.length);
-                        double sum = 0;
-                        for (byte b : tail) sum += Sonar.unpack(b) / tail.length;
-                        room.add(-20 * Math.log10(sum + 1e-6));
-                    }
-                    @Override public void deaf() { }
-                });
-                sonar.feed(heard, m, channels, heard.length / channels);
-                if (strength.size() < 3) continue;
-                Collections.sort(strength);
-                Collections.sort(room);
-                double middle = strength.get(strength.size() / 2);
-                said.append(chirp.name).append(" speaker ").append(s).append(" mic ").append(m).append(": ")
-                        .append(Math.round(middle)).append(", ").append(Math.round(room.get(room.size() / 2))).append(" dB; ");
-                if (middle > best) { best = middle; side = s; mic = m; clear = room.get(room.size() / 2); }
+                Tuning.Heard h = Tuning.judge(c, heard, m, channels, heard.length / channels);
+                if (h.pings < 3) continue;
+                said.append(c.name).append(" speaker ").append(s).append(" mic ").append(m).append(": ")
+                        .append(Math.round(h.direct)).append(", ").append(Math.round(h.clear)).append(" dB; ");
+                if (h.direct > best.heard.direct) { best.heard = h; best.side = s; best.mic = m; }
             }
         }
-        chosen = best > 0 && !resting;
-        return clear;
+        return best;
     }
 
-    boolean audible() { return chirp.name.equals("audible"); }
+    /** How the wall test is going. Called from its own thread. */
+    interface Test {
+        void step(int at, int of);
+        /** best is null when no chirp heard the wall. */
+        void done(Chirp best);
+        void failed();
+    }
+
+    /**
+     * With the bottom edge toward a bare wall about 3 ft off, tries every chirp the setting allows and remembers
+     * the one whose echo comes back best. stop() ends it early.
+     */
+    void test(Test test) {
+        running = true;
+        thread = new Thread(() -> {
+            AudioRecord record = open();
+            if (record == null) { test.failed(); return; }
+            loud();
+            try {
+                record.startRecording();
+                List<Chirp> all = new ArrayList<>(Tuning.silent());
+                if (wanted != SILENT) all.addAll(Tuning.audible());
+                StringBuilder said = new StringBuilder();
+                Chirp best = null, unheard = null;
+                double most = Tuning.WALL, mostQuiet = Tuning.WALL;
+                int channels = record.getChannelCount(), at = 0;
+                short[] skip = new short[Chirp.RATE * 4 / 10 * channels], heard = new short[Chirp.RATE * 8 / 10 * channels];
+                for (Chirp c : all) {
+                    if (!running) return;
+                    test.step(++at, all.size());
+                    chirp = c;
+                    for (int s = 0; s < 2 && running; s++) {
+                        chirpFrom(s);
+                        fill(record, skip);
+                        fill(record, heard);
+                        for (int m = 0; m < channels; m++) {
+                            Tuning.Heard h = Tuning.judge(c, heard, m, channels, heard.length / channels);
+                            if (h.pings < 3) continue;
+                            said.append(c.name).append(' ').append(s).append(m).append(": ").append(Math.round(h.wall)).append(" dB; ");
+                            if (h.wall >= most) { most = h.wall; best = c; }
+                            if (c.lowHz >= 17500 && h.wall >= mostQuiet) { mostQuiet = h.wall; unheard = c; }
+                        }
+                    }
+                }
+                if (!running) return;
+                // left on automatic, one nobody hears is kept as long as it finds the wall
+                if (wanted == AUTO && unheard != null) best = unheard;
+                about = said.toString();
+                context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString(PICKED, best == null ? "" : best.name).apply();
+                test.done(best);
+            } catch (IllegalStateException e) {
+                test.failed();
+            } finally {
+                quiet();
+                record.release();
+            }
+        }, "chirp test");
+        thread.start();
+    }
 
     private void fill(AudioRecord record, short[] into) {
         for (int at = 0; at < into.length && running; ) {

@@ -157,6 +157,12 @@ if spot():
 else:
     check('a spot on a walked map', False)
 tap('More')
+if tap('Test chirps at a wall'):
+    check('wall test asks first', says('bare wall', 5)); tap('Start'); check('wall test finishes', says('Couldn\'t hear a wall', 60) or says('Best here', 5)); shot('16h-chirps')
+    maybe('Done'); maybe('Cancel')
+else:
+    check('chirp test in the menu', False)
+tap('More')
 if tap('Share floor plan', wait=8):
     plan = adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.png'", out=True)
     if plan[:4] == b'\x89PNG':
