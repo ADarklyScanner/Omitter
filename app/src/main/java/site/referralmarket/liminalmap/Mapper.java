@@ -333,6 +333,7 @@ final class Mapper {
         slid = slidX = slidY = 0;
         eye.clear(); // a new walk is a new start for the camera too
         eyeKnown = false;
+        aheadX = aheadY = 0;
         floor = 0;
         pressureSaid = 0;
         eyeZero = Double.NaN;
@@ -460,8 +461,31 @@ final class Mapper {
         s.oz = (float) e[3];
     }
 
+    // Where the phone points isn't quite where the person is going. While the camera can tell both, the difference
+    // is learned, so that steps still aim right when the camera loses its place.
+    private double aheadX, aheadY;
+
+    private void learnAhead(long ms, double heading) {
+        double[] from = null, to = null;
+        for (double[] e : eye) {
+            if (e[0] < ms - 1500 || e[0] > ms + 300) continue;
+            if (from == null) from = e;
+            to = e;
+        }
+        if (from == null || to[0] - from[0] < 700) return;
+        double dx = to[1] - from[1], dy = to[2] - from[2];
+        if (Math.hypot(dx, dy) < 0.5) return; // hardly moved, so there is no direction to it
+        double off = Math.atan2(dy, dx) - heading;
+        aheadX += (Math.cos(off) - aheadX) * 0.2;
+        aheadY += (Math.sin(off) - aheadY) * 0.2;
+    }
+
+    /** Only when the steps have agreed lately. A phone being waved about says nothing. */
+    private double ahead() { return Math.hypot(aheadX, aheadY) > 0.6 ? Math.atan2(aheadY, aheadX) : 0; }
+
     private void stepped(long ms, double heading, double length) {
-        if (seeing(ms)) return; // the camera already knows
+        if (seeing(ms)) { learnAhead(ms, heading); return; } // the camera already knows
+        heading += ahead();
         eyeX += Math.cos(heading) * length * stride; // so that it can pick up again later
         eyeY += Math.sin(heading) * length * stride;
         lastStep = ms;
@@ -469,8 +493,7 @@ final class Mapper {
         felt.add(new double[]{ms, length});
         if (felt.size() > 40) felt.remove(0);
         node(ms, heading + twist, length * stride);
-        laps.guessed();
-        if (stride != 1) laps.stride(stride);
+        laps.guessed(length);
     }
 
     private void node(long ms, double heading, double length) {

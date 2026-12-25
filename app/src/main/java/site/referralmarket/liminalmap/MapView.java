@@ -547,7 +547,7 @@ final class MapView extends View {
             float x = sx(k.x, k.y), y = sy(k.x, k.y, k.z - 1.1);
             paint.setColor(0xE60B0714);
             c.drawCircle(x, y, Look.dp(getContext(), 7), paint);
-            paint.setColor(0xFFFFC94A);
+            paint.setColor(0xFF3FD9C0);
             c.drawCircle(x, y, Look.dp(getContext(), 5), paint);
         }
     }

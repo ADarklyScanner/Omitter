@@ -51,8 +51,8 @@ final class Laps {
     /** A step the camera measured, good to a centimetre or so. */
     void sure(double heading, double length, double[] field) { step(heading, length, field, false, Math.toRadians(0.1), 0.01); }
 
-    /** Steps counted from shaking only guess at length. This one's came from shaking. */
-    void guessed() { steps.get(steps.size() - 1)[3] = steps.get(steps.size() - 1)[1]; }
+    /** Steps counted from shaking only guess at length. This one's came from shaking; the guess is kept, to be rescaled as more is learned. */
+    void guessed(double guess) { steps.get(steps.size() - 1)[3] = guess; }
 
     /** Makes every guessed step this much of its guess. */
     void stride(double share) {
