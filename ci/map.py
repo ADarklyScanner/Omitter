@@ -198,6 +198,13 @@ tap('Start'); tap('New map', wait=4); maybe('Start anyway'); walk(16); time.slee
 adb('shell', 'am', 'force-stop', APP); opened()
 check('cut off walk is kept', says('ft walked', 30) and 'Example home' not in screen() and '"0 ft' not in screen()); shot('17-rescued')
 
+# what the phone puts out takes turns with walking
+tap('Make'); tap('Speaker'); tap('Map', wait=4)
+tap('Start'); tap('New map', wait=4); maybe('Start anyway'); walk(12)
+check('outputs come on standing still', says('your outputs are on', 15)); shot('19-still')
+walk(10); check('and wait while walking', 'your outputs are on' not in screen())
+tap('Stop', wait=6); tap('Make'); tap('Stop all'); tap('Map', wait=4)
+
 # saying no to everything still works
 adb('shell', 'am', 'force-stop', APP); adb('shell', 'pm', 'clear', APP); time.sleep(3)
 for p in ('RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'BLUETOOTH_SCAN', 'BLUETOOTH_CONNECT', 'POST_NOTIFICATIONS'):
