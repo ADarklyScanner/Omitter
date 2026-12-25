@@ -23,6 +23,19 @@ public class GapTest {
         assertEquals(0, after.path[b + 1] - before.path[a + 1], 1.5); // and not off to the side, which would be 7 m
     }
 
+    @Test public void aFootfallIsNotAWallTap() {
+        Mapper m = new Mapper();
+        byte[] nothing = new byte[Sonar.BINS];
+        for (int i = 0; i < 200; i++) {
+            long ms = 1000 + i * 120;
+            m.line(Mapper.camera(ms, i * 0.01f, 0, 0));
+            m.line(Mapper.ping(ms, new float[]{0, 1, 0}, i == 100 ? 52 : 27, 3, nothing));
+            m.line("A\t" + ms + "\t0 0 0 0,0 " + (i == 100 ? 200 : 5) + " 0 40,0 0 0 80,");
+            if (i == 100) m.line(Mapper.step(ms + 100, 0, 0.6));
+        }
+        assertEquals(0, m.picture(false).taps.length);
+    }
+
     @Test public void aShorterStrideShortensAStepOnlyOnce() {
         Laps laps = new Laps();
         laps.step(0, 0.6, null, false);

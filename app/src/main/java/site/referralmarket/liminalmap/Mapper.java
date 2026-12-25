@@ -198,7 +198,12 @@ final class Mapper {
         String[] p = line.split("\t", -1);
         try {
             switch (p[0]) {
-                case "S": stepped(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])); break;
+                case "S": {
+                    long at = time(p[1]);
+                    footfalls.add(at);
+                    stepped(at, Double.parseDouble(p[2]), Double.parseDouble(p[3]));
+                    break;
+                }
                 case "Z": pressed(time(p[1]), Double.parseDouble(p[2])); break;
                 case "P": pocket = p[2].equals("1"); glide = new Glide(); echoes = new Echoes(); time(p[1]); field = null; lately.clear(); break;
                 case "W": restart(p); break;
@@ -616,6 +621,7 @@ final class Mapper {
     // Tapping the phone on a wall marks it for certain. It is a knock in the microphone and a jolt at the same moment.
     private final List<Spot> knocks = new ArrayList<>();
     private final List<Long> jolts = new ArrayList<>();
+    private final List<Long> footfalls = new ArrayList<>(); // a footfall is a knock and a jolt too
     private final List<Float> hush = new ArrayList<>(); // how loud the last few seconds were
     private int[] shook;
 
@@ -649,6 +655,9 @@ final class Mapper {
             boolean jolted = false;
             for (long j : jolts) jolted |= j > s.ms - 450 && j < s.ms + 350;
             if (!jolted) continue; // only a loud noise somewhere
+            boolean walking = false;
+            for (long t : footfalls) walking |= Math.abs(t - s.ms) < 700;
+            if (walking) continue;
             put(s, at);
             list.add(new float[]{(float) (at[0] + at[3] * Overlay.TIP), (float) (at[1] + at[4] * Overlay.TIP), (float) at[2]});
         }
