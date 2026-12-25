@@ -285,7 +285,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private void paintExtras() {
         Config live = engine.current();
         paintStart();
-        String now = finder.running() || sweep.running() || hunting != null ? "" : live.mask == 0 && config.mask == 0 ? "" : "Running: " + config.names();
+        String now = finder.running() || sweep.running() || hunting != null ? "" : live.mask == 0 && config.mask == 0 ? "" : (held && Walks.walking() ? "Waiting for you to stand still: " : "Running: ") + config.names();
         paintAll();
         put(running, now);
         running.setVisibility(now.isEmpty() ? View.GONE : View.VISIBLE);
