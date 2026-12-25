@@ -145,8 +145,37 @@ public class MainActivity extends Activity implements Walks.Home {
     private boolean startedForWalk; // watching was turned on by a map walk, so it ends with it
     private final Map<String, Float> mapped = new HashMap<>(); // what the map was last told each reading was
 
+    private boolean held, quieted; // during a walk: the outputs are waiting for you to stand still; the map is resting for them
+    private long stirredAt;
+
+    /** Walking maps, standing still puts out. Looked at ten times a second while a walk is on. */
+    private void takeTurns() {
+        long now = SystemClock.elapsedRealtime();
+        if (Walks.stirring()) stirredAt = now;
+        boolean wait = now - stirredAt < 3000;
+        if (wait != held) {
+            held = wait;
+            if (config.mask != 0) {
+                if (held) engine.stop(); else engine.apply(config);
+                lastOutputChange = now;
+            }
+        }
+        boolean running = config.mask != 0 && !held;
+        if (running != quieted) {
+            quieted = running;
+            Walks.quiet(running);
+        }
+    }
+
     @Override public String walkBegan() {
-        stopAll(); // the map's chirps need quiet
+        if (finder.running() || sweep.running() || hunting != null || thrifting || seeking != null) stopAll(); // tests need the phone to themselves
+        held = true;
+        quieted = false;
+        stirredAt = SystemClock.elapsedRealtime();
+        if (config.mask != 0) {
+            engine.stop();
+            toast("Your outputs come on when you stand still");
+        }
         eye.stop(); // and it has the camera
         mapped.clear();
         if (!watcher.running()) {
@@ -160,7 +189,10 @@ public class MainActivity extends Activity implements Walks.Home {
 
     @Override public void walkEnded() {
         timeline.add(Timeline.INFO, 0, "Map walk ended");
-        if (startedForWalk) stopEverything();
+        if (held && config.mask != 0) engine.apply(config); // no longer walking, so no longer waiting
+        held = quieted = false;
+        if (startedForWalk && config.mask == 0) stopEverything();
+        startedForWalk = false;
         handler.post(this::paintStart); // the walk is over by then
     }
 
@@ -208,7 +240,8 @@ public class MainActivity extends Activity implements Walks.Home {
             if (turn % 10 == 0) { paintExtras(); updateService(); }
             if (turn % 300 == 299) saveHistory();
             if (turn % 10 == 0) autoNext();
-            if (turn % 10 == 0 && watcher.running() && Walks.walking()) {
+            if (Walks.walking()) takeTurns();
+            if (turn % 10 == 0 && watcher.running() && Walks.walking() && !quieted) {
                 String said = readings();
                 if (!said.isEmpty()) Walks.readings(said);
             }
@@ -267,7 +300,7 @@ public class MainActivity extends Activity implements Walks.Home {
         put(bandButton, "Band: " + radio.label());
         if (cameraSwitch.isChecked() != eye.running()) cameraSwitch.setChecked(eye.running());
         preview.setVisibility(eye.running() ? View.VISIBLE : View.GONE);
-        engine.cameraBusy = eye.running();
+        engine.cameraBusy = eye.running() || Walks.camera();
     }
 
     private void saveHistory() {
@@ -948,7 +981,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private void changedSettings() {
         if (autoTesting()) { lastTouch = SystemClock.elapsedRealtime(); skipTest(); }
         if (finder.running() || sweep.running() || hunting != null) return;
-        engine.apply(config);
+        if (!(held && Walks.walking())) engine.apply(config); else engine.stop();
         hearable();
         lastOutputChange = SystemClock.elapsedRealtime();
         handler.removeCallbacks(timeUp);
@@ -1323,6 +1356,7 @@ public class MainActivity extends Activity implements Walks.Home {
     /** Re-tests the oldest unchecked change, one signal at a time, while outputs are on. */
     private void autoNext() {
         if (SystemClock.elapsedRealtime() - lastTouch < 20000) return; // wait until hands are off
+        if (Walks.walking()) return; // the walk comes first
         if (!autoCheck || shuffling || thrifting || hunting != null || !watcher.running() || finder.running() || sweep.running() || config.mask == 0) return;
         if (!checkNext(false)) checkNext(true); // real suspects first, then what is probably the phone itself
     }
@@ -1377,6 +1411,7 @@ public class MainActivity extends Activity implements Walks.Home {
     }
 
     private void startSweep() {
+        if (Walks.walking()) { toast("Stop the walk first"); return; }
         if (!watcher.running()) { toast("Press Start first"); return; }
         if (config.mask == 0) { toast("Turn an output on first"); return; }
         finder.cancel();
@@ -1430,6 +1465,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
     /** Pulses the cause while you move things around. */
     private void hunt(Change change) {
+        if (Walks.walking()) { toast("Stop the walk first"); return; }
         Config cause = confirmed.containsKey(change.signal) ? confirmed.get(change.signal) : change.suspect;
         if (cause.mask == 0) { toast("Nothing was running then"); return; }
         if (cause.has(Config.COIL) && engine.plugged() == null) { showHowTo(); return; }
@@ -1491,6 +1527,7 @@ public class MainActivity extends Activity implements Walks.Home {
                         : "About 4 minutes for a yes or no, 20 or more to narrow it down. ")
                         + "Leave the phone where it was.")
                 .setPositiveButton("Start", (d, w) -> {
+                    if (Walks.walking()) { toast("Stop the walk first"); return; }
                     stopAll();
                     testing = change;
                     manualStart = true;
@@ -1640,6 +1677,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
     /** Cycles things that set off cheap toys and sensors, until something answers. */
     private void startThrift() {
+        if (Walks.walking()) { toast("Stop the walk first"); return; }
         stopAll();
         thrifting = true;
         thriftStep = 0;

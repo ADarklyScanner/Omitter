@@ -24,6 +24,9 @@ final class Walker {
 
     boolean moving(long ms) { return turning > 0.25 || ms - lastStep < 1000; }
 
+    /** Turning round in earnest, more than a hand holding still does. */
+    boolean swinging() { return turning > 0.5; }
+
     double heading() { return heading; }
 
     /** In a pocket the phone no longer points where the person goes, so only its turning counts. */

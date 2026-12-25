@@ -87,7 +87,7 @@ tap('Options'); tap('Chirps'); check('chirps', tap('Audible') is True); tap('Opt
 
 sensor('proximity', '1')
 check('start', tap('Start', wait=4)); check('how to comes first', says('charging port', 5)); tap('Start', wait=3)
-check('asks about the camera', says('Follow the room by camera', 5)); shot('8a-camera'); tap('Without it'); maybe('Start anyway'); time.sleep(8)
+check('asks about the camera', says('Follow along by camera', 5)); shot('8a-camera'); tap('Without it'); maybe('Start anyway'); time.sleep(8)
 check('tilt guide while walking', 'Tilt guide' in screen())
 shot('8-walking')
 listed = screen(); check('lists everything it records', all(w in listed for w in ('Echoes', 'Wall taps', 'Magnetic', 'Hum', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell')))

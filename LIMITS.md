@@ -33,12 +33,12 @@ So *No link found* and *Unclear* don't rule a cause out. These figures are calcu
 
 ## The map
 
-**Accuracy so far.** One phone, one room, with the camera on:
+**Accuracy so far.** One phone, with the camera on:
 
 - One wall measured 144 inches. The map put it at 144 to 147.
 - 13 of 15 taps on real walls landed within 6 inches of a wall the sonar had already found. About 5 would by chance.
 
-Other rooms and phones may do worse. Don't use it for measurements you're going to cut or build from.
+Other places and phones may do worse. Don't use it for measurements you're going to cut or build from.
 
 **Walls.** Sonar reaches about 5 meters and mostly sees hard surfaces that face the phone, around hand height. Curtains, sofas and open doorways leave gaps. A gap doesn't mean there's no wall.
 

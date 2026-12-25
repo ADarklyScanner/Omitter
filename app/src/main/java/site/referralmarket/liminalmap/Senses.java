@@ -32,6 +32,8 @@ final class Senses implements SensorEventListener {
 
     volatile boolean works = true;
     volatile long movedAt; // when it last walked or turned
+    private volatile long turnedAt, walkedAt; // the same, but only what a phone shaking itself cannot do
+    private boolean busy; // the outputs are on, so what they would spoil is left alone
     volatile float[] held; // where the charging end points and the camera side faces, for Hold
     volatile String wifiTrouble = "", bluetoothTrouble = "";
     private final Context context;
@@ -83,7 +85,7 @@ final class Senses implements SensorEventListener {
         this.handler = handler;
         this.listener = listener;
         sensors = context.getSystemService(SensorManager.class);
-        walker = new Walker((ms, heading, length) -> { steppedAt = ms; if (!waiting) listener.line(Mapper.step(ms - started, heading, length)); });
+        walker = new Walker((ms, heading, length) -> { steppedAt = walkedAt = ms; if (!waiting) listener.line(Mapper.step(ms - started, heading, length)); });
         ears = new Ears(context, chirps, new Ears.Listener() {
             @Override public void ping(long ms, double quiet, double high, byte[] profile) { handler.post(() -> heard(ms, quiet, high, profile)); }
             @Override public void deaf(boolean is) { handler.post(() -> { deaf = is; tell(); }); }
@@ -201,6 +203,17 @@ final class Senses implements SensorEventListener {
 
     boolean waiting() { return waiting; }
 
+    /** Walking or swinging round just now. A single bump, which a vibration motor can make, is not counted. */
+    boolean stirring() { return SystemClock.elapsedRealtime() - Math.max(walkedAt, turnedAt) < 1500; }
+
+    /** While the phone's outputs run it sends no chirps and believes no compass. */
+    void quiet(boolean on) {
+        handler.post(() -> {
+            busy = on;
+            ears.rest(pocket || busy);
+        });
+    }
+
     boolean usesCamera() { return eye != null; }
 
     String trying() { return ears.trying; }
@@ -286,12 +299,13 @@ final class Senses implements SensorEventListener {
                 double up = turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2];
                 walker.accel(ms, up);
                 if (walker.moving(ms)) movedAt = SystemClock.elapsedRealtime();
+                if (walker.swinging()) turnedAt = SystemClock.elapsedRealtime();
                 shake(ms, turn[0] * v[0] + turn[1] * v[1] + turn[2] * v[2], turn[3] * v[0] + turn[4] * v[1] + turn[5] * v[2], up);
                 break;
             case Sensor.TYPE_MAGNETIC_FIELD: magnetic(ms, v); break;
             case Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED:
                 float[] field = steady.take(v, e.accuracy);
-                if (steady.news) listener.line(String.format(java.util.Locale.US, "B\t%d\t%.1f\t%.1f\t%.1f\t%d", ms - started, v[3], v[4], v[5], e.accuracy));
+                if (steady.news && !busy) listener.line(String.format(java.util.Locale.US, "B\t%d\t%.1f\t%.1f\t%.1f\t%d", ms - started, v[3], v[4], v[5], e.accuracy));
                 magnetic(ms, field);
                 break;
             case Sensor.TYPE_PRESSURE: pressure(ms, v[0]); break;
@@ -339,6 +353,13 @@ final class Senses implements SensorEventListener {
     }
 
     private void magnetic(long ms, float[] v) {
+        if (busy) { // a coil or a flash bends the compass
+            fieldSum = upSum = humSum = 0;
+            fields = hums = 0;
+            lately[0] = lately[1] = null;
+            magneticAt = ms;
+            return;
+        }
         if (humCount++ == 0) humFrom = magneticAt = ms;
         fieldSum += Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         upSum += turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2];
@@ -388,7 +409,7 @@ final class Senses implements SensorEventListener {
                 pocket = in;
                 changeAt = -1;
                 walker.pocket(in, t);
-                ears.rest(in);
+                ears.rest(in || busy);
                 if (eye != null) eye.rest(hidden || in);
                 if (in) waiting = false;
                 listener.line(Mapper.pocket(now(), in));

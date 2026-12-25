@@ -32,6 +32,24 @@ public final class Walks {
         return s != null && s.moving();
     }
 
+    /** Stepping or swinging round, told apart from the phone's own buzzing. */
+    public static boolean stirring() {
+        Session s = walk();
+        return s != null && s.stirring();
+    }
+
+    /** The phone's own outputs are on, or off again. */
+    public static void quiet(boolean on) {
+        Session s = walk();
+        if (s != null) s.quiet(on);
+    }
+
+    /** The walk is using the camera, and so the light beside it is taken. */
+    public static boolean camera() {
+        Session s = walk();
+        return s != null && s.camera();
+    }
+
     /** Something changed, or was marked: it goes on the map where the phone is now. */
     public static void change(long moment, String text) {
         Session s = walk();

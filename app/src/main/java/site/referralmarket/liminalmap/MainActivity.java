@@ -453,7 +453,7 @@ public class MainActivity extends Activity {
                 }
             } catch (UnavailableException | RuntimeException e) {
                 camera = false;
-                toast(e instanceof UnavailableDeviceNotCompatibleException ? "This phone can't follow the room by camera, so it goes by steps and echoes"
+                toast(e instanceof UnavailableDeviceNotCompatibleException ? "This phone can't follow along by camera, so it goes by steps and echoes"
                         : "Going on without the camera");
             }
         }
@@ -517,7 +517,7 @@ public class MainActivity extends Activity {
     }
 
     private void askCamera(Runnable then) {
-        new AlertDialog.Builder(this).setTitle("Follow the room by camera?")
+        new AlertDialog.Builder(this).setTitle("Follow along by camera?")
                 .setMessage("This makes the map far more accurate, and the camera adds the shape of the room. No pictures are kept. "
                         + "It uses more battery, and doesn't work in the dark or in a pocket, where steps and echoes take over.\n\n"
                         + "This application runs on Google Play Services for AR (ARCore), which is provided by Google and governed by the Google Privacy Policy.")

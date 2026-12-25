@@ -2,8 +2,9 @@
 
 An Android app that turns a phone into an instrument for things you can't see, hear or feel.
 
-- It finds out what your phone can detect and set off around you. When something changes, it can run a test to see whether your phone caused it.
-- It draws a 3D map of a room as you walk through it: walls, magnetic fields, electrical hum, sound and radio signals.
+- It draws a 3D map as you walk: walls, magnetic fields, electrical hum, sound and radio signals.
+- While you walk it also watches for changes, and pins each one to the spot where you were.
+- When something changes, it can run a test to see whether your phone caused it.
 
 No accounts, no ads, no tracking, and it doesn't upload your readings.
 
@@ -15,42 +16,52 @@ No accounts, no ads, no tracking, and it doesn't upload your readings.
 
 **[Download the latest version](https://github.com/ADarklyScanner/Omitter/releases/latest)** (Android 8 or newer)
 
-It used to be two apps called Liminal and Liminal Map.
-
 > **Not a safety tool.** It can't tell you that wiring is safe, that a microwave isn't leaking, or that no tracker is present. See [what it can and can't tell you](LIMITS.md).
 
-## Finding a cause
+## Finding your way around
 
-1. Tap **Watch for changes**. It follows the phone's sensors, sound, Bluetooth, Wi-Fi, cell signal and more.
-2. Turn on outputs, or pick a preset: speaker, vibration, flashlight, screen flash, NFC, Bluetooth, Wi-Fi hotspot, or a coil you make yourself.
-3. When a reading jumps, Omitter notes what changed and what was running.
-4. **Test a change** repeats it with the outputs on and off, in random order, and counts what happens.
-5. The result reads *Linked*, *No link found*, *Unclear* or *Seen once*, with the counts.
+The app opens on the map. Five buttons sit under every screen:
 
-It also has a full scan for nearby devices you haven't marked as known, a warmer/colder finder, and a thrift store mode that cycles through sounds and lights to see what answers.
+- **Map**: walk, look at what you've mapped, and open saved things.
+- **Make**: what the phone puts out. Speaker, vibration, flashlight, screen flash, NFC, Bluetooth, Wi-Fi hotspot, a coil you make yourself, and presets.
+- **Watch**: what the phone notices, the changes so far, and tests on them.
+- **Devices**: what's nearby, a warmer/colder finder, a second phone and Close look.
+- **More**: settings, backup and sharing.
 
-## Mapping a place
+## Walking
 
-1. Tap **Map this place**, then **Start walking**, and choose whether to use the camera for tracking. The camera gives much better maps. No pictures are saved.
+1. Tap **Start** and choose whether to use the camera for tracking. The first time, it shows how to hold the phone. The camera gives much better maps. No pictures are saved.
 2. Walk around with the charging port facing what you want to map. The phone sends out short chirps, too high for most people to hear, and listens for the echoes.
 3. Tap the phone on a wall to mark it exactly.
 4. The little phone in the corner turns green when you're holding it well: charging end level, and with the camera on, rolled about halfway onto its side. Checked floor has been seen but not walked yet.
-5. Tap **Stop**. Switch layers along the bottom, look from the top, an angle or the side, and tap any spot to see everything known about it. Paler squares were only passed once.
-6. **Chirps**, under More, can be silent only or allow ones you can hear. Each walk starts by trying them. **Test chirps at a wall** picks by the echo instead, from about 3 ft off a bare wall.
-7. On a saved map, **Name this** puts a name on the spot (fridge, bed, router). **Share floor plan**, under More, makes a top-down picture of the walls and names.
-8. **Share** is the same as **Share everything** (see below), with a picture of the map as it looks.
+5. Stand still and it watches for changes: the phone's sensors, sound, Bluetooth, Wi-Fi, cell signal and more. Something that changes gets a teal dot. Tap the dot for what it was.
+6. If you turned outputs on, they run while you stand still and pause while you walk. While they run, the map sends no chirps and ignores the compass, and what the phone caused itself isn't counted as a change.
+7. Tap **Stop**. Switch layers along the bottom, look from the top, an angle or the side, and tap any spot to see everything known about it. Paler squares were only passed once.
 
-**Maps** also has two made up places to look around in without walking: a home, and a big box store from a simulated half hour walk, with price tags, Wi-Fi points and carts. In the store a few things are named, and **One device** lists everything heard by name.
+On a saved map, **Name this** puts a name on the spot (fridge, bed, router). Under **Options**:
 
-Under **Maps** you can open a map file and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place. If the camera loses its place during a walk, the phone buzzes, and afterwards you can split the walk into the parts that are good.
+- **Chirps** can be silent only or allow ones you can hear. Each walk starts by trying them. **Test chirps at a wall** picks by the echo instead, from about 3 ft off a bare wall.
+- **Share floor plan** makes a top-down picture of the walls and names.
+
+**Saved** lists your maps and recordings together. It also has two made up places to look around in without walking: a home, and a big box store from a simulated half hour walk, with price tags, Wi-Fi points and carts. In the store a few things are named, and **One device** lists everything heard by name. From **Saved** you can open a map file and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place. If the camera loses its place during a walk, the phone buzzes, and afterwards you can split the walk into the parts that are good.
+
+## Finding a cause
+
+1. On **Watch**, tap **Start**, or just walk: watching runs either way.
+2. Turn on outputs on **Make**.
+3. When a reading jumps, Omitter notes what changed and what was running.
+4. **Test a change** repeats it with the outputs on and off, in random order, and counts what happens. These timed tests wait until you're not walking.
+5. The result reads *Linked*, *No link found*, *Unclear* or *Seen once*, with the counts.
+
+**Devices** has a full scan for nearby devices you haven't marked as known and a warmer/colder finder. On **Make**, thrift store mode cycles through sounds and lights to see what answers.
 
 ## Two phones
 
-Tap **Sync another device** on both, on the start screen or under More on the map. Pick **I walk with this one** on your phone and **This one stays put** on the other. They find each other over Bluetooth, chirp out loud until each has heard the other, and say **Ready**. Then leave the second phone where it is, screen on, and walk.
+Tap **Sync another device**, on **Devices**, on both phones. Pick **I walk with this one** on your phone and **This one stays put** on the other. They find each other over Bluetooth, chirp out loud until each has heard the other, and say **Ready**. Then leave the second phone where it is, screen on, and walk.
 
 If both phones can also measure distance over Wi-Fi (many recent ones can, with Wi-Fi on), that is used as a rougher backup when chirps don't get through.
 
-While you walk, the map keeps the distance between the two, marks where the other phone seems to be, uses that to hold the path together, and records the magnetic strength and sound level where it lies. It only works where the phones can hear each other, roughly the same room. Nothing goes over the internet, and no sound is kept or sent.
+While you walk, the map keeps the distance between the two, marks where the other phone seems to be, uses that to hold the path together, and records the magnetic strength and sound level where it lies. It only works where the phones can hear each other. Nothing goes over the internet, and no sound is kept or sent.
 
 ## Close look
 
@@ -58,7 +69,7 @@ Point the charging port at one thing and hold still. It adds up a few seconds of
 
 ## Keeping your data
 
-Under More there are two:
+On **More** there are two:
 
 - **Back up** saves everything to one file: sessions, readings, sound clips, finds, known devices, settings and maps. **Restore** puts it back after a reset or on another phone.
 - **Share everything** makes one zip to send when something needs looking at: the phone report, the log, sessions, readings and every map. Sound clips and the list of devices ever heard stay out.
@@ -67,13 +78,14 @@ Under More there are two:
 
 | | Tried on a real phone | Passes on virtual phones or in simulation, no confirmed real result yet | Built, not tried with the real thing |
 |---|---|---|---|
-| **Causes** | Watching for changes, logs | Cause test, sweep, sessions, device lists | Home-made coil, USB radio receiver, NFC |
+| **Watching** | Watching for changes, logs | Cause test, sweep, recordings, device lists, changes pinned to the map | Outputs taking turns with walking, home-made coil, USB radio receiver, NFC |
 | **Maps** | Sonar walls, camera tracking, magnetic layer | Lining up repeated laps, pocket mode, locating a device, merging separate maps, Close look, distance to a second phone | Wi-Fi layer, electrical hum checked against a known source |
 
-"A real phone" means one Galaxy S25 Ultra. All the mapping was in one room.
+"A real phone" means one Galaxy S25 Ultra.
 
 ## Known problems
 
+- When the camera is lost, steps fill in. They can end up a few metres off.
 - Walls have gaps. Narrow faces, curtains and stepped corners come out smeared.
 - Without the camera, pointing the phone around while you walk throws the map off, and the map can't be merged.
 - The camera can lose its place, mostly at the start, on quick turns, and close to plain walls. What comes after doesn't line up with what came before.

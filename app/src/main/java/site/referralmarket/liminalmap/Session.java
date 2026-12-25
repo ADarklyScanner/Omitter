@@ -156,6 +156,7 @@ final class Session {
         if (!s.works) return "This phone has no turn sensor, so it can't make maps";
         if (pocket) return "In your pocket. Chirps are off, still mapping";
         if (s.waiting()) return s.eyeTrouble.isEmpty() ? "Starting the camera" : s.eyeTrouble;
+        if (outputs) return "Standing still, so your outputs are on. Walk to carry on mapping";
         if (!s.trying().isEmpty()) return s.trying();
         if (deaf) return "Can't hear its own chirps. Is something covering the bottom edge?";
         if (s.usesCamera() && !s.seeing && !s.eyeTrouble.isEmpty()) return s.eyeTrouble + (s.astray ? "\nGo back to where you just were and look around slowly" : "");
@@ -174,6 +175,19 @@ final class Session {
         if (all) { full = p; fullAt = SystemClock.elapsedRealtime(); fullTook = fullAt - t; }
         else p.borrow(full);
         picture = p;
+    }
+
+    boolean stirring() {
+        Senses s = senses;
+        return s != null && s.stirring();
+    }
+
+    private volatile boolean outputs; // the phone's own are running
+
+    void quiet(boolean on) {
+        outputs = on;
+        Senses s = senses;
+        if (s != null) s.quiet(on);
     }
 
     /** True while walking or turning, and for a few seconds after, while readings settle. */
