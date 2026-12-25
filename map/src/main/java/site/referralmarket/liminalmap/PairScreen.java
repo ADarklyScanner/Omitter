@@ -113,15 +113,18 @@ public class PairScreen extends Activity {
                 : Build.VERSION.SDK_INT >= 31 ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}
                 : new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION};
+        needed = wanted;
         List<String> missing = Phone.missing(this, wanted);
+        // Wi-Fi distance is an extra: asked for along with the rest, but linking goes ahead without it
+        if (WifiRange.able(this)) for (String p : Phone.missing(this, WifiRange.wanted())) if (!missing.contains(p)) missing.add(p);
         if (!missing.isEmpty()) requestPermissions(missing.toArray(new String[0]), 1);
         else bluetooth();
     }
 
+    private String[] needed = {};
+
     @Override public void onRequestPermissionsResult(int code, String[] what, int[] how) {
-        boolean all = how.length > 0;
-        for (int h : how) all &= h == android.content.pm.PackageManager.PERMISSION_GRANTED;
-        if (all) bluetooth();
+        if (how.length > 0 && Phone.missing(this, needed).isEmpty()) bluetooth();
         else say("Not allowed yet", "Linking needs the microphone and nearby devices" + (stays ? "." : ", and location so Android will let it look for the other phone."));
     }
 
@@ -183,12 +186,14 @@ public class PairScreen extends Activity {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             if (p.linked && linkedAt == 0) linkedAt = SystemClock.elapsedRealtime();
             if (!p.linked) linkedAt = 0;
-            String apart = Double.isNaN(p.metres) ? "" : String.format(Locale.US, "%.0f ft apart. ", p.metres * 3.281);
+            double d = p.distance();
+            String apart = Double.isNaN(d) ? "" : String.format(Locale.US, "%.0f ft apart. ", d * 3.281);
             if (!p.trouble.isEmpty()) { big = p.trouble; small = "Stop, fix that, and try again."; }
             else if (p.ready) {
                 big = "Ready";
                 small = p.stays ? apart + "Leave me here with this screen on."
-                        : apart + (p.linked ? "Leave the other phone where it is, then walk." : "The link dropped. It is looking again.");
+                        : apart + (!p.linked ? "The link dropped. It is looking again."
+                        : (p.wifiOnly ? "By Wi-Fi only, no chirps heard yet, so this is rough. " : "") + "Leave the other phone where it is, then walk.");
             } else if (!p.linked) {
                 big = "Looking for the other phone";
                 small = "On the other one, open this and pick " + (p.stays ? "\"I walk with this one\"." : "\"This one stays put\".");

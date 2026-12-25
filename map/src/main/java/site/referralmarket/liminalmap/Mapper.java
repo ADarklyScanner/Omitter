@@ -129,6 +129,8 @@ final class Mapper {
     }
     /** How far the other phone, left in one place, was at this moment. */
     static String apart(long ms, double metres) { return String.format(Locale.US, "R\t%d\t%.2f", ms, metres); }
+    /** The same, judged by Wi-Fi: rough, so it only helps find that phone and never moves the path. */
+    static String roughly(long ms, double metres) { return String.format(Locale.US, "F\t%d\t%.2f", ms, metres); }
     /** What that phone was reading where it lay. */
     static String stayed(long ms, double magnetic, double sound) { return String.format(Locale.US, "Q\t%d\t%.1f\t%.1f", ms, magnetic, sound); }
     /** What follows is another map of the same place, which began here and turned this way. */
@@ -165,6 +167,7 @@ final class Mapper {
                 case "M": magnetic(time(p[1]), aim(p), Double.parseDouble(p[5]), Double.parseDouble(p[6]), Float.parseFloat(p[7])); break;
                 case "D": device(p); break;
                 case "R": ranged(time(p[1]), Float.parseFloat(p[2])); break;
+                case "F": rangedRoughly(time(p[1]), Float.parseFloat(p[2])); break;
                 case "Q": stayMagnetic = Float.parseFloat(p[2]); staySound = Float.parseFloat(p[3]); time(p[1]); break;
                 case "N": named(Float.parseFloat(p[1]), Float.parseFloat(p[2]), Float.parseFloat(p[3]), p[4]); break;
                 case "C": seen(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]), Double.parseDouble(p[4])); break;
@@ -181,6 +184,7 @@ final class Mapper {
 
     private static final class Ranged extends Spot { float metres; int walk; }
     private final List<Ranged> ranges = new ArrayList<>();
+    private final List<Ranged> loose = new ArrayList<>(); // the same by Wi-Fi
     private float stayMagnetic = Float.NaN, staySound = Float.NaN;
 
     private void ranged(long ms, float metres) {
@@ -192,6 +196,14 @@ final class Mapper {
         if (ranges.size() % 6 != 0) return;
         place(ranges); // every few, the path is pulled to agree with them
         laps.ranges(fromStay());
+    }
+
+    private void rangedRoughly(long ms, float metres) {
+        Ranged r = new Ranged();
+        note(r, ms, aim);
+        r.metres = metres;
+        r.walk = walks;
+        loose.add(r);
     }
 
     /** Each distance as the path's side of it needs it: after which step, on from there, metres, walk. */
@@ -206,20 +218,25 @@ final class Mapper {
         return list;
     }
 
-    /** Where the latest phone that stayed put seems to be: x, y, z, typical error, or null. */
+    /** Where the latest phone that stayed put seems to be: x, y, z, typical error, or null. Chirps say it best. */
     private float[] stay() {
-        if (ranges.isEmpty()) return null;
-        int walk = ranges.get(ranges.size() - 1).walk;
+        int chirp = ranges.isEmpty() ? -1 : ranges.get(ranges.size() - 1).walk;
+        int wifi = loose.isEmpty() ? -1 : loose.get(loose.size() - 1).walk;
+        float[] found = chirp >= 0 && chirp >= wifi ? stay(ranges, chirp, 1) : null;
+        return found != null || wifi < 0 || wifi < chirp ? found : stay(loose, wifi, 4);
+    }
+
+    private float[] stay(List<Ranged> all, int walk, double rough) {
         List<double[]> from = new ArrayList<>();
         double[] at = new double[6];
         double height = 0;
-        for (Ranged r : ranges) {
+        for (Ranged r : all) {
             if (r.walk != walk) continue;
             put(r, at);
             height += at[2];
             from.add(new double[]{at[0], at[1], r.metres});
         }
-        double[] found = Ranging.locate(from);
+        double[] found = Ranging.locate(from, rough);
         return found == null ? null : new float[]{(float) found[0], (float) found[1], (float) (height / from.size()), (float) found[2]};
     }
 
@@ -445,6 +462,7 @@ final class Mapper {
         for (Reading e : readings) turnBack(e, c, s);
         for (Chirped e : chirps) turnBack(e, c, s);
         for (Ranged e : ranges) turnBack(e, c, s);
+        for (Ranged e : loose) turnBack(e, c, s);
         for (Spot e : knocks) turnBack(e, c, s);
         for (List<Heard> l : strengths.values()) for (Heard e : l) turnBack(e, c, s);
         for (Glimpse g : glimpses) {
@@ -639,6 +657,7 @@ final class Mapper {
         for (List<Heard> list : strengths.values()) place(list);
         place(knocks);
         place(ranges);
+        place(loose);
         base = new double[began.size()];
         for (int i = 0; i < base.length; i++) base[i] = eyeBase(i, i == 0 ? Double.NaN : base[i - 1]);
     }
@@ -758,6 +777,7 @@ final class Mapper {
         out.pings = pings;
         out.names = new ArrayList<>(names);
         if (!ranges.isEmpty() && clock - ranges.get(ranges.size() - 1).ms < 4000) out.apart = ranges.get(ranges.size() - 1).metres;
+        else if (!loose.isEmpty() && clock - loose.get(loose.size() - 1).ms < 4000) out.apart = loose.get(loose.size() - 1).metres;
         out.stayMagnetic = stayMagnetic;
         out.staySound = staySound;
         out.taps = taps();

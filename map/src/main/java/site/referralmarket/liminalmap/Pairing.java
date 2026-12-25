@@ -23,6 +23,12 @@ final class Pairing {
     private final Ranging.Meter meter = new Ranging.Meter();
     private Stays sound; // on the phone that stays
     private Ears ears;   // on the walking phone, while syncing
+    private WifiRange wifi;
+    private final Rough rough = new Rough();
+    private long linkedSince, wifiSaid;
+    /** Ready without ever having heard a chirp. */
+    volatile boolean wifiOnly;
+    private static final long CHIRPS_FIRST = 30000; // Wi-Fi only gets to say "ready" once chirps have had this long
 
     volatile boolean linked, ready;
     volatile double metres = Double.NaN;
@@ -51,6 +57,7 @@ final class Pairing {
             @Override public void connected(boolean is) {
                 linked = is;
                 if (is) {
+                    linkedSince = SystemClock.elapsedRealtime();
                     trouble = "";
                     if (!stays) {
                         link.send("c " + using);
@@ -78,8 +85,34 @@ final class Pairing {
             sound.start();
         }
         link.start();
+        wifi = new WifiRange(context, stays, this::byWifi);
+        wifi.start();
         if (!stays) sync();
     }
+
+    /** The walking phone's distance by Wi-Fi. */
+    private synchronized void byWifi(double raw) {
+        long now = SystemClock.elapsedRealtime();
+        double d = rough.wifi(raw, now);
+        wifiSaid++;
+        if (walker != null) walker.roughly(d);
+        if (!ready && linked && wifiSaid >= 3 && now - linkedSince > CHIRPS_FIRST) {
+            ready = wifiOnly = true;
+            double said = rough.now(now);
+            handler.post(() -> { quiet(); link.send("ok " + Math.round(said * 100)); });
+        }
+    }
+
+    /** How far apart the phones are now: by chirps if they can, else by Wi-Fi, else the last chirp; NaN if never. */
+    synchronized double distance() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - measuredAt <= 6000 && !Double.isNaN(metres)) return metres;
+        double w = rough.now(now);
+        return Double.isNaN(w) ? metres : w;
+    }
+
+    /** For the end of the map file. */
+    String wifiAbout() { return wifi == null ? "off" : wifi.about() + String.format(Locale.US, ", reads %.2f m over", rough.bias()); }
 
     /** The walking phone chirps out loud until both have heard each other. */
     private void sync() {
@@ -109,13 +142,15 @@ final class Pairing {
 
     private Listener walker;
     /** The walk, which wants each distance and reading as it comes. */
-    interface Listener { void apart(double metres); void stayed(double magnetic, double sound); }
+    interface Listener { void apart(double metres); void roughly(double metres); void stayed(double magnetic, double sound); }
     void tell(Listener to) { walker = to; }
 
     private synchronized double counted(double d) {
         if (Double.isNaN(d)) return d;
         metres = d;
         measuredAt = SystemClock.elapsedRealtime();
+        rough.chirp(d, measuredAt);
+        wifiOnly = false;
         if (walker != null) walker.apart(d);
         if (!ready) {
             ready = true;
@@ -183,13 +218,18 @@ final class Pairing {
     /** For the list on screen while walking. */
     String say() {
         if (stays) return "";
-        if (!linked) return "not linked";
-        return SystemClock.elapsedRealtime() - measuredAt > 6000 ? "out of earshot" : String.format(Locale.US, "%.0f ft away", metres * 3.281);
+        long now = SystemClock.elapsedRealtime();
+        if (linked && now - measuredAt <= 6000) return String.format(Locale.US, "%.0f ft away", metres * 3.281);
+        double w;
+        synchronized (this) { w = rough.now(now); }
+        if (!Double.isNaN(w)) return String.format(Locale.US, "about %.0f ft away by Wi-Fi", w * 3.281);
+        return linked ? "out of earshot" : "not linked";
     }
 
     private void stop() {
         handler.removeCallbacksAndMessages(null);
         quiet();
+        if (wifi != null) wifi.close();
         link.close();
         if (sound != null) { Stays s = sound; sound = null; new Thread(s::stop).start(); }
         walker = null;

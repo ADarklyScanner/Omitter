@@ -262,7 +262,10 @@ final class Ranging {
      * Where the phone that stays put is, from distances measured at known places: {x, y, metres} each. Null until
      * they were taken from far enough apart to say. Returns {x, y, typical error}.
      */
-    static double[] locate(List<double[]> from) {
+    static double[] locate(List<double[]> from) { return locate(from, 1); }
+
+    /** The same for distances that are {@code rough} times less exact than chirps. */
+    static double[] locate(List<double[]> from, double rough) {
         int n = from.size();
         if (n < 8) return null;
         double cx = 0, cy = 0;
@@ -276,7 +279,7 @@ final class Ranging {
                 double a = 1e-6, b = 0, c = 1e-6, gx = 0, gy = 0;
                 for (double[] f : from) {
                     double d = Math.max(0.05, Math.hypot(x - f[0], y - f[1])), ux = (x - f[0]) / d, uy = (y - f[1]) / d, off = d - f[2];
-                    double w = Math.abs(off) < 0.3 ? 1 : 0.3 / Math.abs(off); // one bounced off a wall can't drag it far
+                    double w = Math.abs(off) < 0.3 * rough ? 1 : 0.3 * rough / Math.abs(off); // one bounced off a wall can't drag it far
                     a += w * ux * ux; b += w * ux * uy; c += w * uy * uy; gx += w * ux * off; gy += w * uy * off;
                 }
                 double det = a * c - b * b;
@@ -285,19 +288,19 @@ final class Ranging {
                 y -= (a * gy - b * gx) / det;
             }
             double cost = 0;
-            for (double[] f : from) cost += huber(Math.hypot(x - f[0], y - f[1]) - f[2]);
+            for (double[] f : from) cost += huber((Math.hypot(x - f[0], y - f[1]) - f[2]) / rough);
             ends.add(new double[]{x, y, cost});
         }
         ends.sort((p, q) -> Double.compare(p[2], q[2]));
         double[] best = ends.get(0);
         for (double[] other : ends) { // a walk in a straight line fits just as well on either side of it
-            if (Math.hypot(other[0] - best[0], other[1] - best[1]) > 1 && other[2] < best[2] * 2 + 0.2) return null;
+            if (Math.hypot(other[0] - best[0], other[1] - best[1]) > rough && other[2] < best[2] * 2 + 0.2) return null;
         }
         double a = 0, b = 0, c = 0, squares = 0;
         int good = 0;
         for (double[] f : from) {
             double d = Math.max(0.05, Math.hypot(best[0] - f[0], best[1] - f[1])), ux = (best[0] - f[0]) / d, uy = (best[1] - f[1]) / d, off = d - f[2];
-            if (Math.abs(off) > 0.8) continue;
+            if (Math.abs(off) > 0.8 * rough) continue;
             a += ux * ux; b += ux * uy; c += uy * uy; squares += off * off; good++;
         }
         double weakest = (a + c - Math.sqrt((a - c) * (a - c) + 4 * b * b)) / 2; // pinned down in every direction?

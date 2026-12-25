@@ -193,6 +193,29 @@ public class RangingTest {
         assertEquals(48.5f, out.stayMagnetic, 0.01f);
     }
 
+    @Test public void wifiAloneStillFindsItRoughlyAndLeavesThePathAlone() {
+        Random noise = new Random(11);
+        Walk w = new Walk(MapperTest.room(3), 1.0, 1.0);
+        for (int lap = 0; lap < 2; lap++) MapperTest.lap(w, lap);
+        Mapper m = new Mapper();
+        int next = 0;
+        for (String line : w.lines) {
+            m.line(line);
+            String[] p = line.split("\t");
+            if (!p[0].equals("S")) continue;
+            long ms = Long.parseLong(p[1]);
+            while (next < w.truth.size() && w.truth.get(next)[2] <= ms) next++;
+            if (next > 0) m.line(Mapper.roughly(ms, Math.hypot(w.truth.get(next - 1)[0] - 2.5, w.truth.get(next - 1)[1] - 2.0) + noise.nextGaussian() * 0.8));
+        }
+        m.line(Mapper.stayed(w.lines.size(), 48.5, 33));
+        Mapper.Picture out = m.picture(true);
+        assertNotNull(out.stay);
+        double[] at = MapperTest.home(MapperTest.lay(w, m), out.stay[0], out.stay[1]);
+        System.out.println("other phone placed " + Math.hypot(at[0] - 2.5, at[1] - 2.0) + " m off");
+        assertEquals(0, Math.hypot(at[0] - 2.5, at[1] - 2.0), 1.5);
+        assertEquals(48.5f, out.stayMagnetic, 0.01f);
+    }
+
     @Test public void talkAndATvDoNotDrownTheOtherPhone() {
         hum = 1500; // many times louder than the other phone's chirp, but far lower in pitch
         for (double metres : new double[]{1, 3}) {

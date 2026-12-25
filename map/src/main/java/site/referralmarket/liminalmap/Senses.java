@@ -164,6 +164,9 @@ final class Senses implements SensorEventListener {
                 @Override public void apart(double metres) {
                     handler.post(() -> { if (on && !pocket && !waiting) listener.line(Mapper.apart(now(), metres)); });
                 }
+                @Override public void roughly(double metres) {
+                    handler.post(() -> { if (on && !waiting) listener.line(Mapper.roughly(now(), metres)); });
+                }
                 @Override public void stayed(double magnetic, double sound) {
                     handler.post(() -> { if (on && !waiting) listener.line(Mapper.stayed(now(), magnetic, sound)); });
                 }
@@ -193,7 +196,7 @@ final class Senses implements SensorEventListener {
     /** For the end of the file, so an odd map can be looked into. */
     String about() {
         double seconds = Math.max(1, (magneticAt - humFrom) / 1000.0);
-        return "magnetic " + Math.round(humCount / seconds) + " a second\t" + ears.about + "\twifi scans " + scans + ", answers " + answers + ", " + wifiTrouble + "\tbluetooth " + bluetoothTrouble + "\tcamera " + (eye == null ? "off" : swung ? "used" : "never found its place: " + eyeTrouble);
+        return "magnetic " + Math.round(humCount / seconds) + " a second\t" + ears.about + "\twifi scans " + scans + ", answers " + answers + ", " + wifiTrouble + "\tbluetooth " + bluetoothTrouble + "\tother phone wifi " + (Pairing.current == null ? "none" : Pairing.current.wifiAbout()) + "\tcamera " + (eye == null ? "off" : swung ? "used" : "never found its place: " + eyeTrouble);
     }
 
     void hide(boolean is) {
