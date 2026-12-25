@@ -16,6 +16,7 @@ final class Ranging {
     private static final double SOUND = 343, IN_PHONE = 0.05; // m/s; from a phone's speaker to its own microphone
     static final int PERIOD = Chirp.PERIOD, ANSWER = 1152, BEAT = 8 * PERIOD + 1440;
     private static final int STEP = 3;
+    private static final int REACH = 48; // samples either side, for dropping low pitches
     private static final int SKIP = 480, BEFORE = 1400; // the walker's own chirp and nearest echoes; how far a bounce can trail
     private static final double LIKE = 0.3; // 1 is the chirp alone; a noise or the wrong chirp reaches about a quarter
 
@@ -24,6 +25,7 @@ final class Ranging {
     /** What a phone listens for: a slide in pitch, faded at both ends. */
     static final class Tone {
         final double[] cos, sin;
+        private final double[] highPass = new double[2 * REACH + 1];
         Tone(int length, double fromHz, double toHz) {
             cos = new double[length];
             sin = new double[length];
@@ -35,8 +37,28 @@ final class Ranging {
                 cos[i] = Math.cos(angle) * fade;
                 sin[i] = Math.sin(angle) * fade;
             }
+            double cut = 0.8 * Math.min(fromHz, toHz) / Chirp.RATE; // below the tone there is only the room
+            double pass = 0;
+            for (int i = -REACH; i <= REACH; i++) {
+                double window = 0.54 + 0.46 * Math.cos(Math.PI * i / REACH);
+                highPass[i + REACH] = -(i == 0 ? 2 * cut : Math.sin(2 * Math.PI * cut * i) / (Math.PI * i)) * window;
+                pass -= highPass[i + REACH];
+            }
+            for (int i = 0; i < highPass.length; i++) highPass[i] /= pass;
+            highPass[REACH] += 1;
         }
         int length() { return cos.length; }
+
+        /** How much is going on from here, for this tone's length, leaving out every pitch well below it. */
+        double energy(Samples s, long from) {
+            double sum = 0;
+            for (int i = 0; i < length(); i++) {
+                double v = 0;
+                for (int j = -REACH; j <= REACH; j++) v += highPass[j + REACH] * s.at(Math.max(0, from + i + j));
+                sum += v * v;
+            }
+            return sum;
+        }
     }
 
     static Tone walkers(Chirp c) { return new Tone(Chirp.LENGTH, c.lowHz, c.highHz); }
@@ -91,13 +113,14 @@ final class Ranging {
         if (fresh[best] < 6 * sorted[n / 2] || fresh[best] < 4 * t.length() || fresh[best] < 0.45f * loud[best]) return Double.NaN;
         // something new can still be a click or a voice; only the right chirp has this shape
         double top = 0, energy = 1;
+        long loudest = from + best * STEP;
         for (long x = Math.max(from, from + best * STEP - 2); x <= from + best * STEP + 2; x++) {
             double m = match(s, x, t);
             if (m <= top) continue;
             top = m;
-            energy = 1;
-            for (int i = 0; i < t.length(); i++) energy += s.at(x + i) * s.at(x + i);
+            loudest = x;
         }
+        energy += t.energy(s, loudest); // talk, steps and a TV are lower than the chirps and must not drown them out
         if (top * top < LIKE * LIKE * energy * t.length() / 4) return Double.NaN;
         int pick = best;
         for (int back = 1; back <= BEFORE / STEP; back++) {

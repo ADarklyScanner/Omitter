@@ -25,9 +25,16 @@ public class RangingTest {
         }
     }
 
+    private static double hum; // how loud the room is: talk and a TV, mostly low
+
     private static short[] record(double[] sound, Random r) {
         short[] out = new short[sound.length];
-        for (int i = 0; i < out.length; i++) out[i] = (short) Math.max(-32000, Math.min(32000, sound[i] + r.nextGaussian() * 6));
+        double low = 0, lower = 0, k = 0.12; // room noise: talk, steps, a TV
+        for (int i = 0; i < out.length; i++) {
+            low += k * (r.nextGaussian() - low);
+            lower += k * (low - lower);
+            out[i] = (short) Math.max(-32000, Math.min(32000, sound[i] + r.nextGaussian() * 6 + hum * lower / Math.sqrt(k / 4)));
+        }
         return out;
     }
 
@@ -184,5 +191,15 @@ public class RangingTest {
         System.out.println("other phone placed " + Math.hypot(at[0] - 2.5, at[1] - 2.0) + " m off");
         assertEquals(0, Math.hypot(at[0] - 2.5, at[1] - 2.0), 0.6);
         assertEquals(48.5f, out.stayMagnetic, 0.01f);
+    }
+
+    @Test public void talkAndATvDoNotDrownTheOtherPhone() {
+        hum = 1500; // many times louder than the other phone's chirp, but far lower in pitch
+        for (double metres : new double[]{1, 3}) {
+            List<Double> d = measure(Chirp.silent(), metres, 0.00002, 1, false);
+            assertTrue("only " + d.size(), d.size() >= 5);
+            assertEquals(metres, middle(d), 0.3);
+        }
+        hum = 0;
     }
 }
