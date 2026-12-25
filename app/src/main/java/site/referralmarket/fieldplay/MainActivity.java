@@ -1251,6 +1251,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
     /** Moves the sliders to a preset, then starts it. */
     private void load(Config p, int mask) {
+        lastTouch = SystemClock.elapsedRealtime(); // picking one is hands on, so no test cuts in
         onBar.setProgress((p.onMs - 20) / 10);
         offBar.setProgress((p.offMs - 20) / 10);
         hzBar.setProgress(position(p.hz));

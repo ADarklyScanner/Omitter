@@ -199,7 +199,7 @@ adb('shell', 'am', 'force-stop', APP); opened()
 check('cut off walk is kept', says('ft walked', 30) and 'Example home' not in screen() and '"0 ft' not in screen()); shot('17-rescued')
 
 # what the phone puts out takes turns with walking
-tap('Make'); tap('Speaker'); tap('Map', wait=4)
+tap('Make'); tap('Speaker'); maybe('Leave it'); tap('Map', wait=4)
 tap('Start'); tap('New map', wait=4); maybe('Start anyway'); walk(12)
 check('outputs come on standing still', says('your outputs are on', 15)); shot('19-still')
 walk(10); check('and wait while walking', 'your outputs are on' not in screen())
