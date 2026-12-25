@@ -190,6 +190,7 @@ final class MapView extends View {
             if (layer.equals(Mapper.MAGNETIC)) return Look.MAGNET;
             if (layer.equals(Mapper.HUM)) return Look.CURRENT;
             if (layer.equals(Mapper.SOUND) || layer.equals(Mapper.HIGH)) return Look.SOUND;
+            if (layer.equals(Mapper.LIGHT)) return Look.GLOW;
         }
         return Look.RADIO;
     }
@@ -500,13 +501,14 @@ final class MapView extends View {
     }
 
     private void pins(Canvas c, float[] v, float[] ends, Mapper.Device chosen) {
-        if (pinned != v && chosen == null || chosen != null) pins = Signals.ends(Signals.smooth(v), layer.equals(Signals.ALL) && chosen == null ? 0.05 : layer.equals(Mapper.HUM) ? 0.15 : 3);
+        if (pinned != v && chosen == null || chosen != null) pins = Signals.ends(Signals.smooth(v), layer.equals(Signals.ALL) && chosen == null ? 0.05 : layer.equals(Mapper.HUM) ? 0.15 : layer.equals(Mapper.LIGHT) ? 20 : 3);
         pinned = v;
         int[] at = pins;
         if (at == null) return;
         String[] names = chosen != null ? new String[]{"Weakest", "Strongest"}
                 : layer.equals(Mapper.MAGNETIC) ? new String[]{"Lowest", "Highest"}
                 : layer.equals(Mapper.SOUND) || layer.equals(Mapper.HIGH) ? new String[]{"Quietest", "Loudest"}
+                : layer.equals(Mapper.LIGHT) ? new String[]{"Darkest", "Brightest"}
                 : layer.equals(Mapper.HUM) ? new String[]{"Least", "Most"} : new String[]{"Quietest", "Busiest"};
         for (int i = 0; i < (chosen != null && chosen.place != null ? 1 : 2); i++) { // the ring already marks the strong end
             float x = v[at[i]], y = v[at[i] + 1], z = v[at[i] + 2] - 1.1f;
@@ -561,7 +563,7 @@ final class MapView extends View {
         c.drawRoundRect(pad, y, pad + wide, y + tall, tall / 2, tall / 2, paint);
         paint.setShader(null);
         String unit = !device.isEmpty() ? " dBm" : layer.equals(Mapper.MAGNETIC) || layer.equals(Mapper.HUM) ? " µT"
-                : layer.equals(Mapper.SOUND) || layer.equals(Mapper.HIGH) ? " dB" : " dBm";
+                : layer.equals(Mapper.SOUND) || layer.equals(Mapper.HIGH) ? " dB" : layer.equals(Mapper.LIGHT) ? " lux" : " dBm";
         boolean order = device.isEmpty() && layer.equals(Signals.ALL);
         String form = layer.equals(Mapper.HUM) && device.isEmpty() ? "%.1f" : "%.0f";
         words.setColor(Look.DIM);

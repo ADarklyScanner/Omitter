@@ -4,13 +4,9 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
-import android.bluetooth.le.ScanSettings;
 import android.content.BroadcastReceiver;
 import java.util.function.Consumer;
 import android.bluetooth.BluetoothManager;
-import android.bluetooth.le.BluetoothLeScanner;
-import android.bluetooth.le.ScanCallback;
-import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.content.Context;
 import android.content.Intent;
@@ -31,11 +27,14 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ParcelUuid;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.telephony.SignalStrength;
 import android.telephony.TelephonyManager;
+
+import site.referralmarket.liminalmap.Air;
+import site.referralmarket.liminalmap.Mic;
+import site.referralmarket.liminalmap.Walks;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -128,14 +127,12 @@ final class Watcher implements SensorEventListener {
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, Long> devices = new HashMap<>();
-    private BluetoothLeScanner scanner;
     private volatile boolean running;
     private Thread microphone;
-    private static final int RESCAN_MS = 5 * 60000; // Android quietly stops listening for a scan left on for long
     private boolean dark; // the screen is off
-    private long rescanAt, countFrom;
+    private long countFrom;
     Consumer<String> news = text -> { };
-    private long startedAt, lastWifiScan;
+    private long startedAt;
     private int strongest = -200;
 
     private final GnssStatus.Callback satellites = new GnssStatus.Callback() {
@@ -202,56 +199,20 @@ final class Watcher implements SensorEventListener {
         return Rules.threshold(floor, g.spread, sensitivity);
     }
 
-    private final ScanCallback scan = new ScanCallback() {
-        @Override public void onScanResult(int type, ScanResult result) {
+    private final Air.Bluetooth scan = new Air.Bluetooth() {
+        @Override public void heard(ScanResult result) {
+            if (!running) return;
             devices.put(result.getDevice().getAddress(), SystemClock.elapsedRealtime());
             if (result.getRssi() != 127) strongest = Math.max(strongest, result.getRssi());
             String name = result.getScanRecord() == null ? null : result.getScanRecord().getDeviceName();
-            heard("Bluetooth", result.getDevice().getAddress(), name, result.getRssi());
+            Watcher.this.heard("Bluetooth", result.getDevice().getAddress(), name, result.getRssi());
             trait(result);
         }
 
-        @Override public void onScanFailed(int error) {
-            if (!running || error == SCAN_FAILED_ALREADY_STARTED) return;
-            rescanAt = SystemClock.elapsedRealtime() + 60000;
-            news.accept("Bluetooth would not listen (error " + error + "). Trying again in a minute");
+        @Override public void failed(int error) {
+            if (running) news.accept("Bluetooth would not listen (error " + error + "). Trying again in a minute");
         }
     };
-
-    /** With the screen off Android only answers scans that say what they are looking for. */
-    private static List<ScanFilter> commonKinds() {
-        List<ScanFilter> kinds = new ArrayList<>();
-        // Apple, Samsung, Microsoft, Google, Nordic, Sony, Bose, Garmin, Xiaomi
-        for (int maker : new int[]{76, 117, 6, 224, 89, 301, 158, 135, 911}) {
-            kinds.add(new ScanFilter.Builder().setManufacturerData(maker, new byte[0]).build());
-        }
-        // Tile (two), Samsung tags, Google pairing, beacons
-        for (String service : new String[]{"feed", "feec", "fd5a", "fe2c", "feaa"}) {
-            ParcelUuid id = ParcelUuid.fromString("0000" + service + "-0000-1000-8000-00805f9b34fb");
-            kinds.add(new ScanFilter.Builder().setServiceData(id, new byte[0]).build());
-        }
-        return kinds;
-    }
-
-    /** Starts listening for Bluetooth, or starts over. */
-    @SuppressLint("MissingPermission")
-    private void scanBluetooth() {
-        long t = SystemClock.elapsedRealtime();
-        rescanAt = t + RESCAN_MS;
-        if (!allowed(Manifest.permission.BLUETOOTH_SCAN)) return;
-        boolean before = scanner != null;
-        try { if (before) scanner.stopScan(scan); } catch (IllegalStateException ignored) { }
-        BluetoothAdapter adapter = context.getSystemService(BluetoothManager.class).getAdapter();
-        scanner = adapter != null && adapter.isEnabled() ? adapter.getBluetoothLeScanner() : null;
-        if (scanner == null) return;
-        if (!before) countFrom = t;
-        try {
-            scanner.startScan(dark ? commonKinds() : null, new ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan);
-        } catch (IllegalStateException e) {
-            scanner = null; // Bluetooth was just switched off
-        }
-    }
 
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) {
@@ -263,8 +224,7 @@ final class Watcher implements SensorEventListener {
             strongest = -200;
             signals.get(BLUETOOTH).seen = signals.get(BT_STRENGTH).seen = false;
             countFrom = SystemClock.elapsedRealtime();
-            rescanAt = Math.min(rescanAt, Math.max(countFrom, rescanAt - RESCAN_MS + 7000)); // Android allows 5 starts in 30 s
-            news.accept((dark ? "Screen off" : "Screen on") + (scanner == null ? "" : dark
+            news.accept((dark ? "Screen off" : "Screen on") + (!Air.scanning() ? "" : dark
                     ? ". Bluetooth now hears only common kinds of device, so its counts do not compare with before"
                     : ". Bluetooth hears every kind of device again"));
         }
@@ -287,7 +247,9 @@ final class Watcher implements SensorEventListener {
             BluetoothDevice d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
             if (d == null) return;
             String name = allowed(Manifest.permission.BLUETOOTH_CONNECT) ? d.getName() : null;
-            heard("Bluetooth", d.getAddress(), name, intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, (short) -100));
+            int strength = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, (short) -100);
+            heard("Bluetooth", d.getAddress(), name, strength);
+            Walks.bluetooth(d.getAddress(), strength, name);
         }
     };
 
@@ -332,11 +294,9 @@ final class Watcher implements SensorEventListener {
         IntentFilter screens = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         screens.addAction(Intent.ACTION_SCREEN_ON);
         context.registerReceiver(screen, screens);
-        scanner = null;
         countFrom = startedAt;
-        scanBluetooth();
+        Air.join(context, scan);
         if (allowed(Manifest.permission.RECORD_AUDIO)) listen();
-        lastWifiScan = 0;
         poll.run();
     }
 
@@ -350,11 +310,12 @@ final class Watcher implements SensorEventListener {
         BluetoothAdapter bluetooth = context.getSystemService(BluetoothManager.class).getAdapter();
         if (bluetooth != null && allowed(Manifest.permission.BLUETOOTH_SCAN)) bluetooth.cancelDiscovery();
         context.getSystemService(SensorManager.class).unregisterListener(this);
-        try { if (scanner != null) scanner.stopScan(scan); } catch (IllegalStateException ignored) { }
+        Air.leave(scan);
         devices.clear();
         LocationManager places = context.getSystemService(LocationManager.class);
         places.unregisterGnssStatusCallback(satellites);
         places.removeUpdates(location);
+        Mic.tap = null;
         if (microphone != null) {
             try { microphone.join(500); } catch (InterruptedException ignored) { }
             microphone = null;
@@ -365,47 +326,100 @@ final class Watcher implements SensorEventListener {
         return Compat.granted(context, permission);
     }
 
-    @SuppressLint("MissingPermission")
+    private static final int RATE = 48000, CHUNK = 4096; // about a tenth of a second; only the loudness is kept
+    private final short[] gathered = new short[CHUNK];
+    private int filled, ownChirp;
+    private final Hush hush = new Hush();
+
+    /** True while this phone's own chirps can be heard by people, and so are part of the sound. */
+    boolean chirpsHeard() { return ownChirp > 0 && ownChirp < 17500; }
+
     private void listen() {
-        int rate = 44100;
-        int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        AudioRecord record = new AudioRecord(MediaRecorder.AudioSource.UNPROCESSED, rate,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 8192));
-        if (record.getState() != AudioRecord.STATE_INITIALIZED) { // not every phone offers raw sound
-            record.release();
-            record = new AudioRecord(MediaRecorder.AudioSource.MIC, rate,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 8192));
-            if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); return; }
-        }
-        final AudioRecord mic = record;
+        filled = 0;
+        ownChirp = 0;
+        // while a walk has the microphone, the sound comes from there
+        Mic.tap = (samples, count, above) -> {
+            if (!running) return;
+            ownChirp = above;
+            if (above >= 17500) hush.clean(samples, count);
+            gather(samples, count);
+        };
         microphone = new Thread(() -> {
-            short[] buf = new short[4096]; // about a tenth of a second; only the loudness is kept
-            mic.startRecording();
+            AudioRecord mic = null;
+            short[] buf = new short[CHUNK];
+            boolean elsewhere = false;
+            long tried = 0;
             while (running) {
-                int n = mic.read(buf, 0, buf.length);
-                if (n <= 0) break;
-                if (clips != null) clips.add(buf, n);
-                Consumer<float[]> picture = spectrum;
-                for (int from = 0; picture != null && from + Fft.SIZE <= n; from += Fft.SIZE) {
-                    float[] loudness = Fft.loudness(buf, from);
-                    handler.post(() -> picture.accept(loudness));
+                if (Mic.taken()) {
+                    if (mic != null) { mic.release(); mic = null; }
+                    if (!elsewhere) { elsewhere = true; changedEars(); }
+                    SystemClock.sleep(50);
+                    continue;
                 }
-                double sum = 0;
-                for (int i = 0; i < n; i++) sum += (double) buf[i] * buf[i];
-                float db = (float) (20 * Math.log10(Math.sqrt(sum / n) + 1));
-                handler.post(() -> feed(SOUND, db));
+                if (elsewhere) { elsewhere = false; ownChirp = 0; changedEars(); }
+                if (mic == null) {
+                    if (SystemClock.elapsedRealtime() - tried < 1000 || (mic = open()) == null) {
+                        if (SystemClock.elapsedRealtime() - tried >= 1000) tried = SystemClock.elapsedRealtime();
+                        SystemClock.sleep(100);
+                        continue;
+                    }
+                }
+                int n = mic.read(buf, 0, buf.length);
+                if (n <= 0) { mic.release(); mic = null; SystemClock.sleep(1000); continue; }
+                gather(buf, n);
             }
-            mic.release();
+            if (mic != null) mic.release();
         });
         microphone.start();
+    }
+
+    @SuppressLint("MissingPermission") // checked before listening starts
+    private AudioRecord open() {
+        int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        for (int source : new int[]{MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.MIC}) { // not every phone offers raw sound
+            try {
+                AudioRecord record = new AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 8192));
+                if (record.getState() == AudioRecord.STATE_INITIALIZED) {
+                    record.startRecording();
+                    return record;
+                }
+                record.release();
+            } catch (IllegalArgumentException | IllegalStateException ignored) { }
+        }
+        return null;
+    }
+
+    /** The other microphone, or the same one set up differently, reads differently, so start afresh instead of reporting a change. */
+    private void changedEars() {
+        handler.post(() -> signals.get(SOUND).seen = false);
+    }
+
+    private synchronized void gather(short[] samples, int count) {
+        for (int from = 0; from < count; ) {
+            int n = Math.min(count - from, CHUNK - filled);
+            System.arraycopy(samples, from, gathered, filled, n);
+            filled += n;
+            from += n;
+            if (filled < CHUNK) return;
+            filled = 0;
+            if (clips != null) clips.add(gathered, CHUNK);
+            Consumer<float[]> picture = spectrum;
+            for (int at = 0; picture != null && at + Fft.SIZE <= CHUNK; at += Fft.SIZE) {
+                float[] loudness = Fft.loudness(gathered, at);
+                handler.post(() -> picture.accept(loudness));
+            }
+            double sum = 0;
+            for (int i = 0; i < CHUNK; i++) sum += (double) gathered[i] * gathered[i];
+            float db = (float) (20 * Math.log10(Math.sqrt(sum / CHUNK) + 1));
+            handler.post(() -> feed(SOUND, db));
+        }
     }
 
     private final Runnable poll = new Runnable() {
         @SuppressLint("MissingPermission")
         @Override public void run() {
             long t = SystemClock.elapsedRealtime();
-            if (t >= rescanAt) scanBluetooth();
-            if (scanner != null) {
+            if (Air.scanning()) {
                 int lately = dark ? 30000 : 10000; // Android listens less often with the screen off
                 devices.values().removeIf(when -> t - when > lately);
                 if (t - countFrom > lately) feed(BLUETOOTH, devices.size());
@@ -419,9 +433,7 @@ final class Watcher implements SensorEventListener {
             }
             if (allowed(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
-                // Android limits scans unless "Wi-Fi scan throttling" is off in Developer options
-                long gap = Build.VERSION.SDK_INT >= 30 && !wifi.isScanThrottleEnabled() ? 5000 : 31000;
-                if (t - lastWifiScan > gap) { wifi.startScan(); lastWifiScan = t; }
+                Air.wifi(context);
                 if (t - startedAt > 3000) {
                     List<android.net.wifi.ScanResult> nets = wifi.getScanResults();
                                         int best = -200;

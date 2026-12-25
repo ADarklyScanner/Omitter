@@ -75,6 +75,7 @@ final class Session {
     void walk(File old, int chirps, boolean camera) {
         walking = true;
         ready = true;
+        if (Walks.home != null) Walks.home.walkBegan();
         started = SystemClock.elapsedRealtime();
         senses = new Senses(context, handler, chirps, camera, new Senses.Listener() {
             @Override public void line(String line) { if (walking) mapper.line(line); }
@@ -174,6 +175,24 @@ final class Session {
         picture = p;
     }
 
+    /** True while walking or turning, and for a few seconds after, while readings settle. */
+    boolean moving() {
+        Senses s = senses;
+        return s != null && SystemClock.elapsedRealtime() - s.movedAt < 4000;
+    }
+
+    void readings(String pairs) {
+        handler.post(() -> {
+            Senses s = senses;
+            if (walking && s != null && !s.waiting()) mapper.line(Mapper.values(SystemClock.elapsedRealtime() - started, pairs));
+        });
+    }
+
+    void classic(String address, int strength, String name) {
+        Senses s = senses;
+        if (s != null) s.classic(address, strength, name);
+    }
+
     /** Picks the one device to show. */
     void choose(String id) {
         handler.post(() -> { mapper.chosen = id; redraw(true); });
@@ -183,6 +202,7 @@ final class Session {
     void stop(Consumer<File> done) {
         if (!walking) return;
         walking = false;
+        if (Walks.home != null) Walks.home.walkEnded();
         handler.post(() -> {
             handler.removeCallbacks(tick);
             senses.stop();

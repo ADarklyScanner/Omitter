@@ -11,6 +11,7 @@ final class Laps {
     private static final double SPACING = 0.3;
     private static final int LONG = 16; // about 5 metres to compare
     private static final double TURN = Math.toRadians(2), STRETCH = 0.08, SAME = 0.35; // how wrong a step, and a match, may be
+    private static final double ALIKE = 1.3, ELSEWHERE = 2.5; // fitting this nearly as well this far away means it could be either
 
     static final class Match {
         final int a, b; // two steps that were in the same place
@@ -37,9 +38,9 @@ final class Laps {
 
     /** How far the direction of step n was off. */
     double turned(int n) {
-        double sum = 0;
-        for (int i = 0; i < Math.min(n, fix.length); i++) sum += fix[i];
-        return sum;
+        // the path already has it added up; adding it again for every sighting made a long walk crawl
+        int m = Math.min(Math.min(n, fix.length), place.length - 1);
+        return m <= 0 ? 0 : place[m][2] - steps.get(m - 1)[0];
     }
 
     /** field is what was read during the step: strength and its upward part, or null. True when earlier steps moved. */
@@ -122,14 +123,18 @@ final class Laps {
         int bestAt = -1;
         boolean bestBack = false;
         double best = Math.min(12, spread * 0.45);
+        List<double[]> fits = new ArrayList<>(); // how well, and the step, for everywhere that fits
         for (int end = LONG; end < n - LONG - 6; end++) {
             for (int back = 0; back < 2; back++) {
-                double off = 0, limit = best * best * LONG;
+                double off = 0, limit = best * best * ALIKE * ALIKE * LONG;
                 for (int i = 0; i < LONG && off < limit; i++) {
                     double[] now = marks.get(n - 1 - i), then = marks.get(back == 0 ? end - 1 - i : end - LONG + i);
                     off += sq(now[0] - then[0]) + sq(now[1] - then[1]);
                 }
                 if (off >= limit) continue;
+                double fit = Math.sqrt(off / LONG);
+                fits.add(new double[]{fit, (int) marks.get(back == 0 ? end - 1 : end - LONG)[2]});
+                if (fit >= best) continue;
                 // it must also be somewhere near where the steps say
                 int a = (int) marks.get(back == 0 ? end - 1 : end - LONG)[2], b = (int) marks.get(n - 1)[2];
                 double[] p = place(a), q = place(b);
@@ -137,12 +142,18 @@ final class Laps {
                 if (far > Math.min(6, 1 + walked * 0.12)) continue;
                 double turn = Math.cos(p[2] - q[2]);
                 if (back == 0 ? turn < 0.5 : turn > -0.5) continue;
-                best = Math.sqrt(off / LONG);
+                best = fit;
                 bestAt = back == 0 ? end - 1 : end - LONG;
                 bestBack = back == 1;
             }
         }
         if (bestAt < 0) { hope = null; return false; }
+        // look-alike places, such as one store aisle and the next, read the same: then it says nothing about where this is
+        double[] here = place((int) marks.get(bestAt)[2]);
+        for (double[] f : fits) {
+            double[] there = place((int) f[1]);
+            if (f[0] < best * ALIKE && Math.hypot(there[0] - here[0], there[1] - here[1]) > ELSEWHERE) { hope = null; return false; }
+        }
         boolean agrees = hope != null && hope[1] == (bestBack ? 1 : 0)
                 && Math.abs(bestAt - hope[0] - (bestBack ? hope[2] - n : n - hope[2])) <= 1;
         if (!agrees) { hope = new int[]{bestAt, bestBack ? 1 : 0, n}; return false; }

@@ -2,7 +2,7 @@ package site.referralmarket.fieldplay;
 
 /** Splits a short piece of sound into its pitches. */
 final class Fft {
-    static final int SIZE = 2048, RATE = 44100;
+    static final int SIZE = 2048, RATE = 48000;
     private Fft() { }
 
     static double hertz(int bin) { return bin * (double) RATE / SIZE; }

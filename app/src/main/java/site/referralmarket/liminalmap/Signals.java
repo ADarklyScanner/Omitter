@@ -10,6 +10,13 @@ import java.util.Map;
 final class Signals {
     static final String ALL = "Everything", WIFI = "Wi-Fi", BLUETOOTH = "Bluetooth", CELL = "Cell";
     private static final double SIZE = 0.5, REACH = 1.2;
+    // a signal says nothing this far from everywhere it was heard, and leaving those spots out keeps a huge map quick
+    private static final double FAR = 7, CLOSE = 4;
+    private static final double[] FADE = new double[1601]; // worked out once: how much a place this far off counts
+
+    static {
+        for (int i = 0; i < FADE.length; i++) FADE[i] = Math.exp(-(i / 100.0) / (2 * REACH * REACH));
+    }
 
     private Signals() { }
 
@@ -25,12 +32,41 @@ final class Signals {
         }
         float[][] at = spots.values().toArray(new float[0][]);
         for (float[] s : at) s[2] /= s[3];
+        Map<Long, List<Integer>> near = new HashMap<>(); // which spots are in each square
+        for (int i = 0; i < at.length; i++) near.computeIfAbsent(square(at[i][0], at[i][1], 0, 0), k -> new ArrayList<>()).add(i);
         Map<String, double[]> power = new HashMap<>();
+        double[] sum = new double[at.length], all = new double[at.length], closest = new double[at.length], there = new double[at.length];
+        int[] reached = new int[at.length];
+        Arrays.fill(closest, FAR * FAR);
         for (Mapper.Device d : devices) {
             List<double[]> heard = gather(d.heard);
             if (heard.size() < 3) continue; // passing by, not part of the place
-            double[] sum = power.computeIfAbsent(d.kind, k -> new double[at.length]);
-            for (int i = 0; i < at.length; i++) sum[i] += Math.pow(10, near(heard, at[i]) / 10);
+            int count = 0;
+            for (double[] h : heard) {
+                for (int dx = -2; dx <= 2; dx++) {
+                    for (int dy = -2; dy <= 2; dy++) {
+                        List<Integer> in = near.get(square(h[0], h[1], dx, dy));
+                        if (in == null) continue;
+                        for (int i : in) {
+                            double x = h[0] - at[i][0], y = h[1] - at[i][1], z = h[2] - at[i][2], d2 = x * x + y * y + z * z;
+                            if (d2 >= FAR * FAR) continue;
+                            if (closest[i] >= FAR * FAR) reached[count++] = i;
+                            if (d2 < closest[i]) { closest[i] = d2; there[i] = h[3]; }
+                            if (d2 >= CLOSE * CLOSE) continue;
+                            double w = FADE[(int) (d2 * 100)];
+                            sum[i] += w * h[3];
+                            all[i] += w;
+                        }
+                    }
+                }
+            }
+            double[] total = power.computeIfAbsent(d.kind, k -> new double[at.length]);
+            for (int n = 0; n < count; n++) { // its strength here, going by the closest places it was heard
+                int i = reached[n];
+                total[i] += Math.pow(10, (all[i] > 0.01 ? sum[i] / all[i] : there[i]) / 10);
+                sum[i] = all[i] = 0;
+                closest[i] = FAR * FAR;
+            }
         }
         Map<String, float[]> out = new HashMap<>();
         double[] mixed = new double[at.length];
@@ -65,11 +101,13 @@ final class Signals {
         return Math.max(0, i) / (double) (sorted.length - 1);
     }
 
+    private static final double HEARD = 1; // sightings this close together count as one
+
     /** One average for each spot it was heard in. */
     private static List<double[]> gather(float[] heard) {
         Map<Long, double[]> spots = new HashMap<>();
         for (int i = 0; i + 3 < heard.length; i += 4) {
-            long key = Math.round(heard[i] / SIZE) << 32 ^ Math.round(heard[i + 1] / SIZE) & 0xffffffffL ^ (long) Math.round(heard[i + 2] / 2) << 24;
+            long key = (Math.round(heard[i] / HEARD) * 1000003L + Math.round(heard[i + 1] / HEARD)) * 101 + Math.round(heard[i + 2] / 2);
             double[] s = spots.computeIfAbsent(key, k -> new double[5]);
             for (int j = 0; j < 4; j++) s[j] += heard[i + j];
             s[4]++;
@@ -79,17 +117,8 @@ final class Signals {
         return list;
     }
 
-    /** Its strength here, going by the closest places it was heard. */
-    private static double near(List<double[]> heard, float[] at) {
-        double sum = 0, all = 0, closest = 1e9, there = -120;
-        for (double[] h : heard) {
-            double d2 = (h[0] - at[0]) * (h[0] - at[0]) + (h[1] - at[1]) * (h[1] - at[1]) + (h[2] - at[2]) * (h[2] - at[2]);
-            if (d2 < closest) { closest = d2; there = h[3]; }
-            double w = Math.exp(-d2 / (2 * REACH * REACH));
-            sum += w * h[3];
-            all += w;
-        }
-        return all > 0.01 ? sum / all : there;
+    private static long square(double x, double y, int dx, int dy) {
+        return (Math.round(x / 4) + dx) * 1000003L + Math.round(y / 4) + dy;
     }
 
     /** Evened out with what is within half a metre, so one odd reading can't be the highest spot in the house. */

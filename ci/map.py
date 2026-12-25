@@ -7,7 +7,7 @@ import phone
 from phone import APK, APP, adb, back, crashes, launch, screen, sensor, shot, tap
 
 bad = []
-LAYERS = ['All signals', 'Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell', 'One device']
+LAYERS = ['All signals', 'Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Light', 'Wi-Fi', 'Bluetooth', 'Cell', 'One device']
 
 def check(what, ok):
     print('check:', what, 'ok' if ok else 'FAILED')
@@ -66,7 +66,7 @@ adb('logcat', '-c')
 check('opens from the first screen', opened())
 settle()
 check('example opens', says('ft walked', 40)); shot('1-example')
-for layer in ('All signals', 'Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell'):
+for layer in ('All signals', 'Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Light', 'Wi-Fi', 'Bluetooth', 'Cell'):
     check('layer ' + layer, pick(layer)); shot('2-' + layer.replace(' ', '-'))
 pick('One device'); shot('3-devices')
 check('one device', tap('Home router', wait=4) and picked('One device')); shot('4-router')
@@ -92,7 +92,7 @@ check('tilt guide while walking', 'Tilt guide' in screen())
 shot('8-walking')
 listed = screen(); check('lists everything it records', all(w in listed for w in ('Echoes', 'Wall taps', 'Magnetic', 'Hum', 'Too high to hear', 'Wi-Fi', 'Bluetooth', 'Cell')))
 check('says it hears nothing here', says("Can't hear its own chirps") or says('Point the bottom edge', 2))
-walk(14); time.sleep(2); shot('9-walked')
+sensor('light', '200'); walk(14); time.sleep(2); shot('9-walked')
 stepped = 'ft walked' in screen() or 'hear its own' in screen(); check('walking screen alive', stepped)
 sensor('proximity', '0'); time.sleep(4)
 adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
@@ -114,6 +114,9 @@ try:
     picture = Image.open(io.BytesIO(inside.read('map.png'))); inside.read('report.txt')
     print('shared', name, len(packed), 'bytes,', walk_text.count('\nS\t'), 'steps, picture', picture.size)
     check('shared file is whole', walk_text.count('\nS\t') > 5 and picture.size[0] > 500)
+    check('other readings are in the map', '\nV\t' in walk_text and 'Light=' in walk_text)
+    noted = [inside.read(n).decode() for n in inside.namelist() if n.startswith('sessions/')]
+    check('watched for changes while walking', any('Map walk started' in s for s in noted))
 except Exception as e:
     print('got', name, len(packed), packed[:200])
     check(f'shared file opens ({e!r})', False)
@@ -194,7 +197,7 @@ check('cut off walk is kept', says('ft walked', 30) and 'Example home' not in sc
 
 # saying no to everything still works
 adb('shell', 'am', 'force-stop', APP); adb('shell', 'pm', 'clear', APP); time.sleep(3)
-for p in ('RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'BLUETOOTH_SCAN', 'POST_NOTIFICATIONS'):
+for p in ('RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'BLUETOOTH_SCAN', 'BLUETOOTH_CONNECT', 'POST_NOTIFICATIONS'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
 opened(); time.sleep(8)
 tap('Start walking'); tap('Start', wait=4); tap('Use the camera', wait=4); phone.refuse(); phone.refuse(); maybe('Start anyway'); time.sleep(5); shot('18-refused')

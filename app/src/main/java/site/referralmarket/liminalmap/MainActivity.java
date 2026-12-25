@@ -50,11 +50,12 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final String[] WANTED = {Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS};
+            Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.POST_NOTIFICATIONS};
     private static final String[] LAYERS = {Mapper.MAGNETIC, Mapper.HUM, Mapper.SOUND, Mapper.HIGH,
-            Signals.ALL, Signals.WIFI, Signals.BLUETOOTH, Signals.CELL};
-    private static final String[] CALLED = {"Magnetic", "Hum", "Sound", "Too high to hear", "All signals", "Wi-Fi", "Bluetooth", "Cell", "One device"};
-    private static final int[] ORDER = {4, 0, 1, 2, 3, 5, 6, 7, 8}; // the mix first
+            Mapper.LIGHT, Signals.ALL, Signals.WIFI, Signals.BLUETOOTH, Signals.CELL};
+    private static final String[] CALLED = {"Magnetic", "Hum", "Sound", "Too high to hear", "Light", "All signals", "Wi-Fi", "Bluetooth", "Cell", "One device"};
+    private static final int[] ORDER = {5, 0, 1, 2, 3, 4, 6, 7, 8, 9}; // the mix first
     private static File showing, adding; // the saved map on screen, and the one a walk is being added to
     private static String example = "example.map"; // which made up place stands in when no saved map is on screen
 

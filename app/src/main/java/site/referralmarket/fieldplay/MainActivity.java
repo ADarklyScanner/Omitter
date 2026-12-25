@@ -53,6 +53,8 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import site.referralmarket.liminalmap.Walks;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -67,7 +69,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements Walks.Home {
     private final Config config = new Config(); // what the buttons and sliders ask for
     private final Button[] buttons = new Button[Config.NAMES.length];
     private final List<Change> changes = new ArrayList<>();
@@ -142,6 +144,39 @@ public class MainActivity extends Activity {
 
     private final Runnable timeUp = this::stopAll;
 
+    private boolean startedForWalk; // watching was turned on by a map walk, so it ends with it
+    private final Map<String, Float> mapped = new HashMap<>(); // what the map was last told each reading was
+
+    @Override public void walkBegan() {
+        stopAll(); // the map's chirps need quiet
+        eye.stop(); // and it has the camera
+        mapped.clear();
+        if (!watcher.running()) {
+            startWatching();
+            startedForWalk = true;
+        }
+        timeline.add(Timeline.INFO, 0, "Map walk started");
+    }
+
+    @Override public void walkEnded() {
+        timeline.add(Timeline.INFO, 0, "Map walk ended");
+        if (startedForWalk) stopEverything();
+    }
+
+    /** The readings that have moved since the map was last told, so they can be kept with the walk. */
+    private String readings() {
+        StringBuilder b = new StringBuilder();
+        for (Watcher.Signal g : watcher.signals) {
+            if (!g.seen) continue;
+            Float before = mapped.get(g.name);
+            if (before != null && Math.abs(g.value - before) <= Math.max(g.floor / 4, Math.abs(before) * 0.05f)) continue;
+            mapped.put(g.name, g.value);
+            b.append(b.length() == 0 ? "" : "\t").append(g.name.replace('=', ' ').replace('\t', ' ')).append('=')
+                    .append(String.format(Locale.US, "%.2f", g.value));
+        }
+        return b.toString();
+    }
+
     private final Runnable refresh = new Runnable() {
         private int turn;
         @Override public void run() {
@@ -155,6 +190,10 @@ public class MainActivity extends Activity {
             if (turn % 10 == 0) { paintExtras(); updateService(); }
             if (turn % 300 == 299) saveHistory();
             if (turn % 10 == 0) autoNext();
+            if (turn % 10 == 0 && watcher.running() && Walks.walking()) {
+                String said = readings();
+                if (!said.isEmpty()) Walks.readings(said);
+            }
             if (turn % 10 == 0) { paintSignals(); paintLoudest(); } // once a second is as fast as anyone can read
             if (turn++ % 5 == 0) paintTells();
             handler.postDelayed(this, 100);
@@ -390,6 +429,7 @@ public class MainActivity extends Activity {
                 if (engine.plugged() == null && (config.has(Config.COIL) || finder.running())) stopAll();
             }
         }, handler);
+        Walks.home = this;
         refresh.run();
     }
 
@@ -400,12 +440,13 @@ public class MainActivity extends Activity {
         if (!replaced) settings().edit().putInt("sensitivity", Math.round(watcher.sensitivity * 10)).apply();
         if (!leaving) {
             eye.stop(); // Android does not allow the camera from behind
-            if (!keep) stopEverything();
+            if (!keep && !Walks.walking()) stopEverything();
         }
         super.onStop();
     }
 
     @Override protected void onDestroy() {
+        if (Walks.home == this) Walks.home = null;
         stopEverything();
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -419,6 +460,7 @@ public class MainActivity extends Activity {
         timeline.end();
         watcher.stop();
         watchButton.setText("Start watching");
+        startedForWalk = false;
         keepScreenOn();
     }
 
@@ -504,10 +546,11 @@ public class MainActivity extends Activity {
         ((LinearLayout.LayoutParams) homeCard.getLayoutParams()).setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 12));
         homeCard.getLayoutParams().width = -1;
         mapJob(root, "Map this place", () -> {
-            stopEverything(); // the map needs the microphone and speaker to itself
+            stopAll(); // outputs off; a walk watches for changes too
             startActivity(new Intent(this, site.referralmarket.liminalmap.MainActivity.class));
         });
         job(root, "Sync another device", () -> {
+            if (Walks.walking()) { toast("Stop the walk first"); return; }
             stopEverything();
             startActivity(new Intent(this, site.referralmarket.liminalmap.PairScreen.class));
         });
@@ -521,6 +564,7 @@ public class MainActivity extends Activity {
             if (!watcher.running()) watch();
         });
         job(root, "Close look", () -> {
+            if (Walks.walking()) { toast("Stop the walk first"); return; }
             stopEverything();
             startActivity(new Intent(this, site.referralmarket.liminalmap.CloseLook.class));
         });
@@ -1069,6 +1113,7 @@ public class MainActivity extends Activity {
     }
 
     private void noticed(int signal, float from, float to) {
+        if (Walks.moving()) return; // different because the phone moved, which the map already shows
         finder.changed(signal);
         sweep.changed(signal);
         Config suspect = engine.recent(10000);
@@ -1077,7 +1122,8 @@ public class MainActivity extends Activity {
         String what = plain + "\n" + g.name + " " + Rules.change(from, to) + " " + g.unit;
         sessionChanges++;
         latest = plain + ", " + LogStore.time();
-        boolean own = Rules.self(g.name, suspect.mask);
+        boolean own = Rules.self(g.name, suspect.mask)
+                || (Walks.walking() && watcher.chirpsHeard() && signal == Watcher.SOUND);
         if (own) what += " (probably the phone itself)";
         long moment = recorder.mark(g.name, own); // kept either way, so a wrong guess can be looked at
         if (!own) clips.trigger(moment);

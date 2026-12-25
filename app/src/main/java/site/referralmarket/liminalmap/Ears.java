@@ -101,8 +101,14 @@ final class Ears {
     }
 
     private void run() {
+        boolean held = false; // the microphone is ours while this is not resting
         while (running) {
-            if (resting) { SystemClock.sleep(100); continue; }
+            if (resting) {
+                if (held) { Mic.let(); held = false; }
+                SystemClock.sleep(100);
+                continue;
+            }
+            if (!held) { Mic.hold(); held = true; }
             AudioRecord record = open(context);
             if (record == null) { listener.deaf(true); SystemClock.sleep(1000); continue; }
             loud();
@@ -126,6 +132,7 @@ final class Ears {
                 record.release();
             }
         }
+        if (held) Mic.let();
     }
 
     @SuppressLint("MissingPermission") // checked before a walk starts
@@ -276,8 +283,9 @@ final class Ears {
     void test(Test test) {
         running = true;
         thread = new Thread(() -> {
+            Mic.hold();
             AudioRecord record = open(context);
-            if (record == null) { test.failed(); return; }
+            if (record == null) { Mic.let(); test.failed(); return; }
             loud();
             try {
                 record.startRecording();
@@ -316,6 +324,7 @@ final class Ears {
             } finally {
                 quiet();
                 record.release();
+                Mic.let();
             }
         }, "chirp test");
         thread.start();
@@ -325,9 +334,23 @@ final class Ears {
         for (int at = 0; at < into.length && running; ) {
             int n = record.read(into, at, into.length - at);
             if (n <= 0) throw new IllegalStateException();
+            pass(into, at, n, record.getChannelCount());
             at += n;
             total += n / record.getChannelCount();
         }
+    }
+
+    private short[] some = new short[0];
+
+    /** Shares what was just read, from the microphone farther from the speaker when there are two. */
+    private void pass(short[] block, int from, int count, int channels) {
+        if (Mic.tap == null) return;
+        if (from > 0) {
+            if (some.length < count) some = new short[count];
+            System.arraycopy(block, from, some, 0, count);
+            block = some;
+        }
+        Mic.pass(block, count, channels, channels - 1 - Math.min(mic, channels - 1), chirp.lowHz);
     }
 
     private void hand(AudioRecord record) {
@@ -374,6 +397,7 @@ final class Ears {
                 long waiting = Math.max(0, Math.min(Chirp.RATE, newest - total - n / channels));
                 guess = now - waiting * 1000 / Chirp.RATE - read * 1000 / Chirp.RATE;
             }
+            pass(block, 0, n, channels);
             total += n / channels;
             first[0] = first[0] < 0 ? guess : first[0] + Math.round((guess - first[0]) * 0.05);
             sonar.feed(block, which, channels, n / channels);

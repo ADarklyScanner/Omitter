@@ -13,7 +13,8 @@ final class Phone {
     private Phone() { }
 
     static boolean granted(Context c, String permission) {
-        if (permission.equals(Manifest.permission.BLUETOOTH_SCAN) && Build.VERSION.SDK_INT < 31) return true;
+        if ((permission.equals(Manifest.permission.BLUETOOTH_SCAN) || permission.equals(Manifest.permission.BLUETOOTH_CONNECT))
+                && Build.VERSION.SDK_INT < 31) return true;
         if (permission.equals(Manifest.permission.POST_NOTIFICATIONS) && Build.VERSION.SDK_INT < 33) return true;
         return c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }

@@ -20,7 +20,7 @@ import java.util.Locale;
 /** A few seconds of sound around a noise, kept on the phone. Off unless switched on. */
 final class Clips {
     static final float SECONDS_BEFORE = 1.5f, SECONDS_AFTER = 2.4f; // what a clip holds around its moment
-    private static final int RATE = 44100, BEFORE = 16, AFTER = 26, KEEP = 40; // chunks of about 93 ms
+    private static final int RATE = 48000, BEFORE = 18, AFTER = 28, KEEP = 40; // chunks of about 85 ms
 
     private final File folder;
     private final ArrayDeque<short[]> recent = new ArrayDeque<>();

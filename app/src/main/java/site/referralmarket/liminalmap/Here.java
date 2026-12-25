@@ -20,6 +20,7 @@ final class Here {
         value(out, p, Mapper.HUM, "Hum", "%.1f µT", x, y, z);
         value(out, p, Mapper.SOUND, "Sound", "%.0f dB", x, y, z);
         value(out, p, Mapper.HIGH, "Too high to hear", "%.0f dB", x, y, z);
+        value(out, p, Mapper.LIGHT, "Light", "%.0f lux", x, y, z);
         double wall = wall(p.room.lines, x, y, z);
         if (wall < 20) out.add("Nearest wall\t" + String.format(Locale.US, "%.0f ft", wall * 3.281));
         if (p.stay != null && Math.hypot(x - p.stay[0], y - p.stay[1]) < 1) {

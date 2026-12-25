@@ -4,11 +4,6 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
-import android.bluetooth.le.BluetoothLeScanner;
-import android.bluetooth.le.ScanCallback;
-import android.bluetooth.le.ScanFilter;
-import android.bluetooth.le.ScanResult;
-import android.bluetooth.le.ScanSettings;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -21,7 +16,6 @@ import android.location.LocationManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
-import android.os.ParcelUuid;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.telephony.SignalStrength;
@@ -37,6 +31,7 @@ final class Senses implements SensorEventListener {
     interface Listener { void line(String line); void state(boolean deaf, boolean pocket, boolean unsure); }
 
     volatile boolean works = true;
+    volatile long movedAt; // when it last walked or turned
     volatile float[] held; // where the charging end points and the camera side faces, for Hold
     volatile String wifiTrouble = "", bluetoothTrouble = "";
     private final Context context;
@@ -78,9 +73,7 @@ final class Senses implements SensorEventListener {
     private long pressureAt, stillSince, steppedAt = Long.MIN_VALUE / 2;
     private boolean climbing;
 
-    private BluetoothLeScanner scanner;
-    private long scanAt, wifiAt, cellAt;
-    private boolean refused;
+    private long cellAt;
     private int scans, answers;
     private final Map<String, Long> said = new HashMap<>();
     private PowerManager.WakeLock nearLock;
@@ -134,6 +127,7 @@ final class Senses implements SensorEventListener {
 
     void start(long at) {
         started = at;
+        movedAt = SystemClock.elapsedRealtime();
         on = true;
         works = listen(Sensor.TYPE_GAME_ROTATION_VECTOR, 10000) || listen(Sensor.TYPE_ROTATION_VECTOR, 10000);
         works &= listen(Sensor.TYPE_ACCELEROMETER, 10000);
@@ -173,6 +167,7 @@ final class Senses implements SensorEventListener {
             });
         }
         ears.start();
+        Air.join(context, found);
         poll.run();
     }
 
@@ -189,7 +184,7 @@ final class Senses implements SensorEventListener {
         if (eye != null) eye.stop();
         sensors.unregisterListener(this);
         context.unregisterReceiver(news);
-        scan(false);
+        Air.leave(found);
         if (nearLock != null && nearLock.isHeld()) nearLock.release();
     }
 
@@ -290,6 +285,7 @@ final class Senses implements SensorEventListener {
                 if (!turned) break;
                 double up = turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2];
                 walker.accel(ms, up);
+                if (walker.moving(ms)) movedAt = SystemClock.elapsedRealtime();
                 shake(ms, turn[0] * v[0] + turn[1] * v[1] + turn[2] * v[2], turn[3] * v[0] + turn[4] * v[1] + turn[5] * v[2], up);
                 break;
             case Sensor.TYPE_MAGNETIC_FIELD: magnetic(ms, v); break;
@@ -399,7 +395,7 @@ final class Senses implements SensorEventListener {
                 tell();
             }
             if (waiting && t > waitUntil) waiting = false;
-            if (t > scanAt) scan(true);
+            radios();
             wifi(t);
             cell(t);
             handler.postDelayed(this, 250);
@@ -411,18 +407,22 @@ final class Senses implements SensorEventListener {
             if (!on) return;
             if (WifiManager.SCAN_RESULTS_AVAILABLE_ACTION.equals(intent.getAction())) { networks(); return; }
             dark = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
-            scanAt = Math.max(scanAt - 5 * 60000 + 7000, SystemClock.elapsedRealtime() + 500); // Android allows 5 starts in 30 s
         }
     };
 
-    private final ScanCallback found = new ScanCallback() {
-        @Override public void onScanResult(int type, ScanResult r) {
-            if (r.getRssi() >= 0 || r.getRssi() < -120) return;
-            String name = r.getScanRecord() == null ? null : r.getScanRecord().getDeviceName(), address = r.getDevice().getAddress();
-            int strength = r.getRssi();
-            handler.post(() -> say(Signals.BLUETOOTH, address, strength, name, 1500));
-        }
+    private final Air.Bluetooth found = r -> {
+        if (r.getRssi() >= 0 || r.getRssi() < -120) return;
+        String name = r.getScanRecord() == null ? null : r.getScanRecord().getDeviceName(), address = r.getDevice().getAddress();
+        int strength = r.getRssi();
+        post(() -> say(Signals.BLUETOOTH, address, strength, name, 1500));
     };
+
+    private void post(Runnable r) { handler.post(r); }
+
+    /** An older kind of Bluetooth device, which only the app's other search turns up. */
+    void classic(String address, int strength, String name) {
+        if (strength < 0 && strength >= -120) handler.post(() -> say(Signals.BLUETOOTH, address, strength, name, 1500));
+    }
 
     private void say(String kind, String address, int strength, String name, int apart) {
         long t = now();
@@ -432,38 +432,13 @@ final class Senses implements SensorEventListener {
         listener.line(Mapper.device(t, kind, address, strength, name));
     }
 
-    /** With the screen off Android only answers scans that say what they are looking for. */
-    private static List<ScanFilter> commonKinds() {
-        List<ScanFilter> kinds = new ArrayList<>();
-        for (int maker : new int[]{76, 117, 6, 224, 89, 301, 158, 135, 911}) { // Apple, Samsung, Microsoft, Google, Nordic, Sony, Bose, Garmin, Xiaomi
-            kinds.add(new ScanFilter.Builder().setManufacturerData(maker, new byte[0]).build());
-        }
-        for (String service : new String[]{"feed", "feec", "fd5a", "fe2c", "feaa"}) { // Tile, Samsung tags, Google pairing, beacons
-            kinds.add(new ScanFilter.Builder().setServiceData(ParcelUuid.fromString("0000" + service + "-0000-1000-8000-00805f9b34fb"), new byte[0]).build());
-        }
-        return kinds;
-    }
-
-    @SuppressLint("MissingPermission")
-    private void scan(boolean go) {
-        scanAt = SystemClock.elapsedRealtime() + 5 * 60000; // Android quietly stops listening for a scan left on for long
+    private void radios() {
         if (!Phone.granted(context, Manifest.permission.BLUETOOTH_SCAN)) { bluetoothTrouble = "needs nearby devices allowed"; return; }
-        try {
-            if (scanner != null) scanner.stopScan(found);
-            scanner = null;
-            BluetoothManager manager = context.getSystemService(BluetoothManager.class);
-            BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
-            bluetoothTrouble = adapter == null || !adapter.isEnabled() ? "Bluetooth is off" : "";
-            if (!go || adapter == null || !adapter.isEnabled()) return;
-            scanner = adapter.getBluetoothLeScanner();
-            if (scanner != null) scanner.startScan(dark ? commonKinds() : null,
-                    new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), found);
-        } catch (IllegalStateException | SecurityException e) {
-            scanner = null; // switched off just now
-        }
+        BluetoothManager manager = context.getSystemService(BluetoothManager.class);
+        BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
+        bluetoothTrouble = adapter == null || !adapter.isEnabled() ? "Bluetooth is off" : "";
     }
 
-    @SuppressWarnings("deprecation")
     private void wifi(long t) {
         if (!Phone.granted(context, Manifest.permission.ACCESS_FINE_LOCATION)) { wifiTrouble = "needs precise location allowed"; return; }
         WifiManager wifi = context.getSystemService(WifiManager.class);
@@ -471,10 +446,8 @@ final class Senses implements SensorEventListener {
         LocationManager places = context.getSystemService(LocationManager.class);
         if (Build.VERSION.SDK_INT >= 28 && places != null && !places.isLocationEnabled()) wifiTrouble = "location is off";
         else if (!wifi.isWifiEnabled() && !wifi.isScanAlwaysAvailable()) wifiTrouble = "Wi-Fi is off";
-        else wifiTrouble = refused ? "waiting, Android limits scans" : "";
-        // Android limits this unless "Wi-Fi scan throttling" is off in Developer options
-        long gap = Build.VERSION.SDK_INT >= 30 && !wifi.isScanThrottleEnabled() ? 4000 : 31000;
-        if (t - wifiAt > gap) { wifiAt = t; refused = !wifi.startScan(); scans++; }
+        else wifiTrouble = Air.wifiRefused() ? "waiting, Android limits scans" : "";
+        if (Air.wifi(context) != null) scans++;
     }
 
     @SuppressLint("MissingPermission")

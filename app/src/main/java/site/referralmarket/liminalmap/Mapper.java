@@ -28,6 +28,7 @@ final class Mapper {
         float[] sound = {};
         float[] high = {};       // the part of it above 18,000 Hz
         float[] hum = {};        // how fast the magnetic field flickers
+        float[] light = {};
         Map<String, float[]> signals = new HashMap<>(); // by kind: x, y, z, strength 0 to 1 or dBm, how solid
         float[] path = {};       // x, y, z for each step
         float[] me = {0, 0, 1.2f, 1, 0, 0}; // where the phone is and where it points
@@ -48,13 +49,14 @@ final class Mapper {
                 case HUM: return hum;
                 case SOUND: return sound;
                 case HIGH: return high;
+                case LIGHT: return light;
                 default: return signals.getOrDefault(name, new float[0]);
             }
         }
 
         /** Takes over the slow parts from the last full picture. */
         void borrow(Picture full) {
-            room = full.room; cell = full.cell; walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum;
+            room = full.room; cell = full.cell; walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum; light = full.light;
             signals = full.signals; devices = full.devices; names = full.names; stay = full.stay;
         }
     }
@@ -67,7 +69,7 @@ final class Mapper {
         Named(float x, float y, float z, String text) { this.x = x; this.y = y; this.z = z; this.text = text; }
     }
 
-    static final String MAGNETIC = "Magnetic field", HUM = "Electric hum", SOUND = "Sound", HIGH = "Sound too high to hear";
+    static final String MAGNETIC = "Magnetic field", HUM = "Electric hum", SOUND = "Sound", HIGH = "Sound too high to hear", LIGHT = "Light";
 
     static final class Device {
         String kind, address, name;
@@ -84,7 +86,7 @@ final class Mapper {
         boolean seen; float ox, oy, oz; // where the camera says the phone was, from that step
     }
     private static final class Echo extends Spot { float[] far, loud; }
-    private static final class Reading extends Spot { float strength, sound, high, hum; }
+    private static final class Reading extends Spot { float strength, sound, high, hum, light; }
     private static final class Heard extends Spot { int strength; }
     /** A whole ping, kept when the camera knows just where it was heard. */
     private static final class Chirped extends Spot { float[] loud; }
@@ -110,7 +112,7 @@ final class Mapper {
     private double[] field;
     private int pings, walks = 1;
     private boolean pocket, starting;
-    private float sound = Float.NaN, high = Float.NaN, soundLast, highLast;
+    private float sound = Float.NaN, high = Float.NaN, light = Float.NaN, soundLast, highLast;
     private float[] aim = {1, 0, 0};
     private long lastStep = -9999, clock, shift, lastTurnAt;
     private float[] turnedFrom = {1, 0, 0};
@@ -153,6 +155,13 @@ final class Mapper {
         return b.toString();
     }
 
+    /** The phone's other readings, as name=value, the ones that have changed since they were last written. */
+    static String values(long ms, String pairs) { return "V\t" + ms + "\t" + pairs; }
+
+    private void values(String[] p) {
+        for (int i = 2; i < p.length; i++) if (p[i].startsWith(LIGHT + "=")) light = Float.parseFloat(p[i].substring(LIGHT.length() + 1));
+    }
+
     /** Broken or unknown lines are skipped, so a cut-off file still opens. */
     void line(String line) {
         String[] p = line.split("\t", -1);
@@ -173,6 +182,7 @@ final class Mapper {
                 case "C": seen(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]), Double.parseDouble(p[4])); break;
                 case "G": glimpse(time(p[1]), p[2]); break;
                 case "A": shaken(p); break;
+                case "V": time(p[1]); values(p); break;
                 case "B": break; // when Android changed its mind about the phone's own magnetism, for looking into later
                 default: return;
             }
@@ -270,6 +280,7 @@ final class Mapper {
         firstHeading = start[4];
         laps.again((int) start[3]);
         fresh();
+        light = Float.NaN;
         starting = true;
     }
 
@@ -625,6 +636,7 @@ final class Mapper {
         r.sound = pocket ? Float.NaN : sound; // cloth rubbing on the microphone says nothing about the place
         r.high = pocket ? Float.NaN : high;
         sound = high = Float.NaN;
+        r.light = pocket ? Float.NaN : light; // a pocket is dark wherever it is
         readings.add(r);
     }
 
@@ -809,6 +821,7 @@ final class Mapper {
         out.sound = floorOf(r -> r.sound);
         out.high = floorOf(r -> r.high);
         out.hum = floorOf(r -> r.hum);
+        out.light = floorOf(r -> r.light);
         out.walls = Room.company(out.walls);
         out.shape = Room.company(out.shape);
         double[] at = new double[6];
