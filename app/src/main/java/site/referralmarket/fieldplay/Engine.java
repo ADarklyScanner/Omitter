@@ -54,6 +54,7 @@ final class Engine {
     private BluetoothLeAdvertiser advertiser;
     private WifiManager.LocalOnlyHotspotReservation hotspot;
     private boolean phaseOn, hotspotOn, hotspotWanted, hotspotPending;
+    private boolean hotspotSaid; // that it could not start
     private int hotspotRun;
     private long nextAt;
 
@@ -259,12 +260,15 @@ final class Engine {
         try {
             wifi.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
                 @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
-                    hotspotPending = false;
+                    hotspotPending = hotspotSaid = false;
                     if (hotspotWanted && hotspotOn) hotspot = reservation; else reservation.close();
                 }
                 @Override public void onFailed(int reason) {
                     hotspotPending = false;
-                    problem.accept("Hotspot could not start (error " + reason + ")");
+                    if (hotspotSaid) return; // once is enough until it has worked again
+                    hotspotSaid = true;
+                    problem.accept(reason == ERROR_INCOMPATIBLE_MODE ? "Hotspot could not start. Turn off the phone's own hotspot and try again"
+                            : "Hotspot could not start (error " + reason + ")");
                 }
             }, handler);
         } catch (IllegalStateException | SecurityException e) {

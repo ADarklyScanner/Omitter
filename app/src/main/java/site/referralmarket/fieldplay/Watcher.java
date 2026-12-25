@@ -51,6 +51,8 @@ final class Watcher implements SensorEventListener {
     private static final int ORIENTATION = 3; // Sensor.TYPE_ORIENTATION, which Android no longer wants named
     private static final int[] BASIC = {Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_LIGHT, Sensor.TYPE_ACCELEROMETER,
             Sensor.TYPE_GYROSCOPE, Sensor.TYPE_PRESSURE, Sensor.TYPE_PROXIMITY};
+    // gravity, the motion without it, the three kinds of which-way-is-up, and the uncorrected magnet, gyroscope and motion
+    private static final int[] COPIES = {9, 10, 11, 15, 20, 14, 16, 35};
 
     static final class Signal {
         final String name, unit;
@@ -161,7 +163,7 @@ final class Watcher implements SensorEventListener {
         add("Wi-Fi networks", "seen", 3);
         add("Battery temp", "°C", 0.8f);
         add("Strongest Bluetooth", "dBm", 12);
-        add("Strongest Wi-Fi", "dBm", 10);
+        add("Strongest Wi-Fi", "dBm", 14);
         add("Cell signal", "dBm", 8);
         add("GPS satellites", "seen", 4);
         add("Battery current", "", 300);
@@ -178,6 +180,7 @@ final class Watcher implements SensorEventListener {
             if (s.getReportingMode() == Sensor.REPORTING_MODE_ONE_SHOT || !types.add(s.getType())) continue;
             // the old compass reading: its angles jump from 360 to 0 at north, and the magnet and rotation readings cover it
             if (s.getType() == ORIENTATION) continue;
+            if (copy(s)) continue; // one jolt is one thing, not six
             sensorIndex.put(s, signals.size());
             add(Rules.sensor(s.getName()), "", 1);
         }
@@ -185,6 +188,13 @@ final class Watcher implements SensorEventListener {
         add("Camera view", "", 10);
         radio = signals.size();
         add("Radio burst", "dB", 8);
+    }
+
+    /** Another telling of what is already watched. */
+    private static boolean copy(Sensor s) {
+        for (int type : COPIES) if (s.getType() == type) return true;
+        String name = s.getName().toLowerCase(java.util.Locale.US);
+        return name.contains("uncalibrated") || name.contains("interrupt") || name.contains("light strm");
     }
 
     private void add(String name, String unit, float floor) { signals.add(new Signal(name, unit, floor)); }
@@ -195,6 +205,8 @@ final class Watcher implements SensorEventListener {
         Signal g = signals.get(i);
         float floor = g.floor;
         if (i == LIGHT) floor = Math.max(floor, g.mean * 0.2f);
+        // among hundreds, a few coming and going is nothing
+        if (g.name.equals("Wi-Fi networks") || g.name.equals("Bluetooth devices")) floor = Math.max(floor, g.mean * 0.1f);
         if (i > VOLTAGE && i != camera && i != radio) floor = Math.max(floor, Math.abs(g.mean) * 0.15f);
         return Rules.threshold(floor, g.spread, sensitivity);
     }
