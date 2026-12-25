@@ -34,6 +34,7 @@ final class Mapper {
         float[] me = {0, 0, 1.2f, 1, 0, 0}; // where the phone is and where it points
         List<Device> devices = new ArrayList<>();
         List<Named> names = new ArrayList<>();
+        List<Dot> changes = new ArrayList<>(); // noticed while standing, where that was
         float[] stay;            // x, y, z and typical error of the phone that stayed put, once it can be told
         float apart = Float.NaN, stayMagnetic = Float.NaN, staySound = Float.NaN; // metres to it, and what it last read
         int steps, laps, pings, echoes, walks;
@@ -58,6 +59,16 @@ final class Mapper {
         void borrow(Picture full) {
             room = full.room; cell = full.cell; walls = full.walls; shape = full.shape; ground = full.ground; magnetic = full.magnetic; sound = full.sound; high = full.high; hum = full.hum; light = full.light;
             signals = full.signals; devices = full.devices; names = full.names; stay = full.stay;
+        }
+    }
+
+    /** Where something was noticed to change, or you marked that it did. */
+    static final class Dot {
+        final float x, y, z;
+        final long moment; // wall clock; the readings around it are kept under this
+        final String text;
+        Dot(float x, float y, float z, long moment, String text) {
+            this.x = x; this.y = y; this.z = z; this.moment = moment; this.text = text;
         }
     }
 
@@ -86,6 +97,7 @@ final class Mapper {
         boolean seen; float ox, oy, oz; // where the camera says the phone was, from that step
     }
     private static final class Echo extends Spot { float[] far, loud; }
+    private static final class Noticed extends Spot { long moment; String text; }
     private static final class Reading extends Spot { float strength, sound, high, hum, light; }
     private static final class Heard extends Spot { int strength; }
     /** A whole ping, kept when the camera knows just where it was heard. */
@@ -93,6 +105,7 @@ final class Mapper {
     /** What the camera saw of the room: x, y, z from that step for each point. */
     private static final class Glimpse { int step; float[] at; long ms; }
 
+    private final List<Noticed> noticed = new ArrayList<>();
     final Laps laps = new Laps();
     private Echoes echoes = new Echoes();
     private Glide glide = new Glide();
@@ -158,6 +171,24 @@ final class Mapper {
     /** The phone's other readings, as name=value, the ones that have changed since they were last written. */
     static String values(long ms, String pairs) { return "V\t" + ms + "\t" + pairs; }
 
+    /** Something changed, or was marked, at this moment. */
+    static String change(long ms, long moment, String text) {
+        return "K\t" + ms + "\t" + moment + "\t" + text.replace("\t", " ").replace("\r", "").replace("\n", "\\n");
+    }
+
+    /** Things that changed together share a moment, and so a dot. */
+    private void noticed(long ms, long moment, String text) {
+        for (int i = noticed.size() - 1; i >= 0; i--) {
+            Noticed n = noticed.get(i);
+            if (moment != 0 && n.moment == moment) { n.text += "\n+ " + text; return; }
+        }
+        Noticed n = new Noticed();
+        note(n, ms, aim);
+        n.moment = moment;
+        n.text = text;
+        noticed.add(n);
+    }
+
     private void values(String[] p) {
         for (int i = 2; i < p.length; i++) if (p[i].startsWith(LIGHT + "=")) light = Float.parseFloat(p[i].substring(LIGHT.length() + 1));
     }
@@ -183,6 +214,7 @@ final class Mapper {
                 case "G": glimpse(time(p[1]), p[2]); break;
                 case "A": shaken(p); break;
                 case "V": time(p[1]); values(p); break;
+                case "K": noticed(time(p[1]), Long.parseLong(p[2]), p[3].replace("\\n", "\n")); break;
                 case "B": break; // when Android changed its mind about the phone's own magnetism, for looking into later
                 default: return;
             }
@@ -668,6 +700,7 @@ final class Mapper {
         place(readings);
         for (List<Heard> list : strengths.values()) place(list);
         place(knocks);
+        place(noticed);
         place(ranges);
         place(loose);
         base = new double[began.size()];
@@ -793,6 +826,11 @@ final class Mapper {
         out.stayMagnetic = stayMagnetic;
         out.staySound = staySound;
         out.taps = taps();
+        double[] dot = new double[6];
+        for (Noticed n : noticed) {
+            put(n, dot);
+            out.changes.add(new Dot((float) dot[0], (float) dot[1], (float) (dot[2] + (n.pocket ? HAND - POCKET : 0)), n.moment, n.text));
+        }
         out.echoes = kept.size() + chirps.size();
         out.path = new float[(laps.count() + 1) * 3];
         for (int i = 0; i <= laps.count(); i++) {

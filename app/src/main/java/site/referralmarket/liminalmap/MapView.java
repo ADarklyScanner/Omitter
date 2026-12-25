@@ -24,6 +24,8 @@ final class MapView extends View {
     private static final float TALL = 1.3f; // about as high as walls are heard
     interface Asked { void spot(float[] at); }
     Asked asked = at -> { };
+    interface Opened { void change(Mapper.Dot c); }
+    Opened opened = c -> { };
     private float[] spot; // x, y, z of the one being asked about
     private double toYaw, toTilt;
     private boolean turning, moved;
@@ -166,6 +168,13 @@ final class MapView extends View {
 
     /** The coloured spot closest to a finger. */
     private void tapped(float x, float y) {
+        Mapper.Dot dot = null; // the dots are small, so they win over the floor under them
+        double close = Math.pow(Look.dp(getContext(), 24), 2);
+        for (Mapper.Dot k : picture.changes) {
+            double dx = sx(k.x, k.y) - x, dy = sy(k.x, k.y, k.z - 1.1) - y;
+            if (dx * dx + dy * dy <= close) { close = dx * dx + dy * dy; dot = k; } // the latest, when several lie together
+        }
+        if (dot != null) { ask(null); opened.change(dot); return; }
         float[] v = shown(chosen());
         if (v.length == 0) v = picture.magnetic;
         double least = Math.pow(Look.dp(getContext(), 36), 2);
@@ -220,6 +229,7 @@ final class MapView extends View {
         walls(c);
         taps(c);
         names(c);
+        changes(c);
         stayed(c);
         if (ends != null) pins(c, v, ends, chosen);
         if (chosen != null && chosen.place != null) ring(c, chosen);
@@ -528,6 +538,18 @@ final class MapView extends View {
         }
         c.drawPath(path, paint);
         label(c, sx(d.place[0], d.place[1]), sy(d.place[0], d.place[1], z), "About here, within " + Math.max(2, Math.round(r * 3.281)) + " ft", Look.PALE);
+    }
+
+    /** A dot wherever something changed. */
+    private void changes(Canvas c) {
+        paint.setStyle(Paint.Style.FILL);
+        for (Mapper.Dot k : picture.changes) {
+            float x = sx(k.x, k.y), y = sy(k.x, k.y, k.z - 1.1);
+            paint.setColor(0xE60B0714);
+            c.drawCircle(x, y, Look.dp(getContext(), 7), paint);
+            paint.setColor(0xFFFFC94A);
+            c.drawCircle(x, y, Look.dp(getContext(), 5), paint);
+        }
     }
 
     /** Where the phone was tapped on a wall. */

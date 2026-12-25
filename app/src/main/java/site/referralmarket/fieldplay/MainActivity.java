@@ -89,7 +89,6 @@ public class MainActivity extends Activity implements Walks.Home {
     private SoundPicture soundPicture;
     private TextView loudest;
     private Timeline timeline;
-    private SessionScreens sessions;
     private CameraEye eye;
     private Radio radio;
     private ImageView preview;
@@ -98,6 +97,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private boolean keep, thrifting, tooHot;
     private boolean leaving; // for another app that comes straight back, so nothing stops
     private boolean replaced; // what is in memory is out of date and must not be saved
+    private boolean inside, shown; // gone to the map, which is still this app; and whether this screen is showing
     private long lastTouch;
     private Config thriftConfig;
     private String thriftName = "", notAllowed = "";
@@ -147,7 +147,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private boolean startedForWalk; // watching was turned on by a map walk, so it ends with it
     private final Map<String, Float> mapped = new HashMap<>(); // what the map was last told each reading was
 
-    @Override public void walkBegan() {
+    @Override public String walkBegan() {
         stopAll(); // the map's chirps need quiet
         eye.stop(); // and it has the camera
         mapped.clear();
@@ -156,11 +156,31 @@ public class MainActivity extends Activity implements Walks.Home {
             startedForWalk = true;
         }
         timeline.add(Timeline.INFO, 0, "Map walk started");
+        paintStart();
+        return timeline.name();
     }
 
     @Override public void walkEnded() {
         timeline.add(Timeline.INFO, 0, "Map walk ended");
         if (startedForWalk) stopEverything();
+        handler.post(this::paintStart); // the walk is over by then
+    }
+
+    /** One start: the walk and the watching together. */
+    private void record() {
+        openMap(new Intent().putExtra("start", true));
+    }
+
+    private void paintStart() {
+        if (watchButton == null) return;
+        String says = Walks.walking() ? "Stop" : watcher.running() ? "Stop watching" : "Start";
+        put(watchButton, says);
+    }
+
+    private void startOrStop() {
+        if (Walks.walking()) openMap(new Intent().setAction(Walks.STOP));
+        else if (watcher.running()) stopEverything();
+        else record();
     }
 
     /** The readings that have moved since the map was last told, so they can be kept with the walk. */
@@ -233,6 +253,7 @@ public class MainActivity extends Activity implements Walks.Home {
     /** Things that come and go: what is running, and hardware that is plugged in. */
     private void paintExtras() {
         Config live = engine.current();
+        paintStart();
         String now = finder.running() || sweep.running() || hunting != null ? "" : live.mask == 0 && config.mask == 0 ? "" : "Running: " + config.names();
         paintAll();
         put(running, now);
@@ -377,11 +398,6 @@ public class MainActivity extends Activity implements Walks.Home {
             save(LogStore.time() + "  " + text);
         };
         recorder = new Recorder(this, watcher);
-        sessions = new SessionScreens(this, timeline, this::openMoment, () -> {
-            timeline.clear();
-            recorder.clear();
-            toast("Deleted");
-        });
         engine.changed = c -> timeline.output(c, finder.running() || sweep.running() || hunting != null);
         watcher.arrival = d -> {
             history.heard(d);
@@ -435,13 +451,30 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private SharedPreferences settings() { return getSharedPreferences("app", MODE_PRIVATE); }
 
+    @Override protected void onStart() {
+        super.onStart();
+        shown = true;
+        inside = false;
+    }
+
+    /** The map screen went out of sight. If this one isn't what took its place, the app has been left. */
+    @Override public void mapLeft() {
+        handler.postDelayed(() -> { if (inside && !shown && !keep && !Walks.walking()) stopEverything(); }, 700);
+    }
+
+    private void openMap(Intent map) {
+        inside = true;
+        startActivity(map.setClass(this, site.referralmarket.liminalmap.MainActivity.class));
+    }
+
     @Override protected void onStop() {
         saveHistory();
         if (!replaced) settings().edit().putInt("sensitivity", Math.round(watcher.sensitivity * 10)).apply();
         if (!leaving) {
             eye.stop(); // Android does not allow the camera from behind
-            if (!keep && !Walks.walking()) stopEverything();
+            if (!keep && !inside && !Walks.walking()) stopEverything();
         }
+        shown = false;
         super.onStop();
     }
 
@@ -459,8 +492,8 @@ public class MainActivity extends Activity implements Walks.Home {
         recorder.flush();
         timeline.end();
         watcher.stop();
-        watchButton.setText("Start watching");
         startedForWalk = false;
+        paintStart();
         keepScreenOn();
     }
 
@@ -545,9 +578,9 @@ public class MainActivity extends Activity implements Walks.Home {
         homeCard.setOnClickListener(v -> showTab(2));
         ((LinearLayout.LayoutParams) homeCard.getLayoutParams()).setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 12));
         homeCard.getLayoutParams().width = -1;
-        mapJob(root, "Map this place", () -> {
-            stopAll(); // outputs off; a walk watches for changes too
-            startActivity(new Intent(this, site.referralmarket.liminalmap.MainActivity.class));
+        mapJob(root, "Start", () -> {
+            stopAll(); // outputs off
+            record();
         });
         job(root, "Sync another device", () -> {
             if (Walks.walking()) { toast("Stop the walk first"); return; }
@@ -555,10 +588,6 @@ public class MainActivity extends Activity implements Walks.Home {
             startActivity(new Intent(this, site.referralmarket.liminalmap.PairScreen.class));
         });
         job(root, "Play", () -> showTab(1));
-        job(root, "Watch for changes", () -> {
-            showTab(2);
-            if (!watcher.running()) watch();
-        });
         job(root, "Find a device", () -> {
             showTab(3);
             if (!watcher.running()) watch();
@@ -616,10 +645,10 @@ public class MainActivity extends Activity implements Walks.Home {
         // WATCH: what the phone notices
         root = panels[2];
         row = row(root);
-        watchButton = Look.main(this, "Start watching");
-        watchButton.setOnClickListener(v -> watch());
+        watchButton = Look.main(this, "Start");
+        watchButton.setOnClickListener(v -> startOrStop());
         row.addView(watchButton, Look.cell(this, 0, 1));
-        half(row, "Sessions", () -> sessions.show());
+        half(row, "Saved", () -> openMap(new Intent().putExtra("saved", true)));
         summary = text(root, "Not watching");
         reading = text(root, "");
         graph = new Graph(this);
@@ -1078,7 +1107,7 @@ public class MainActivity extends Activity implements Walks.Home {
         latest = "";
         watcher.start();
         watchStarted = SystemClock.elapsedRealtime();
-        watchButton.setText("Stop watching");
+        paintStart();
         keepScreenOn();
     }
 
@@ -1127,6 +1156,7 @@ public class MainActivity extends Activity implements Walks.Home {
         if (own) what += " (probably the phone itself)";
         long moment = recorder.mark(g.name, own); // kept either way, so a wrong guess can be looked at
         if (!own) clips.trigger(moment);
+        if (!own && !finder.running()) Walks.change(moment, what);
         if (finder.running()) { // on the record, but not one more thing to test
             what += "\nDuring a test: " + finder.step();
             timeline.add(Timeline.CHANGE, moment, what);
@@ -1161,6 +1191,7 @@ public class MainActivity extends Activity implements Walks.Home {
             clips.trigger(change.moment);
             timeline.add(Timeline.YOU, change.moment, "it happened. Running: " + suspect.describe()
                     + (finder.running() ? "\nDuring a test: " + finder.step() : ""));
+            Walks.change(change.moment, "You marked that something happened");
         }
         changes.add(0, change);
         if (changes.size() > 100) changes.remove(changes.size() - 1);
@@ -1171,7 +1202,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void seek(Watcher.Device device) {
         stopAll();
-        if (!watcher.running()) { toast("Start watching first"); return; }
+        if (!watcher.running()) { toast("Press Start first"); return; }
         seeking = device;
         seekSmooth = seekThen = device.strength;
         seekHeard = device.lastSeen;
@@ -1383,7 +1414,7 @@ public class MainActivity extends Activity implements Walks.Home {
     }
 
     private void startSweep() {
-        if (!watcher.running()) { toast("Start watching first"); return; }
+        if (!watcher.running()) { toast("Press Start first"); return; }
         if (config.mask == 0) { toast("Turn an output on first"); return; }
         finder.cancel();
         handler.removeCallbacks(timeUp);
@@ -1485,7 +1516,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void confirmFind(Change change) {
         if (change.suspect.mask == 0) { toast("Nothing was running then"); return; }
-        if (change.signal != Finder.MANUAL && !watcher.running()) { toast("Start watching first"); return; }
+        if (change.signal != Finder.MANUAL && !watcher.running()) { toast("Press Start first"); return; }
         if (change.suspect.has(Config.COIL) && engine.plugged() == null) { showHowTo(); return; }
         new AlertDialog.Builder(this)
                 .setTitle("Find what causes it")
@@ -1617,7 +1648,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private void confirmClear() {
         new AlertDialog.Builder(this)
                 .setTitle("Clear log?")
-                .setMessage("This erases the log, the changes and their results, and the devices heard. Sessions stay.")
+                .setMessage("This erases the log, the changes and their results, and the devices heard. Saved recordings stay.")
                 .setPositiveButton("Clear", (d, w) -> clearAll())
                 .setNegativeButton("Cancel", null)
                 .show();

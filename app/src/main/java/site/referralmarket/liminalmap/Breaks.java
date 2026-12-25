@@ -79,7 +79,7 @@ final class Breaks {
 
     /** Whether a line belongs to a piece. Lines without a time go with all of them. */
     static boolean in(String line, long[] piece) {
-        if (line.length() < 3 || line.charAt(1) != '\t' || "SZPEMDCGAB".indexOf(line.charAt(0)) < 0) return true;
+        if (line.length() < 3 || line.charAt(1) != '\t' || "SZPEMDCGABVK".indexOf(line.charAt(0)) < 0) return true;
         int end = line.indexOf('\t', 2);
         try {
             long t = Long.parseLong(end < 0 ? line.substring(2) : line.substring(2, end));

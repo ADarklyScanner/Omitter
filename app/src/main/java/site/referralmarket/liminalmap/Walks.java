@@ -6,11 +6,16 @@ package site.referralmarket.liminalmap;
  */
 public final class Walks {
     public interface Home {
-        void walkBegan();
+        /** Gives back the name of the record it is keeping of this walk, or null. */
+        String walkBegan();
         void walkEnded();
+        void mapLeft();
     }
 
     public static Home home;
+
+    /** Sent to the map to end the walk that is going. */
+    public static final String STOP = "site.referralmarket.liminalmap.STOP";
 
     private Walks() { }
 
@@ -25,6 +30,12 @@ public final class Walks {
     public static boolean moving() {
         Session s = walk();
         return s != null && s.moving();
+    }
+
+    /** Something changed, or was marked: it goes on the map where the phone is now. */
+    public static void change(long moment, String text) {
+        Session s = walk();
+        if (s != null) s.change(moment, text);
     }
 
     /** The other readings, as name=value pairs with a tab between, to go in the map. */

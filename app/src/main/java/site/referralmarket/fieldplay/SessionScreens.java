@@ -6,7 +6,6 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.Toast;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
@@ -16,58 +15,26 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.LongConsumer;
 
-/** The list of sessions, and one session as a timeline. */
+/** One session as a timeline. */
 final class SessionScreens {
     private final Activity activity;
-    private final Timeline timeline;
+    private final File file;
     private final LongConsumer openMoment;
-    private final Runnable forget;
+    private final Runnable delete;
 
-    SessionScreens(Activity activity, Timeline timeline, LongConsumer openMoment, Runnable forget) {
+    SessionScreens(Activity activity, File file, LongConsumer openMoment, Runnable delete) {
+        this.delete = delete;
         this.activity = activity;
-        this.timeline = timeline;
+        this.file = file;
         this.openMoment = openMoment;
-        this.forget = forget;
     }
 
     private static String clock(long at, String pattern) { return new SimpleDateFormat(pattern, Locale.US).format(new Date(at)); }
-
-    private static String count(int n, String one) { return n + " " + one + (n == 1 ? "" : "s"); }
 
     private static String title(List<Timeline.Event> events) {
         long from = events.get(0).at, to = events.get(events.size() - 1).at;
         long minutes = Math.round((to - from) / 60000.0);
         return clock(from, "MMM d, HH:mm") + ", " + (minutes < 1 ? "under a minute" : minutes + " min");
-    }
-
-    void show() {
-        List<File> files = new ArrayList<>();
-        List<String> rows = new ArrayList<>();
-        for (File f : timeline.list()) {
-            List<Timeline.Event> events = Timeline.read(f);
-            if (events.isEmpty()) continue;
-            int changes = 0, marks = 0, devices = 0;
-            for (Timeline.Event e : events) {
-                if (e.kind.equals(Timeline.CHANGE)) changes++;
-                if (e.kind.equals(Timeline.YOU)) marks++;
-                if (e.kind.equals(Timeline.DEVICE)) devices++;
-            }
-            files.add(f);
-            rows.add(title(events) + "\n" + count(changes, "change") + ", " + count(marks, "mark") + ", " + count(devices, "device"));
-        }
-        if (files.isEmpty()) {
-            Toast.makeText(activity, "No sessions yet", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        new AlertDialog.Builder(activity).setTitle("Sessions")
-                .setItems(rows.toArray(new String[0]), (d, i) -> open(files.get(i)))
-                .setNegativeButton("Close", null)
-                .setNeutralButton("Delete all", (d, w) -> new AlertDialog.Builder(activity)
-                        .setTitle("Delete every session and its readings?")
-                        .setPositiveButton("Delete", (x, y) -> forget.run())
-                        .setNegativeButton("Cancel", null)
-                        .show())
-                .show();
     }
 
     private static String row(Timeline.Event e) {
@@ -76,7 +43,7 @@ final class SessionScreens {
         return clock(e.at, "HH:mm:ss") + "  " + who + together + e.text + (e.moment != 0 ? "\u00A0›" : "");
     }
 
-    private void open(File file) {
+    void open() {
         List<Timeline.Event> events = Timeline.grouped(Timeline.read(file));
         if (events.isEmpty()) return;
         List<Timeline.Event> shown = new ArrayList<>();
@@ -107,6 +74,11 @@ final class SessionScreens {
         new AlertDialog.Builder(activity).setTitle(title(events))
                 .setView(box)
                 .setPositiveButton("Close", null)
+                .setNeutralButton("Delete", (d, w) -> new AlertDialog.Builder(activity)
+                        .setTitle("Delete this timeline?")
+                        .setPositiveButton("Delete", (x, y) -> delete.run())
+                        .setNegativeButton("Cancel", null)
+                        .show())
                 .show();
     }
 }

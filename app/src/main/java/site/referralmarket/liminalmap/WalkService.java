@@ -16,7 +16,7 @@ import site.referralmarket.fieldplay.R;
 
 /** Keeps the phone awake for as long as a walk lasts. */
 public class WalkService extends Service {
-    static final String STOP = "site.referralmarket.liminalmap.STOP";
+    static final String STOP = Walks.STOP;
     private PowerManager.WakeLock awake;
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {

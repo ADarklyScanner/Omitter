@@ -36,6 +36,7 @@ final class Session {
     private long started, fullAt, fullTook;
     private boolean deaf, pocket, tilted;
     private long flushed;
+    String record; // the timeline kept alongside this walk
     private final Coach coach = new Coach();
 
     /** How the phone is held right now, or null when that doesn't matter. */
@@ -75,7 +76,7 @@ final class Session {
     void walk(File old, int chirps, boolean camera) {
         walking = true;
         ready = true;
-        if (Walks.home != null) Walks.home.walkBegan();
+        record = Walks.home == null ? null : Walks.home.walkBegan();
         started = SystemClock.elapsedRealtime();
         senses = new Senses(context, handler, chirps, camera, new Senses.Listener() {
             @Override public void line(String line) { if (walking) mapper.line(line); }
@@ -185,6 +186,13 @@ final class Session {
         handler.post(() -> {
             Senses s = senses;
             if (walking && s != null && !s.waiting()) mapper.line(Mapper.values(SystemClock.elapsedRealtime() - started, pairs));
+        });
+    }
+
+    void change(long moment, String text) {
+        handler.post(() -> {
+            Senses s = senses;
+            if (walking && s != null) mapper.line(Mapper.change(SystemClock.elapsedRealtime() - started, moment, text));
         });
     }
 

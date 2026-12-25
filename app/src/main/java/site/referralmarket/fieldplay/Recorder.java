@@ -87,6 +87,19 @@ final class Recorder {
         return main.exists() ? main : new File(ownFolder, id + ".tsv");
     }
 
+    /** A saved stretch, read by a screen that isn't the one recording. Null if it is gone. */
+    static Moment load(Context context, long id) {
+        File f = new File(new File(context.getFilesDir(), "moments"), id + ".tsv");
+        if (!f.exists()) f = new File(new File(context.getFilesDir(), "moments-own"), id + ".tsv");
+        String text = read(f);
+        return text == null ? null : parse(id, text);
+    }
+
+    static void clear(Context context) {
+        trim(new File(context.getFilesDir(), "moments"), 0);
+        trim(new File(context.getFilesDir(), "moments-own"), 0);
+    }
+
     private void save(Pending p) {
         try (PrintWriter out = new PrintWriter(new File(p.own ? ownFolder : folder, p.id + ".tsv"))) {
             out.println("changed\t" + String.join("\t", p.changed));
@@ -115,9 +128,11 @@ final class Recorder {
     }
 
     /** The saved table as text, or null if it is gone. */
-    String text(long id) {
+    String text(long id) { return read(file(id)); }
+
+    private static String read(File file) {
         StringBuilder b = new StringBuilder();
-        try (BufferedReader in = new BufferedReader(new FileReader(file(id)))) {
+        try (BufferedReader in = new BufferedReader(new FileReader(file))) {
             for (String line; (line = in.readLine()) != null; ) b.append(line).append('\n');
         } catch (IOException e) {
             return null;

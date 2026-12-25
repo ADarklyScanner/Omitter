@@ -64,8 +64,8 @@ final class MomentScreen {
     }
 
     static void show(Activity activity, Recorder recorder, Clips clips, long id) {
-        if (recorder.recording(id)) { toast(activity, "Still recording, try again in a few seconds"); return; }
-        Recorder.Moment m = recorder.load(id);
+        if (recorder != null && recorder.recording(id)) { toast(activity, "Still recording, try again in a few seconds"); return; }
+        Recorder.Moment m = Recorder.load(activity, id);
         if (m == null) { toast(activity, "These readings are no longer kept"); return; }
 
         LinearLayout box = new LinearLayout(activity);

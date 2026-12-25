@@ -73,7 +73,7 @@ known, kept = inside('cat shared_prefs/known.xml').decode(), inside('cat shared_
 check('known devices', 'N|Bluetooth|Car keys' in known)
 check('settings and favorites', 'name="auto" value="false"' in kept and 'name="sensitivity" value="13"' in kept and 'Toys: whistle' in kept)
 tap('Make'); tap('My finds'); check('finds', 'whistle' in screen()); back()
-tap('Watch'); tap('Sessions'); check('sessions', '1 change' in screen()); shot('x6-sessions'); back()
+tap('Watch'); tap('Saved', wait=5); check('sessions', '1 change' in screen()); shot('x6-saved'); back(); back()
 
 # something that is not an export must leave everything alone
 adb('shell', 'echo nonsense > /sdcard/Download/wrong.zip'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/wrong.zip'); time.sleep(3)

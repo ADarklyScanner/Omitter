@@ -45,9 +45,8 @@ launch(); time.sleep(8)
 # home
 shot('a-home')
 press('Play', 'Presets'); tab('Home')
-press('Watch for changes', 'Stop watching'); tab('Home')
-press('Watching for', 'Stop watching', name='Home card'); tab('Home')
 press('Find a device', 'Devices heard'); tab('Home')
+press('Watching for', 'Stop watching', name='Home card'); tab('Home')
 switch('Keep running when I leave'); switch('Keep running when I leave')
 
 # make
@@ -89,13 +88,14 @@ press('Screen color', 'Screen color: red')
 
 # watch
 tab('Watch')
-press('Stop watching', 'Start watching'); press('Start watching', 'Stop watching'); time.sleep(12)
+press('Stop watching', 'Saved'); check('watching stops', 'text="Start"' in screen())
+tab('Home'); tap('Find a device'); tab('Watch'); time.sleep(12)
 tab('More'); switch('Test changes automatically'); switch('Keep sound clips'); switch('Keep sound clips')
 slide('Sensitivity'); shot('u-more')
 sensor('light', '101')  # the first reading after starting can go missing
 tab('Make'); tap('Speaker'); time.sleep(6); sensor('light', '900'); time.sleep(8); tap('Stop all')
 time.sleep(12); sensor('light', '50'); time.sleep(6); tab('Watch'); shot('d-watch')
-press('Sessions', 'change'); back()
+press('Saved', 'change'); back(); back()
 switch('Sound picture'); shot('v-picture'); switch('Sound picture')
 switch('Camera watch'); time.sleep(3); shot('w-camera'); switch('Camera watch')
 
@@ -122,7 +122,7 @@ tab('Watch'); press('It happened'); time.sleep(6)
 check('It happened is listed', find('It happened, marked by you'))
 tab('More'); press('Play clips'); back() if 'Delete all' in words() or 'DELETE ALL' in words() else None
 tap('Share everything', wait=6); check('Share everything', 'text="More"' not in screen()); back()
-tab('More'); press('Clear log', 'Sessions stay'); shot('l-clear'); tap('Clear'); tab('Watch'); check('Clear', 'fridge' not in words())
+tab('More'); press('Clear log', 'Saved recordings stay'); shot('l-clear'); tap('Clear'); tab('Watch'); check('Clear', 'fridge' not in words())
 
 # devices
 tab('Devices'); tap('Full scan'); text = words(); shot('m-scan')

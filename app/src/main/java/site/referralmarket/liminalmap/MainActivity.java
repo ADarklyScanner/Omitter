@@ -35,6 +35,8 @@ import com.google.ar.core.ArCoreApk;
 import com.google.ar.core.exceptions.UnavailableDeviceNotCompatibleException;
 import com.google.ar.core.exceptions.UnavailableException;
 
+import site.referralmarket.fieldplay.Saved;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -119,6 +121,7 @@ public class MainActivity extends Activity {
         map.setContentDescription("Map");
         FrameLayout middle = new FrameLayout(this);
         middle.addView(map, new FrameLayout.LayoutParams(-1, -1));
+        map.opened = c -> Saved.moment(this, c.moment, c.text);
         map.asked = at -> { spotAt = at; spot = at == null ? null : Here.tell(Session.current.picture, at[0], at[1], at[2]); if (Session.current != null) refresh(); };
         LinearLayout list = card = new LinearLayout(this);
         int in = Look.dp(this, 12);
@@ -187,7 +190,7 @@ public class MainActivity extends Activity {
         walkButton.setOnClickListener(v -> { if (walking()) stop(); else askWhere(); });
         shareButton = Look.button(this, "Share", false);
         shareButton.setOnClickListener(v -> share());
-        mapsButton = Look.button(this, "Maps", false);
+        mapsButton = Look.button(this, "Saved", false);
         mapsButton.setOnClickListener(v -> maps());
         LinearLayout second = new LinearLayout(this);
         second.addView(walkButton, Look.cell(this, 2));
@@ -213,7 +216,16 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); handle(intent); }
 
     private void handle(Intent intent) {
-        if (intent != null && WalkService.STOP.equals(intent.getAction())) { intent.setAction(null); if (walking()) stop(); }
+        if (intent == null) return;
+        if (WalkService.STOP.equals(intent.getAction())) { intent.setAction(null); if (walking()) stop(); }
+        boolean start = intent.getBooleanExtra("start", false), list = intent.getBooleanExtra("saved", false);
+        intent.removeExtra("start"); // only once, not again when the screen is rebuilt
+        intent.removeExtra("saved");
+        if (start && !walking()) askWhere();
+        if (list) {
+            if (walking()) toast("Stop the walk first");
+            else maps();
+        }
     }
 
     @Override protected void onResume() {
@@ -228,6 +240,11 @@ public class MainActivity extends Activity {
         if (Session.current != null) Session.current.hide(true);
         stopTest();
         front = false; handler.removeCallbacks(draw); handler.removeCallbacks(tilt); super.onPause(); }
+
+    @Override protected void onStop() {
+        if (!isChangingConfigurations() && Walks.home != null) Walks.home.mapLeft();
+        super.onStop();
+    }
 
     /** The guide follows the hand, so it looks more often than the rest of the screen. */
     private final Runnable tilt = new Runnable() {
@@ -272,7 +289,7 @@ public class MainActivity extends Activity {
             say(now[c], b.toString());
         }
         for (int i = 0; i < chips.length; i++) Look.pick(chips[i], i == LAYERS.length ? !device.isEmpty() : device.isEmpty() && layer.equals(LAYERS[i]));
-        say(walkButton, s.walking ? "Stop" : "Start walking");
+        say(walkButton, s.walking ? "Stop" : "Start");
         mapsButton.setEnabled(!s.walking);
         mapsButton.setAlpha(s.walking ? 0.4f : 1);
         shareButton.setEnabled(!s.walking);
@@ -496,8 +513,10 @@ public class MainActivity extends Activity {
     }
 
     private void stop() {
+        String record = Session.current.record;
         Session.current.stop(file -> {
             File kept = file == null ? null : Maps.keep(getApplicationContext(), file, adding);
+            Saved.link(getApplicationContext(), record, kept);
             if (kept != null) { showing = kept; broken(kept, false); }
             else toast(file == null ? "Nothing was mapped" : "Couldn't save this walk");
             if (kept == null) open(showing);
@@ -558,23 +577,66 @@ public class MainActivity extends Activity {
 
     private static String call(Mapper.Device d) { return d.name.isEmpty() ? "Unnamed " + d.address : d.name; }
 
+    /** Everything saved, in one list: the maps, and the timelines that went with no map. */
     private void maps() {
         List<File> all = Maps.all(this);
+        List<Saved.Record> records = Saved.all(this);
+        List<long[]> when = new ArrayList<>(); // time, which kind, which one
+        for (int i = 0; i < all.size(); i++) {
+            long at = all.get(i).lastModified();
+            try { at = Long.parseLong(all.get(i).getName().replace(".gz", "")); } catch (NumberFormatException ignored) { }
+            when.add(new long[]{at, 0, i});
+        }
+        java.util.Set<String> there = new java.util.HashSet<>();
+        for (File f : all) there.add(f.getName());
+        for (int i = 0; i < records.size(); i++)
+            if (records.get(i).map == null || !there.contains(records.get(i).map)) when.add(new long[]{records.get(i).at, 1, i});
+        when.sort((a, b) -> Long.compare(b[0], a[0]));
         List<String> names = new ArrayList<>();
-        for (File f : all) names.add(Maps.name(this, f));
+        List<Runnable> does = new ArrayList<>();
+        for (long[] w : when) {
+            if (w[1] == 1) {
+                Saved.Record r = records.get((int) w[2]);
+                names.add(r.title + "\nNo map. " + r.detail);
+                does.add(() -> Saved.open(this, r));
+                continue;
+            }
+            File f = all.get((int) w[2]);
+            int changes = 0;
+            for (Saved.Record r : records) if (f.getName().equals(r.map)) changes += r.changes;
+            names.add(Maps.name(this, f) + (changes == 0 ? "" : "\n" + changes + (changes == 1 ? " change" : " changes")));
+            does.add(() -> open(f));
+        }
         names.add("Example home (made up)");
+        does.add(() -> { example = "example.map"; open(null); });
         names.add("Example store (made up)");
+        does.add(() -> { example = "store.map"; open(null); });
         names.add("Open a map file");
-        if (all.size() > 1) names.add("Merge maps");
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Maps")
-                .setItems(names.toArray(new String[0]), (d, i) -> {
-                    if (i < all.size()) { open(all.get(i)); return; }
-                    if (i < all.size() + 2) { example = i == all.size() ? "example.map" : "store.map"; open(null); return; }
-                    if (i > all.size() + 2) { merge(all); return; }
-                    pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4);
-                });
+        does.add(() -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4));
+        if (all.size() > 1) { names.add("Merge maps"); does.add(() -> merge(all)); }
+        if (!records.isEmpty()) {
+            names.add("Delete all timelines");
+            does.add(() -> new AlertDialog.Builder(this).setTitle("Delete every timeline and its readings? The maps stay.")
+                    .setPositiveButton("Delete", (d, w) -> Saved.deleteAll(this))
+                    .setNegativeButton("Cancel", null).show());
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Saved")
+                .setItems(names.toArray(new String[0]), (d, i) -> does.get(i).run());
         if (showing != null) b.setNeutralButton("Change this one", (d, w) -> change());
         b.setNegativeButton("Close", null).show();
+    }
+
+    /** What was noticed while this map was walked, in order. */
+    private void timelines(File map) {
+        List<Saved.Record> mine = new ArrayList<>();
+        for (Saved.Record r : Saved.all(this)) if (map.getName().equals(r.map)) mine.add(r);
+        if (mine.isEmpty()) { toast("No timeline was kept for this map"); return; }
+        if (mine.size() == 1) { Saved.open(this, mine.get(0)); return; }
+        String[] names = new String[mine.size()];
+        for (int i = 0; i < names.length; i++) names[i] = mine.get(i).title + "\n" + mine.get(i).detail;
+        new AlertDialog.Builder(this).setTitle("Which walk?")
+                .setItems(names, (d, i) -> Saved.open(this, mine.get(i)))
+                .setNegativeButton("Close", null).show();
     }
 
     private void merge(List<File> all) {
@@ -603,7 +665,7 @@ public class MainActivity extends Activity {
         StringBuilder names = new StringBuilder();
         for (File f : left) names.append("\n").append(Maps.name(this, f));
         if (made != null && !walking()) open(made);
-        if (made != null && left.isEmpty()) { toast("Merged. The separate maps are still in Maps"); return; }
+        if (made != null && left.isEmpty()) { toast("Merged. The separate maps are still in Saved"); return; }
         new AlertDialog.Builder(this).setTitle(made == null ? "Not merged" : "Left some out")
                 .setMessage((made == null ? "These don't match well enough to be sure they're the same place:" : "Merged the ones that match. These don't match well enough to be sure they're the same place:")
                         + names + "\n\nIt goes by the walls, so it needs the camera on and about 100 ft of walking in each map.")
@@ -619,7 +681,7 @@ public class MainActivity extends Activity {
                 if (n == 0) { if (asked) toast("No place to split this one"); return; }
                 new AlertDialog.Builder(this).setTitle("The camera lost its place")
                         .setMessage((n == 1 ? "Only one part of this walk is good enough to be a map." : n + " parts of this walk don't line up with each other, but each makes a map of its own.")
-                                + " The whole walk stays in Maps too.")
+                                + " The whole walk stays in Saved too.")
                         .setNegativeButton("Leave it", null)
                         .setPositiveButton(n == 1 ? "Keep the good part" : "Split into " + n, (d, w) -> new Thread(() -> {
                             List<File> made = Maps.split(getApplicationContext(), f);
@@ -632,11 +694,13 @@ public class MainActivity extends Activity {
     private void change() {
         File f = showing;
         new AlertDialog.Builder(this).setTitle(Maps.name(this, f))
-                .setItems(new String[]{"Rename", "Delete", "Split where the camera got lost"}, (d, i) -> {
+                .setItems(new String[]{"Rename", "Delete", "Split where the camera got lost", "Timeline"}, (d, i) -> {
+                    if (i == 3) timelines(f);
                     if (i == 2) broken(f, true);
                     if (i == 0) rename(f);
                     if (i == 1) new AlertDialog.Builder(this).setTitle("Delete " + Maps.name(this, f) + "?")
                             .setPositiveButton("Delete", (x, w) -> {
+                                Saved.forget(this, f);
                                 Maps.delete(this, f);
                                 List<File> left = Maps.all(this);
                                 open(left.isEmpty() ? null : left.get(0));

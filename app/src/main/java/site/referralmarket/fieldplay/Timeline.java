@@ -49,6 +49,9 @@ final class Timeline {
 
     boolean open() { return now != null; }
 
+    /** The file being written, or null. */
+    String name() { return now == null ? null : now.getName(); }
+
     void begin(String about) {
         if (now != null) return;
         now = new File(folder, System.currentTimeMillis() + ".tsv");
