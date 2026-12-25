@@ -11,23 +11,21 @@ import android.provider.OpenableColumns;
 
 import java.io.File;
 import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
-/** Hands a text file to the app the person picked. Android will not pass long text between apps any other way. */
+/** Hands the file with everything in it to the app the person picked. */
 public class ShareFile extends ContentProvider {
     private static File folder(Context context) { return new File(context.getCacheDir(), "shared"); }
 
-    /** Writes the file, replacing whatever was shared before, and gives its address. */
-    static Uri write(Context context, String name, String text) throws IOException {
+    /** Where to write the next file to share. Whatever was shared before goes. */
+    static File place(Context context, String name) {
         File folder = folder(context);
         folder.mkdirs();
         File[] old = folder.listFiles();
         if (old != null) for (File f : old) f.delete();
-        try (FileOutputStream out = new FileOutputStream(new File(folder, name))) {
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-        }
+        return new File(folder, name);
+    }
+
+    static Uri address(Context context, String name) {
         return new Uri.Builder().scheme("content").authority(context.getPackageName() + ".share").appendPath(name).build();
     }
 
@@ -37,7 +35,7 @@ public class ShareFile extends ContentProvider {
 
     @Override public boolean onCreate() { return true; }
 
-    @Override public String getType(Uri uri) { return "text/plain"; }
+    @Override public String getType(Uri uri) { return "application/zip"; }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY);

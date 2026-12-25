@@ -63,7 +63,7 @@ final class History {
     }
 
     String note(Watcher.Device d) {
-        if (firstTime.contains(key(d))) return "new address";
+        if (firstTime.remove(key(d))) return "new address"; // said once; after that it has been heard
         Entry e = entries.get(key(d));
         return e == null ? "" : "first heard " + e.first + ", on " + e.days + (e.days == 1 ? " day" : " days");
     }

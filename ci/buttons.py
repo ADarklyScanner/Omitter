@@ -121,7 +121,7 @@ check('The page holds still', before and before == after); print('at', before, a
 tab('Watch'); press('It happened'); time.sleep(6)
 check('It happened is listed', find('It happened, marked by you'))
 tab('More'); press('Play clips'); back() if 'Delete all' in words() or 'DELETE ALL' in words() else None
-tap('Share log'); check('Share log', 'text="More"' not in screen()); back()
+tap('Share everything', wait=6); check('Share everything', 'text="More"' not in screen()); back()
 tab('More'); press('Clear log', 'Sessions stay'); shot('l-clear'); tap('Clear'); tab('Watch'); check('Clear', 'fridge' not in words())
 
 # devices
@@ -137,8 +137,7 @@ press('Warmer / colder finder', 'Find which one?'); back()
 # more
 tab('More'); shot('q-more')
 press('Coil how-to', 'enameled wire'); shot('r-coil'); back()
-if android >= 33: tap('Add Full scan'); check('Add Full scan to quick settings', 'text="Share phone report"' not in screen()); shot('s-tile'); back()
-tab('More'); tap('Share phone report'); check('Share phone report', 'text="More"' not in screen()); back()
+if android >= 33: tap('Add Full scan'); check('Add Full scan to quick settings', 'text="Coil how-to"' not in screen()); shot('s-tile'); back()
 tab('More'); press('Forget known devices', 'Forget known devices?'); press('Forget', 'Start all', name='Forget known')
 press('Forget device history', 'Forget every device ever heard?'); press('Forget', 'Start all', name='Forget history')
 press('Start all', 'Running: '); time.sleep(3); shot('t-all'); press('Stop all', lacks='Running: ')

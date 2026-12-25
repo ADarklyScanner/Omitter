@@ -2,16 +2,13 @@ package site.referralmarket.fieldplay;
 
 import android.content.Context;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
-import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.Locale;
 
@@ -37,21 +34,6 @@ final class LogStore {
     }
 
     boolean clear() { return !file.exists() || file.delete(); }
-
-    /** The newest lines, or null if there is nothing to share. */
-    String tail(int max) {
-        if (!file.exists()) return null;
-        ArrayDeque<String> lines = new ArrayDeque<>();
-        try (BufferedReader in = new BufferedReader(new FileReader(file))) {
-            for (String line; (line = in.readLine()) != null; ) {
-                lines.add(line);
-                if (lines.size() > max) lines.remove();
-            }
-        } catch (IOException e) {
-            return null;
-        }
-        return String.join("\n", lines);
-    }
 
     /** Writes down what broke before Android closes the app. */
     void watchForCrashes(String version) {

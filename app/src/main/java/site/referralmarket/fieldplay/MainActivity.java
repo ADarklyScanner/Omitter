@@ -338,7 +338,7 @@ public class MainActivity extends Activity {
             save(LogStore.time() + "  " + text);
         };
         recorder = new Recorder(this, watcher);
-        sessions = new SessionScreens(this, timeline, this::openMoment, this::share, () -> {
+        sessions = new SessionScreens(this, timeline, this::openMoment, () -> {
             timeline.clear();
             recorder.clear();
             toast("Deleted");
@@ -346,10 +346,11 @@ public class MainActivity extends Activity {
         engine.changed = c -> timeline.output(c, finder.running() || sweep.running() || hunting != null);
         watcher.arrival = d -> {
             history.heard(d);
+            String note = history.note(d);
             save(LogStore.time() + "  Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
-                    + " " + d.address + " (" + d.strength + " dBm) " + history.note(d));
+                    + " " + d.address + " (" + d.strength + " dBm) " + note);
             timeline.add(Timeline.DEVICE, 0, "Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
-                    + " " + d.address + " (" + d.strength + " dBm), " + history.note(d));
+                    + " " + d.address + " (" + d.strength + " dBm), " + note);
         };
         eye = new CameraEye(this, new CameraEye.Listener() {
             @Override public void seen(float change, Bitmap picture) {
@@ -643,11 +644,11 @@ public class MainActivity extends Activity {
         slider(root, 50, settings().getInt("sensitivity", 20), p -> watcher.sensitivity = Math.max(1, p) / 10f, () -> "Sensitivity: " + watcher.sensitivity);
         root.addView(Look.heading(this, "Saved"));
         row = row(root);
-        half(row, "Export all", () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").putExtra(Intent.EXTRA_TITLE,
-                "Omitter " + new SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(new Date()) + ".zip"), EXPORT));
-        half(row, "Import", () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), IMPORT));
+        half(row, "Back up", () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").putExtra(Intent.EXTRA_TITLE,
+                "Omitter backup " + new SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(new Date()) + ".zip"), EXPORT));
+        half(row, "Restore", () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), IMPORT));
         row = row(root);
-        half(row, "Share log", this::shareLog);
+        half(row, "Share everything", this::shareAll);
         half(row, "Clear log", this::confirmClear);
         button(root, "Play clips", this::showClips);
         button(root, "Forget known devices", () -> new AlertDialog.Builder(this)
@@ -666,7 +667,6 @@ public class MainActivity extends Activity {
                 getSystemService(StatusBarManager.class).requestAddTileService(
                         new ComponentName(this, ScanTile.class), "Full scan",
                         Icon.createWithResource(this, R.drawable.tile), getMainExecutor(), result -> { }));
-        button(root, "Share phone report", () -> share("Share phone report", PhoneReport.build(this)));
         TextView about = text(root, "Version " + version());
         about.setTextColor(0xFFC9D9D4);
         about.setTextSize(13);
@@ -1013,7 +1013,7 @@ public class MainActivity extends Activity {
         else requestPermissions(missing.toArray(new String[0]), 5); // starts either way once answered
     }
 
-    private void openMoment(long id) { MomentScreen.show(this, recorder, clips, id, this::share); }
+    private void openMoment(long id) { MomentScreen.show(this, recorder, clips, id); }
 
     /** What cannot be heard because the person said no. */
     private String refused() {
@@ -1074,7 +1074,7 @@ public class MainActivity extends Activity {
         Config suspect = engine.recent(10000);
         Watcher.Signal g = watcher.signals.get(signal);
         String plain = Rules.plain(g.name, from, to);
-        String what = plain + "\n" + g.name + " " + Rules.number(from) + " to " + Rules.number(to) + " " + g.unit;
+        String what = plain + "\n" + g.name + " " + Rules.change(from, to) + " " + g.unit;
         sessionChanges++;
         latest = plain + ", " + LogStore.time();
         boolean own = Rules.self(g.name, suspect.mask);
@@ -1533,15 +1533,15 @@ public class MainActivity extends Activity {
         saveHistory();
         known.save();
         recorder.flush();
-        AlertDialog busy = new AlertDialog.Builder(this).setMessage("Exporting").setCancelable(false).show();
+        AlertDialog busy = new AlertDialog.Builder(this).setMessage("Backing up").setCancelable(false).show();
         String version = version();
         new Thread(() -> {
             String said;
             try (OutputStream out = getContentResolver().openOutputStream(file)) {
                 Backup.write(this, out, version);
-                said = "Exported";
+                said = "Backed up";
             } catch (IOException | RuntimeException e) {
-                said = "Export failed: " + e.getMessage();
+                said = "Back up failed: " + e.getMessage();
             }
             String last = said;
             handler.post(() -> { busy.dismiss(); toast(last); });
@@ -1550,7 +1550,7 @@ public class MainActivity extends Activity {
 
     private void importFrom(Uri file) {
         stopEverything();
-        AlertDialog busy = new AlertDialog.Builder(this).setMessage("Importing").setCancelable(false).show();
+        AlertDialog busy = new AlertDialog.Builder(this).setMessage("Restoring").setCancelable(false).show();
         replaced = true;
         new Thread(() -> {
             String wrong = null;
@@ -1562,7 +1562,7 @@ public class MainActivity extends Activity {
             String why = wrong;
             handler.post(() -> {
                 busy.dismiss();
-                toast(why == null ? "Imported" : "Import failed: " + why);
+                toast(why == null ? "Restored" : "Restore failed: " + why);
                 if (why == null) recreate(); else replaced = false;
             });
         }).start();
@@ -1591,9 +1591,11 @@ public class MainActivity extends Activity {
         toast("Cleared");
     }
 
-    private void shareLog() {
-        String text = log.tail(20000);
-        if (text == null) toast("Nothing in the log yet"); else share("Share log", text);
+    private void shareAll() {
+        saveHistory();
+        known.save();
+        recorder.flush();
+        startActivity(new Intent(this, ShareAll.class));
     }
 
     /** Cycles things that set off cheap toys and sensors, until something answers. */
@@ -1718,7 +1720,7 @@ public class MainActivity extends Activity {
             if (result != RESULT_OK || data == null || data.getData() == null) return;
             if (request == EXPORT) exportTo(data.getData());
             else new AlertDialog.Builder(this)
-                    .setTitle("Import?")
+                    .setTitle("Restore?")
                     .setMessage("This replaces everything saved here now, except maps. Maps are added to yours.")
                     .setPositiveButton("Replace", (d, w) -> importFrom(data.getData()))
                     .setNegativeButton("Cancel", null)
@@ -1734,25 +1736,6 @@ public class MainActivity extends Activity {
         if (!watcher.running()) startWatching();
         radio.connect();
         paintExtras();
-    }
-
-    private void share(String title, String full) {
-        String text = Rules.nameless(full);
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
-        if (text.length() < 20000) {
-            send.putExtra(Intent.EXTRA_TEXT, text);
-        } else { // too long to hand over as it is
-            String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-            try {
-                Uri file = ShareFile.write(this, title.replace("Share", "Omitter") + " " + day + ".txt", text);
-                send.putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                send.setClipData(ClipData.newRawUri(title, file));
-            } catch (IOException e) {
-                toast("Could not write the file to share");
-                return;
-            }
-        }
-        startActivity(Intent.createChooser(send, title));
     }
 
     private void showHowTo() {

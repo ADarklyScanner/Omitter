@@ -15,7 +15,6 @@ import android.widget.Toast;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.function.BiConsumer;
 
 /** Looking back at one moment: every reading from ten seconds before to five seconds after. */
 final class MomentScreen {
@@ -64,7 +63,7 @@ final class MomentScreen {
         }
     }
 
-    static void show(Activity activity, Recorder recorder, Clips clips, long id, BiConsumer<String, String> share) {
+    static void show(Activity activity, Recorder recorder, Clips clips, long id) {
         if (recorder.recording(id)) { toast(activity, "Still recording, try again in a few seconds"); return; }
         Recorder.Moment m = recorder.load(id);
         if (m == null) { toast(activity, "These readings are no longer kept"); return; }
@@ -99,7 +98,6 @@ final class MomentScreen {
                 .setTitle(new SimpleDateFormat("MMM d, HH:mm:ss", Locale.US).format(new Date(id)))
                 .setView(scroll)
                 .setPositiveButton("Close", null)
-                .setNeutralButton("Share", (d, w) -> share.accept("Share readings", recorder.text(id)))
                 .show();
     }
 

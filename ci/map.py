@@ -110,13 +110,14 @@ check('share', tap('Share', wait=6)); shot('11b-share')
 name = adb('shell', 'run-as', APP, 'ls', 'cache/shared', out=True).decode().strip()
 packed = adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.zip'", out=True)
 try:
-    inside = zipfile.ZipFile(io.BytesIO(packed)); walk_text = inside.read('map.txt').decode(); picture = Image.open(io.BytesIO(inside.read('map.png')))
+    inside = zipfile.ZipFile(io.BytesIO(packed)); walk_text = inside.read(next(n for n in inside.namelist() if n.endswith('map.txt'))).decode()
+    picture = Image.open(io.BytesIO(inside.read('map.png'))); inside.read('report.txt')
     print('shared', name, len(packed), 'bytes,', walk_text.count('\nS\t'), 'steps, picture', picture.size)
     check('shared file is whole', walk_text.count('\nS\t') > 5 and picture.size[0] > 500)
 except Exception as e:
     print('got', name, len(packed), packed[:200])
     check(f'shared file opens ({e!r})', False)
-check('something to share to', 'Share this map' in screen() or 'Omitter map 20' in screen() or 'No apps' in screen() or 'Bluetooth device' in screen()); back()
+check('something to share to', 'Share everything' in screen() or 'Omitter everything' in screen() or 'No apps' in screen() or 'Bluetooth device' in screen()); back()
 
 tap('Start walking'); check('asks where it goes', tap('Add to this map', wait=4)); maybe('Start anyway'); walk(8); shot('12-adding')
 check('stop again', tap('Stop', wait=6)); check('two walks', says('in 2 walks', 6)); shot('13-two-walks')
@@ -125,10 +126,11 @@ adb('shell', 'input', 'text', 'Kitchen'); time.sleep(1); shot('15-rename'); tap(
 adb('shell', 'am', 'force-stop', APP); opened()
 check('there after closing', says('Kitchen', 20) and says('in 2 walks', 10)); shot('16-reopened')
 tap('Maps'); tap('Change this one'); check('nothing to split', tap('Split where the camera got lost', wait=1) and 'Delete' not in screen())
-tap('Maps'); tap('Change this one'); check('backup', tap('Save a backup', wait=6)); shot('16a-backup')
-for word in ('SAVE', 'Save'):
-    if tap(word, wait=6): break
-check('backup saved', adb('shell', 'ls /sdcard/Download/Kitchen.zip /sdcard/Documents/Kitchen.zip /sdcard/Kitchen.zip 2>/dev/null | grep -q Kitchen') == 0)
+# the file with everything in it can be opened as a map again
+check('share again', tap('Share', wait=8))
+packed = adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.zip'", out=True); back(); shot('16a-shared')
+open('Kitchen.zip', 'wb').write(packed); adb('push', 'Kitchen.zip', '/sdcard/Download/Kitchen.zip')
+adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/Kitchen.zip'); time.sleep(3)
 tap('Maps'); tap('Change this one'); tap('Delete'); check('delete', tap('Delete', wait=4)); check('gone', says('Example home', 15))
 tap('Maps'); check('opens a file', tap('Open a map file', wait=6)); shot('16b-pick')
 if 'Kitchen.zip' not in screen():

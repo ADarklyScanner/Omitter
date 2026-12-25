@@ -38,9 +38,9 @@ It also has a full scan for nearby devices you haven't marked as known, a warmer
 5. Tap **Stop**. Switch layers along the bottom, look from the top, an angle or the side, and tap any spot to see everything known about it. Paler squares were only passed once.
 6. **Chirps**, under More, can be silent only or allow ones you can hear. Each walk starts by trying them. **Test chirps at a wall** picks by the echo instead, from about 3 ft off a bare wall.
 7. On a saved map, **Name this** puts a name on the spot (fridge, bed, router). **Share floor plan**, under More, makes a top-down picture of the walls and names.
-8. **Share** makes a zip with a picture and the readings. Wi-Fi and Bluetooth names and addresses are replaced with numbers. The shape of the room and any names you gave spots are still in there.
+8. **Share** is the same as **Share everything** (see below), with a picture of the map as it looks.
 
-Under **Maps** you can save a backup of a map, open a map file, and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place. If the camera loses its place during a walk, the phone buzzes, and afterwards you can split the walk into the parts that are good.
+Under **Maps** you can open a map file and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place. If the camera loses its place during a walk, the phone buzzes, and afterwards you can split the walk into the parts that are good.
 
 ## Two phones
 
@@ -54,7 +54,10 @@ Point the charging port at one thing and hold still. It adds up a few seconds of
 
 ## Keeping your data
 
-**Export all** (under More) saves everything to one file: sessions, readings, sound clips, finds, known devices, settings and maps. **Import** puts it back after a reset or on another phone.
+Under More there are two:
+
+- **Back up** saves everything to one file: sessions, readings, sound clips, finds, known devices, settings and maps. **Restore** puts it back after a reset or on another phone.
+- **Share everything** makes one zip to send when something needs looking at: the phone report, the log, sessions, readings and every map. Sound clips and the list of devices ever heard stay out.
 
 ## What works so far
 
@@ -99,6 +102,6 @@ You can refuse any of these. That feature stops and the rest keeps working.
 | Notifications | Showing that it's still running. |
 | Internet | Talking to a USB radio driver app on the same phone. Nothing else uses it. |
 
-Logs, sessions and maps you share have device names and addresses swapped for numbers. **Export all** and map backups keep them, so those are for you, not for posting.
+What **Share everything** makes has device names and addresses swapped for numbers. The shape of rooms and any names you gave spots are still in there. A **Back up** keeps the names, so that one is for you, not for posting.
 
 Camera tracking runs on Google Play Services for AR (ARCore), which is provided by Google and governed by the [Google Privacy Policy](https://policies.google.com/privacy).

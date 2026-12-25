@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.BiConsumer;
 import java.util.function.LongConsumer;
 
 /** The list of sessions, and one session as a timeline. */
@@ -22,14 +21,12 @@ final class SessionScreens {
     private final Activity activity;
     private final Timeline timeline;
     private final LongConsumer openMoment;
-    private final BiConsumer<String, String> share;
     private final Runnable forget;
 
-    SessionScreens(Activity activity, Timeline timeline, LongConsumer openMoment, BiConsumer<String, String> share, Runnable forget) {
+    SessionScreens(Activity activity, Timeline timeline, LongConsumer openMoment, Runnable forget) {
         this.activity = activity;
         this.timeline = timeline;
         this.openMoment = openMoment;
-        this.share = share;
         this.forget = forget;
     }
 
@@ -110,11 +107,6 @@ final class SessionScreens {
         new AlertDialog.Builder(activity).setTitle(title(events))
                 .setView(box)
                 .setPositiveButton("Close", null)
-                .setNeutralButton("Share", (d, w) -> {
-                    StringBuilder b = new StringBuilder("Omitter session, ").append(title(events)).append('\n');
-                    for (Timeline.Event e : events) b.append(row(e)).append('\n');
-                    share.accept("Share session", b.toString());
-                })
                 .show();
     }
 }

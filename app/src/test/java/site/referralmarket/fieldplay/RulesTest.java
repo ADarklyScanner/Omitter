@@ -109,4 +109,16 @@ public class RulesTest {
     @Test public void strongerIsNotCalledCloser() {
         assertFalse(Rules.plain("Strongest Bluetooth", -80, -50).contains("closer"));
     }
+
+    @Test public void movementThatDipsBelowRestIsStillMovement() {
+        assertEquals("Movement or vibration", Rules.plain("Movement", 9.83f, 8.17f));
+        assertEquals("Movement or vibration", Rules.plain("Movement", 9.8f, 15.1f));
+        assertEquals("Movement stopped", Rules.plain("Movement", 15.1f, 9.8f));
+        assertEquals("Movement stopped", Rules.plain("Movement", 8.2f, 9.83f));
+    }
+
+    @Test public void twoNumbersThatRoundAlikeShowMore() {
+        assertEquals("855.12 to 855.31", Rules.change(855.12f, 855.31f));
+        assertEquals("38.4 to 49.4", Rules.change(38.4f, 49.4f));
+    }
 }

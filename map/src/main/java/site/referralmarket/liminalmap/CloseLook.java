@@ -3,7 +3,6 @@ package site.referralmarket.liminalmap;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Paint;
@@ -22,6 +21,9 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -78,11 +80,8 @@ public class CloseLook extends Activity implements SensorEventListener {
             begin();
             paint();
         });
-        Button share = Look.button(this, "Share", false);
-        share.setOnClickListener(v -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report()), "Share this look")));
         row.addView(hold, Look.cell(this, 1));
         row.addView(pitch, Look.cell(this, 1));
-        row.addView(share, Look.cell(this, 1));
         page.addView(row);
         setContentView(page);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -97,7 +96,17 @@ public class CloseLook extends Activity implements SensorEventListener {
 
     @Override protected void onResume() { super.onResume(); if (!held) begin(); }
 
-    @Override protected void onPause() { rest(); super.onPause(); }
+    @Override protected void onPause() {
+        keep(); // so that it goes along with everything else that gets shared
+        rest();
+        super.onPause();
+    }
+
+    private void keep() {
+        if (echoes.isEmpty()) return;
+        try (OutputStream out = openFileOutput("closelook.txt", MODE_PRIVATE)) { out.write(report().getBytes(StandardCharsets.UTF_8)); }
+        catch (IOException ignored) { }
+    }
 
     private void begin() {
         if (ears != null || !Phone.granted(this, Manifest.permission.RECORD_AUDIO)) return;

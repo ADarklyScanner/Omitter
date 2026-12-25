@@ -92,12 +92,25 @@ final class Rules {
         return String.format(Locale.US, size >= 100 || v == Math.rint(v) ? "%.0f" : size >= 10 ? "%.1f" : "%.2f", v);
     }
 
+    private static final float GRAVITY = 9.81f;
+
+    /** "from to to", with more digits when the usual ones would make the two look the same. */
+    static String change(float from, float to) {
+        String a = number(from), b = number(to);
+        if (a.equals(b)) {
+            a = String.format(Locale.US, "%.2f", from);
+            b = String.format(Locale.US, "%.2f", to);
+        }
+        return a + " to " + b;
+    }
+
     static String plain(String signal, float from, float to) {
         boolean up = to > from;
         switch (signal) {
             case "Magnetic field": return up ? "The magnetic field got stronger" : "The magnetic field got weaker";
             case "Light": return up ? "It got brighter" : "It got darker";
-            case "Movement": return up ? "Movement or vibration" : "Movement stopped";
+            // the reading includes gravity: moving takes it above or below that, stopping brings it back
+            case "Movement": return Math.abs(to - GRAVITY) < Math.abs(from - GRAVITY) ? "Movement stopped" : "Movement or vibration";
             case "Rotation": return up ? "The phone was turned" : "The phone stopped turning";
             case "Air pressure": return up ? "Air pressure rose" : "Air pressure fell";
             case "Proximity": return up ? "Something moved away from the top" : "Something came close to the top";

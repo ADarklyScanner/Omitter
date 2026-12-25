@@ -49,6 +49,7 @@ final class Watcher implements SensorEventListener {
     static final int MAGNETIC = 0, LIGHT = 1, MOVE = 2, TURN = 3, PRESSURE = 4, PROXIMITY = 5,
             SOUND = 6, BLUETOOTH = 7, WIFI = 8, TEMPERATURE = 9, BT_STRENGTH = 10, WIFI_STRENGTH = 11,
             CELL = 12, SATELLITES = 13, CURRENT = 14, VOLTAGE = 15;
+    private static final int ORIENTATION = 3; // Sensor.TYPE_ORIENTATION, which Android no longer wants named
     private static final int[] BASIC = {Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_LIGHT, Sensor.TYPE_ACCELEROMETER,
             Sensor.TYPE_GYROSCOPE, Sensor.TYPE_PRESSURE, Sensor.TYPE_PROXIMITY};
 
@@ -178,6 +179,8 @@ final class Watcher implements SensorEventListener {
         for (int type : BASIC) types.add(type);
         for (Sensor s : sensors.getSensorList(Sensor.TYPE_ALL)) {
             if (s.getReportingMode() == Sensor.REPORTING_MODE_ONE_SHOT || !types.add(s.getType())) continue;
+            // the old compass reading: its angles jump from 360 to 0 at north, and the magnet and rotation readings cover it
+            if (s.getType() == ORIENTATION) continue;
             sensorIndex.put(s, signals.size());
             add(Rules.sensor(s.getName()), "", 1);
         }

@@ -53,14 +53,14 @@ inside('cat > shared_prefs/app.xml', b'<?xml version="1.0" encoding="utf-8" stan
 start()
 before = files(); print('check: saved', len(before), 'files')
 
-tap('More'); tap('Export all', wait=6); shot('x1-export')
+tap('More'); tap('Back up', wait=6); shot('x1-export')
 saved = tap('Save', wait=6)
-shot('x2-exported'); check('export goes back to the app', saved and where('Export all'))
+shot('x2-exported'); check('export goes back to the app', saved and where('Back up'))
 
 adb('uninstall', APP); adb('install', '-r', '-g', APK); start()
 check('the app is empty', len(files()) <= 1)
-tap('More'); tap('Import', wait=6); shot('x3-import')
-found = pick('Omitter 20'); shot('x4-ask')
+tap('More'); tap('Restore', wait=6); shot('x3-import')
+found = pick('Omitter backup'); shot('x4-ask')
 check('the export can be picked', found and 'replaces everything' in screen())
 tap('Replace', wait=8); shot('x5-imported')
 after = files()
@@ -77,7 +77,7 @@ tap('Watch'); tap('Sessions'); check('sessions', '1 change' in screen()); shot('
 
 # something that is not an export must leave everything alone
 adb('shell', 'echo nonsense > /sdcard/Download/wrong.zip'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/wrong.zip'); time.sleep(3)
-tap('More'); tap('Import', wait=6)
+tap('More'); tap('Restore', wait=6)
 if pick('wrong'):
     tap('Replace', wait=6); check('a wrong file changes nothing', all(files().get(n) == h for n, h in before.items()))
 else:

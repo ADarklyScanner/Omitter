@@ -38,6 +38,7 @@ import com.google.ar.core.exceptions.UnavailableException;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -73,7 +74,7 @@ public class MainActivity extends Activity {
     private Button walkButton, shareButton, mapsButton;
     private String layer = Mapper.MAGNETIC, device = "", deviceName = "";
     private boolean front;
-    private File copying, afterAsking, afterInstall;
+    private File afterAsking, afterInstall;
     private boolean installing, askInstall = true;
 
     @Override protected void onCreate(Bundle state) {
@@ -517,22 +518,17 @@ public class MainActivity extends Activity {
         return out.toByteArray();
     }
 
+    /** Everything the app has, with the map as it looks now. The app packs it; this only hands over the picture. */
     private void share() {
-        File f = showing;
-        if (f == null) { toast("This one is only the example. Walk a map first"); return; }
-        byte[] picture = picture();
-        String name = "Omitter map " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()) + ".zip";
-        shareButton.setEnabled(false);
-        new Thread(() -> { // a long walk takes a moment to pack
-            Uri packed = null;
-            try { packed = ShareFile.write(getApplicationContext(), name, f, picture); } catch (IOException ignored) { }
-            Uri file = packed;
-            handler.post(() -> {
-                shareButton.setEnabled(true);
-                if (file == null) { toast("Couldn't pack the map"); return; }
-                if (front) send(file, "application/zip", "Share this map");
-            });
-        }).start();
+        Intent everything = new Intent().setClassName(getPackageName(), "site.referralmarket.fieldplay.ShareAll");
+        if (showing != null) {
+            File now = new File(getCacheDir(), "map-now.png");
+            try (OutputStream out = new FileOutputStream(now)) {
+                out.write(picture());
+                everything.putExtra("picture", now.getPath());
+            } catch (IOException ignored) { } // it goes without one
+        }
+        startActivity(everything);
     }
 
     // choices
@@ -632,15 +628,10 @@ public class MainActivity extends Activity {
     private void change() {
         File f = showing;
         new AlertDialog.Builder(this).setTitle(Maps.name(this, f))
-                .setItems(new String[]{"Rename", "Save a backup", "Delete", "Split where the camera got lost"}, (d, i) -> {
-                    if (i == 3) broken(f, true);
+                .setItems(new String[]{"Rename", "Delete", "Split where the camera got lost"}, (d, i) -> {
+                    if (i == 2) broken(f, true);
                     if (i == 0) rename(f);
-                    if (i == 1) {
-                        copying = f;
-                        pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
-                                .putExtra(Intent.EXTRA_TITLE, Maps.name(this, f).replaceAll("[^\\p{L}\\p{N} ._-]", "-") + ".zip"), 3);
-                    }
-                    if (i == 2) new AlertDialog.Builder(this).setTitle("Delete " + Maps.name(this, f) + "?")
+                    if (i == 1) new AlertDialog.Builder(this).setTitle("Delete " + Maps.name(this, f) + "?")
                             .setPositiveButton("Delete", (x, w) -> {
                                 Maps.delete(this, f);
                                 List<File> left = Maps.all(this);
@@ -672,19 +663,6 @@ public class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
-        File f = copying;
-        if (request == 3 && f != null) {
-            byte[] picture = picture();
-            new Thread(() -> {
-                boolean done = false;
-                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                    ShareFile.pack(f, picture, out, true);
-                    done = true;
-                } catch (IOException | RuntimeException ignored) { }
-                String said = done ? "Backup saved. It has the names of nearby devices in it, so use Share to send a map to someone" : "Couldn't save the backup";
-                handler.post(() -> toast(said));
-            }).start();
-        }
         if (request == 4) {
             toast("Opening the map");
             new Thread(() -> {
