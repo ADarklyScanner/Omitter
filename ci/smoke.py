@@ -17,7 +17,7 @@ ok &= tap('Speaker'); adb('shell', 'dumpsys', 'battery', 'set', 'temp', '450'); 
 hot = 'Too hot' in screen() and 'text="Stop all"' not in screen()
 print('stops itself when hot:', hot); ok &= hot
 adb('shell', 'dumpsys', 'battery', 'reset'); time.sleep(3)
-ok &= tap('Home'); ok &= tap('Find a device'); ok &= tap('Watch'); time.sleep(12); shot('6-watch')  # watching, without a walk
+ok &= tap('Devices'); ok &= tap('Watch'); time.sleep(12); shot('6-watch')  # watching, without a walk
 ok &= tap('More'); ok &= tap('Keep sound clips'); ok &= tap('Watch'); ok &= tap('Sound picture'); time.sleep(6); shot('7-picture')
 sensor('magnetic-field', '90:40:10'); sensor('light', '900'); time.sleep(8)  # two things at once
 ok &= tap('It happened'); time.sleep(7)
@@ -31,8 +31,8 @@ seen = screen(); print('check: readings', 'Magnetic field' in seen and 'SHARE' i
 print('check: sound kept', 'Play the sound' in seen); ok &= 'Play the sound' in seen
 if 'At the same moment' not in text:
     print('check: light events', [l.strip() for l in adb('shell', 'dumpsys', 'sensorservice', out=True).decode(errors='ignore').splitlines() if 'ight' in l][:6])
-back(); back(); back()  # the reading, the timeline, the map
-ok &= tap('Home'); ok &= tap('Watch'); ok &= tap('Sound picture')
+back(); back(); ok &= tap('Watch')  # the reading, the timeline, then off the map
+ok &= tap('Sound picture')
 ok &= tap('Camera watch'); time.sleep(6); shot('11-camera')
 if 'The camera can' in screen(): ok &= tap('OK')  # a virtual camera may show black
 ok &= tap('Camera watch')
@@ -57,13 +57,12 @@ ok &= tap('Stop all')
 ok &= tap('Watch'); ok &= tap('Saved', wait=5); ok &= tap(' change', True)
 kept = find('During a test'); shot('17-kept')
 print('check: automatic test ran', testing, '| mark during a test kept', kept); ok &= testing and kept
-back(); back()
+back(); ok &= tap('Watch')
 ok &= tap('Saved', wait=5); ok &= tap(' change', True)
 opened = find('probably the phone itself') and tap('probably the phone itself', True); time.sleep(2)
 own = 'EVERY READING' in screen().upper(); shot('20-own-readings')
 print('check: readings kept for likely itself', own); ok &= opened and own
-back(); back(); back()
-ok &= tap('Home'); ok &= tap('Keep running'); ok &= tap('Start all'); time.sleep(5)
+back(); back(); ok &= tap('More'); ok &= tap('Keep running'); ok &= tap('Start all'); time.sleep(5)
 adb('shell', 'input', 'keyevent', '3'); time.sleep(8)  # home button, app keeps running
 held = b'KeepService' in adb('shell', 'dumpsys', 'activity', 'services', APP, out=True)
 print('kept running in the background:', held)
@@ -86,7 +85,7 @@ ok &= tap('Saved', wait=5); ok &= tap(' change', True)
 noted = find('Screen off') and find('Screen on'); shot('22-screen-off')
 print('check: watching survives the screen going off', lasted, '| noted', noted); ok &= lasted and noted
 for l in [l for l in re.findall(r'text="([^"]*)"', screen()) if 'Screen o' in l or 'Bluetooth would' in l]: print('check: said', l)
-back(); back()
+back(); ok &= tap('Watch')
 flags = re.search(r'flags=\[([^\]]*)\]', adb('shell', 'dumpsys', 'package', APP, out=True).decode(errors='ignore'))
 private = bool(flags) and 'ALLOW_BACKUP' not in flags.group(1)
 print('check: left out of backup', private); ok &= private
@@ -96,7 +95,7 @@ for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
 time.sleep(2)
 launch(); time.sleep(6)
-ok &= tap('Find a device'); refuse(); ok &= tap('Watch'); time.sleep(4); shot('18-refused')
+ok &= tap('Devices'); refuse(); ok &= tap('Watch'); time.sleep(4); shot('18-refused')
 text = screen()
 started = 'Stop watching' in text and 'Not allowed' in text
 print('check: watches without location', started); ok &= started

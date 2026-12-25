@@ -21,7 +21,7 @@ public class WalkService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("walk", "Mapping", NotificationManager.IMPORTANCE_LOW));
-        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Notification note = new Notification.Builder(this, "walk")
                 .setSmallIcon(R.drawable.small)
                 .setContentTitle("Mapping")

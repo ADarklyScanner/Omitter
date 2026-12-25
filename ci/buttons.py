@@ -42,12 +42,12 @@ adb('logcat', '-c')
 sensor('light', '100'); sensor('magnetic-field', '10:40:10')
 launch(); time.sleep(8)
 
-# home
-shot('a-home')
-press('Play', 'Presets'); tab('Home')
-press('Find a device', 'Devices heard'); tab('Home')
-press('Watching for', 'Stop watching', name='Home card'); tab('Home')
-switch('Keep running when I leave'); switch('Keep running when I leave')
+# the map is where it starts, and the same five are under every screen
+shot('a-home'); check('opens on the map', 'text="Options"' in screen())
+press('Make', 'Presets'); back(); check('back goes to the map', 'text="Options"' in screen())
+press('Devices', 'Devices heard'); press('Map', 'Options')
+press('Watch', 'Stop watching', name='Devices tab listens'); press('Map', 'Options', name='Map from another tab')
+tab('More'); switch('Keep running when I leave'); switch('Keep running when I leave')
 
 # make
 tab('Make')
@@ -89,13 +89,13 @@ press('Screen color', 'Screen color: red')
 # watch
 tab('Watch')
 press('Stop watching', 'Saved'); check('watching stops', 'text="Start"' in screen())
-tab('Home'); tap('Find a device'); tab('Watch'); time.sleep(12)
+tab('Devices'); tab('Watch'); time.sleep(12)
 tab('More'); switch('Test changes automatically'); switch('Keep sound clips'); switch('Keep sound clips')
 slide('Sensitivity'); shot('u-more')
 sensor('light', '101')  # the first reading after starting can go missing
 tab('Make'); tap('Speaker'); time.sleep(6); sensor('light', '900'); time.sleep(8); tap('Stop all')
 time.sleep(12); sensor('light', '50'); time.sleep(6); tab('Watch'); shot('d-watch')
-press('Saved', 'change'); back(); back()
+press('Saved', 'change'); back(); tab('Watch')
 switch('Sound picture'); shot('v-picture'); switch('Sound picture')
 switch('Camera watch'); time.sleep(3); shot('w-camera'); switch('Camera watch')
 

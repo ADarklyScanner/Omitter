@@ -51,10 +51,9 @@ def maybe(label, wait=3):
     return True
 
 def opened():
-    """From nothing to the map."""
+    """From nothing to the map, which is where it starts."""
     launch(); time.sleep(3)
-    went = tap('Watch') and tap('Saved', wait=5)  # the list of saved things lies over the map
-    return tap('Close') and went
+    return says('Options', 30)
 
 def walk(steps):
     """Bounces the phone like someone walking."""
@@ -64,7 +63,7 @@ def walk(steps):
 
 adb('install', '-r', '-g', APK)
 adb('logcat', '-c')
-check('opens from the first screen', opened())
+check('opens on the map', opened())
 settle()
 check('example opens', says('ft walked', 40)); shot('1-example')
 for layer in ('All signals', 'Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Light', 'Wi-Fi', 'Bluetooth', 'Cell'):
@@ -81,10 +80,10 @@ for at in ((540, 900), (400, 1000), (640, 760), (540, 1200)):
 check('a spot tells what is there', 'Walked over' in screen() and 'Nearest wall' in screen()); shot('5-spot')
 tap('Walked over', anywhere=True); check('and goes away', 'Walked over' not in screen())
 tap('Angle'); pick('Magnetic')
-tap('More'); check('close look', tap('Close look at one thing', wait=8) and ('Point the charging port' in screen() or 'hear its own' in screen())); shot('5-close')
-tap('Sharp', wait=6); check('silent close look', 'Silent' in screen()); tap('Keep this'); check('keeps a look', 'Look again' in screen()); back()
-tap('More'); check('how to', tap('How to walk a map') and says('charging port', 5)); shot('6-how-to'); tap('Close')
-tap('More'); tap('Chirps'); check('chirps', tap('Audible') is True); tap('More'); check('chirps kept', says('Chirps: audible', 5)); shot('7-more'); back()
+tap('Devices'); check('close look', tap('Close look', wait=8) and ('Point the charging port' in screen() or 'hear its own' in screen())); shot('5-close')
+tap('Sharp', wait=6); check('silent close look', 'Silent' in screen()); tap('Keep this'); check('keeps a look', 'Look again' in screen()); back(); tap('Map', wait=4)
+tap('Options'); check('how to', tap('How to walk a map') and says('charging port', 5)); shot('6-how-to'); tap('Close')
+tap('Options'); tap('Chirps'); check('chirps', tap('Audible') is True); tap('Options'); check('chirps kept', says('Chirps: audible', 5)); shot('7-more'); back()
 
 sensor('proximity', '1')
 check('start', tap('Start', wait=4)); check('how to comes first', says('charging port', 5)); tap('Start', wait=3)
@@ -167,13 +166,13 @@ if spot():
     check('name there after closing', spot() and tap('Name this', wait=4) and 'Fridge' in screen()); maybe('Cancel')
 else:
     check('a spot on a walked map', False)
-tap('More')
+tap('Options')
 if tap('Test chirps at a wall'):
     check('wall test asks first', says('bare wall', 5)); tap('Start'); check('wall test finishes', says('Couldn\'t hear a wall', 60) or says('Best here', 5)); shot('16h-chirps')
     maybe('Done'); maybe('Cancel')
 else:
     check('chirp test in the menu', False)
-tap('More')
+tap('Options')
 if tap('Share floor plan', wait=8):
     plan = adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.png'", out=True)
     if plan[:4] == b'\x89PNG':
@@ -187,11 +186,11 @@ for t in text[-2:]: adb('shell', 'input', 'tap', str((t[1] + t[3]) // 2), str((t
 tap('Merge', wait=6); check('does not guess at maps without walls', says('Not merged', 30)); shot('16e-not-merged'); tap('Close')
 
 # linking two phones: a virtual one has nothing to link to, so it has to say so and let go
-tap('More'); check('sync in the menu', tap('Sync another device', wait=4) and says('This one stays put', 5)); shot('16i-sync')
+tap('Devices'); check('sync on the devices tab', tap('Sync another device', wait=4) and says('This one stays put', 5)); shot('16i-sync')
 for p in ('BLUETOOTH_CONNECT', 'BLUETOOTH_SCAN', 'BLUETOOTH_ADVERTISE'): adb('shell', 'pm', 'grant', APP, 'android.permission.' + p)
 tap('I walk with this one', wait=6); maybe('Allow'); maybe('While using the app'); time.sleep(3)
 seen = screen(); check('sync looks or says why not', any(w in seen for w in ('Looking for the other phone', 'Bluetooth is off', 'Location is off', 'Not allowed yet', 'turn on Bluetooth', 'No Bluetooth'))); shot('16j-looking')
-maybe('Deny'); maybe('Cancel'); back()
+maybe('Deny'); maybe('Cancel'); back(); tap('Map', wait=4)
 check('and lets go', 'text="Start"' in screen())
 
 # a walk that gets cut off is kept

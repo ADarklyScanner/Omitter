@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
         heads.addView(title);
         heads.addView(status);
         top.addView(heads, new LinearLayout.LayoutParams(0, -2, 1));
-        Button more = Look.button(this, "More", false);
+        Button more = Look.button(this, "Options", false);
         more.setOnClickListener(v -> more());
         LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(-2, -2);
         m.setMargins(Look.dp(this, 8), 0, Look.dp(this, 8), 0);
@@ -199,6 +199,7 @@ public class MainActivity extends Activity {
         second.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), Look.dp(this, 4));
         page.addView(bar);
         page.addView(second);
+        page.addView(tabs());
         setContentView(page);
         if (Session.current == null) {
             File rescued = Maps.rescue(this);
@@ -206,7 +207,37 @@ public class MainActivity extends Activity {
             List<File> all = Maps.all(this);
             open(all.isEmpty() ? null : all.get(0));
         } else if (walking()) hold(true);
+        if (Walks.home == null) { // the phone closed the rest of the app to make room, so it starts over
+            startActivity(new Intent(this, site.referralmarket.fieldplay.MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            return;
+        }
         handle(getIntent());
+    }
+
+    /** The same five along the bottom as everywhere else, with this one lit. */
+    private LinearLayout tabs() {
+        LinearLayout row = new LinearLayout(this);
+        String[] names = {"Map", "Make", "Watch", "Devices", "More"};
+        for (int i = 0; i < names.length; i++) {
+            int tab = i;
+            Button b = Look.button(this, names[i], false);
+            b.setTextSize(13);
+            b.setPadding(0, 0, 0, 0);
+            b.setTextColor(i == 0 ? Look.PALE : Look.DIM);
+            b.setTypeface(i == 0 ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+            b.setSelected(i == 0);
+            b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x55E9E1F7), null, new android.graphics.drawable.ColorDrawable(-1)));
+            if (i > 0) b.setOnClickListener(v -> startActivity(new Intent(this, site.referralmarket.fieldplay.MainActivity.class)
+                    .putExtra("tab", tab).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)));
+            row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        return row;
+    }
+
+    /** Nothing is behind the map but the rest of the app, so back leaves. */
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        moveTaskToBack(true);
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
@@ -758,17 +789,15 @@ public class MainActivity extends Activity {
 
     private void more() {
         String[] kinds = {"automatic", "silent only", "audible allowed"};
-        new AlertDialog.Builder(this).setTitle("More").setItems(new String[]{"How to walk a map",
+        new AlertDialog.Builder(this).setTitle("Options").setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
-                "Permissions", "Close look at one thing", "Share floor plan", "Test chirps at a wall", "Sync another device"}, (d, i) -> {
-            if (i == 7) startActivity(new Intent(this, PairScreen.class));
-            if (i == 6) { if (walking()) toast("Stop the walk first"); else testChirps(); }
-            if (i == 5) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
+                "Permissions", "Share floor plan", "Test chirps at a wall"}, (d, i) -> {
+            if (i == 5) { if (walking()) toast("Stop the walk first"); else testChirps(); }
+            if (i == 4) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
             if (i == 0) howTo(null);
             if (i == 1) chirps();
             if (i == 2) askCamera(() -> { if (walking()) toast("Starts with the next walk"); });
             if (i == 3) settings();
-            if (i == 4) { if (walking()) toast("Stop the walk first"); else startActivity(new Intent(this, CloseLook.class)); }
         }).show();
     }
 

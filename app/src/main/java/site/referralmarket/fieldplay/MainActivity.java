@@ -3,7 +3,6 @@ package site.referralmarket.fieldplay;
 import android.Manifest;
 import android.app.Activity;
 import android.widget.ImageView;
-import android.widget.FrameLayout;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.content.res.ColorStateList;
@@ -109,7 +108,6 @@ public class MainActivity extends Activity implements Walks.Home {
     private boolean picturePending;
     private int sessionChanges;
     private String latest = "";
-    private TextView homeCard;
     private LinearLayout statusBox, changeRows;
     private ProgressBar progress;
     private static final int SCAN_MS = 45000, EXPORT = 6, IMPORT = 7;
@@ -257,8 +255,6 @@ public class MainActivity extends Activity implements Walks.Home {
         String now = finder.running() || sweep.running() || hunting != null ? "" : live.mask == 0 && config.mask == 0 ? "" : "Running: " + config.names();
         paintAll();
         put(running, now);
-        put(homeCard, !watcher.running() ? "Not watching" : "Watching for " + minutes(SystemClock.elapsedRealtime() - watchStarted)
-                + ", " + sessionChanges + (sessionChanges == 1 ? " change" : " changes") + (latest.isEmpty() ? "" : "\n" + latest));
         running.setVisibility(now.isEmpty() ? View.GONE : View.VISIBLE);
 
         int coil = engine.plugged() != null || config.has(Config.COIL) ? View.VISIBLE : View.GONE;
@@ -272,11 +268,6 @@ public class MainActivity extends Activity implements Walks.Home {
         if (cameraSwitch.isChecked() != eye.running()) cameraSwitch.setChecked(eye.running());
         preview.setVisibility(eye.running() ? View.VISIBLE : View.GONE);
         engine.cameraBusy = eye.running();
-    }
-
-    private static String minutes(long ms) {
-        long m = ms / 60000;
-        return m < 1 ? "under a minute" : m < 60 ? m + " min" : m / 60 + " h " + m % 60 + " min";
     }
 
     private void saveHistory() {
@@ -322,8 +313,16 @@ public class MainActivity extends Activity implements Walks.Home {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (ScanTile.SCAN.equals(intent.getAction())) fullScan();
+        if (ScanTile.SCAN.equals(intent.getAction())) { showTab(3); fullScan(); }
         if (KeepService.STOP.equals(intent.getAction())) stopEverything();
+        int tab = intent.getIntExtra("tab", 0);
+        if (tab > 0) openTab(tab);
+    }
+
+    /** Back from any of these goes to the map, which is underneath the lot. */
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        openMap(new Intent());
     }
 
     /** The phone's own tells. Red means wait. */
@@ -436,7 +435,9 @@ public class MainActivity extends Activity implements Walks.Home {
         }
         renderLog();
         if (crashed) toast("It crashed last time. The log has the details");
+        boolean asked = ScanTile.SCAN.equals(getIntent().getAction()) || KeepService.STOP.equals(getIntent().getAction());
         if (ScanTile.SCAN.equals(getIntent().getAction())) {
+            showTab(3);
             setIntent(new Intent(this, MainActivity.class)); // do not scan again if the screen is rebuilt
             handler.post(this::fullScan);
         }
@@ -447,6 +448,7 @@ public class MainActivity extends Activity implements Walks.Home {
         }, handler);
         Walks.home = this;
         refresh.run();
+        if (state == null && !asked) handler.post(() -> openMap(new Intent())); // the map is where the app starts
     }
 
     private SharedPreferences settings() { return getSharedPreferences("app", MODE_PRIVATE); }
@@ -464,7 +466,8 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void openMap(Intent map) {
         inside = true;
-        startActivity(map.setClass(this, site.referralmarket.liminalmap.MainActivity.class));
+        startActivity(map.setClass(this, site.referralmarket.liminalmap.MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
     @Override protected void onStop() {
@@ -505,7 +508,7 @@ public class MainActivity extends Activity implements Walks.Home {
         }
     }
 
-    private static final String[] TABS = {"Home", "Make", "Watch", "Devices", "More"};
+    private static final String[] TABS = {"Map", "Make", "Watch", "Devices", "More"}; // the map is the first of them, on its own screen
     private final Button[] tabButtons = new Button[TABS.length];
     private final LinearLayout[] panels = new LinearLayout[TABS.length];
     private ScrollView scroll;
@@ -570,44 +573,8 @@ public class MainActivity extends Activity implements Walks.Home {
             holder.addView(panels[i], new LinearLayout.LayoutParams(-1, -2));
         }
 
-        // HOME
-        LinearLayout root = panels[0];
-        homeCard = text(root, "Not watching");
-        homeCard.setPadding(Look.dp(this, 14), Look.dp(this, 14), Look.dp(this, 14), Look.dp(this, 14));
-        Look.press(this, homeCard, Look.CARD, 0, 0);
-        homeCard.setOnClickListener(v -> showTab(2));
-        ((LinearLayout.LayoutParams) homeCard.getLayoutParams()).setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 12));
-        homeCard.getLayoutParams().width = -1;
-        mapJob(root, "Start", () -> {
-            stopAll(); // outputs off
-            record();
-        });
-        job(root, "Sync another device", () -> {
-            if (Walks.walking()) { toast("Stop the walk first"); return; }
-            stopEverything();
-            startActivity(new Intent(this, site.referralmarket.liminalmap.PairScreen.class));
-        });
-        job(root, "Play", () -> showTab(1));
-        job(root, "Find a device", () -> {
-            showTab(3);
-            if (!watcher.running()) watch();
-        });
-        job(root, "Close look", () -> {
-            if (Walks.walking()) { toast("Stop the walk first"); return; }
-            stopEverything();
-            startActivity(new Intent(this, site.referralmarket.liminalmap.CloseLook.class));
-        });
-        toggle(root, "Keep running when I leave", keep, on -> {
-            keep = on;
-            settings().edit().putBoolean("keep", keep).apply();
-            if (keep && Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4);
-            }
-            updateService();
-        });
-
         // MAKE: what the phone puts out
-        root = panels[1];
+        LinearLayout root = panels[1];
         LinearLayout row = null;
         for (int i = 0; i < Config.NAMES.length; i++) {
             final int mode = i;
@@ -703,9 +670,27 @@ public class MainActivity extends Activity implements Walks.Home {
         root.addView(scan, wide());
         devicesButton = button(root, "Devices heard: 0", () -> devices.showAll());
         button(root, "Warmer / colder finder", () -> devices.chooseSeek());
+        button(root, "Sync another device", () -> {
+            if (Walks.walking()) { toast("Stop the walk first"); return; }
+            stopEverything();
+            startActivity(new Intent(this, site.referralmarket.liminalmap.PairScreen.class));
+        });
+        button(root, "Close look", () -> {
+            if (Walks.walking()) { toast("Stop the walk first"); return; }
+            stopEverything();
+            startActivity(new Intent(this, site.referralmarket.liminalmap.CloseLook.class));
+        });
 
         // MORE
         root = panels[4];
+        toggle(root, "Keep running when I leave", keep, on -> {
+            keep = on;
+            settings().edit().putBoolean("keep", keep).apply();
+            if (keep && Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4);
+            }
+            updateService();
+        });
         root.addView(Look.heading(this, "Watching"));
         toggle(root, "Test changes automatically", autoCheck, on -> {
             autoCheck = on;
@@ -765,11 +750,11 @@ public class MainActivity extends Activity implements Walks.Home {
             tabButtons[i].setPadding(0, 0, 0, 0);
             tabButtons[i].setMinWidth(0);
             tabButtons[i].setMinimumWidth(0);
-            tabButtons[i].setOnClickListener(v -> showTab(tab));
+            tabButtons[i].setOnClickListener(v -> openTab(tab));
             tabBar.addView(tabButtons[i], new LinearLayout.LayoutParams(0, -2, 1));
         }
         panels[2].addOnLayoutChangeListener((v, l, t, right, b, ol, ot, or, ob) -> holdStill());
-        showTab(0);
+        showTab(1);
         setContentView(page);
     }
 
@@ -810,6 +795,15 @@ public class MainActivity extends Activity implements Walks.Home {
         return s;
     }
 
+    private void openTab(int tab) {
+        if (tab == 0) {
+            openMap(new Intent());
+            return;
+        }
+        showTab(tab);
+        if (tab == 3 && !watcher.running()) watch(); // nothing is heard until something is listening
+    }
+
     private void showTab(int tab) {
         for (int i = 0; i < TABS.length; i++) {
             boolean on = i == tab;
@@ -820,37 +814,6 @@ public class MainActivity extends Activity implements Walks.Home {
             Look.press(this, tabButtons[i], 0, 0, 0);
         }
         scroll.scrollTo(0, 0);
-    }
-
-    private void job(LinearLayout root, String name, Runnable action) {
-        Button b = button(root, name, action);
-        b.setTextSize(17);
-        b.setMinHeight(Look.dp(this, 64));
-    }
-
-    /** The map is what most people come for, so it is first, and shows one. */
-    private void mapJob(LinearLayout root, String name, Runnable action) {
-        FrameLayout face = new FrameLayout(this);
-        face.setBackground(Look.box(this, Look.CARD, 0, 0));
-        face.setClipToOutline(true);
-        ImageView picture = new ImageView(this);
-        picture.setImageResource(R.drawable.map_button);
-        picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        face.addView(picture, new FrameLayout.LayoutParams(-1, -1));
-        Button b = Look.button(this, name);
-        b.setTextSize(21);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        b.setPadding(0, 0, 0, Look.dp(this, 10));
-        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xE60B0714, 0x000B0714, 0x000B0714});
-        shade.setCornerRadius(Look.dp(this, 8));
-        shade.setStroke(Look.dp(this, 1), Look.GOLD);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55D9B66F), shade, Look.box(this, Color.WHITE, 0, 0)));
-        b.setOnClickListener(v -> action.run());
-        face.addView(b, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams p = wide();
-        p.height = Look.dp(this, 200);
-        root.addView(face, p);
     }
 
     private void half(LinearLayout row, String label, Runnable action) {

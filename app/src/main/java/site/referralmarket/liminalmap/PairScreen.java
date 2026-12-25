@@ -76,7 +76,7 @@ public class PairScreen extends Activity {
         first.setOnClickListener(v -> {
             Pairing now = Pairing.current;
             if (now == null) choose(false);
-            else if (!now.stays && now.ready) { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish(); }
+            else if (!now.stays && now.ready) { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }
         });
         second.setOnClickListener(v -> {
             if (Pairing.current == null) choose(true);

@@ -24,7 +24,7 @@ public class KeepService extends Service {
         NotificationManager notes = getSystemService(NotificationManager.class);
         notes.createNotificationChannel(new NotificationChannel("keep", "Running", NotificationManager.IMPORTANCE_LOW));
         Intent open = new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Notification note = new Notification.Builder(this, "keep")
                 .setSmallIcon(R.drawable.tile)
                 .setContentTitle("Omitter is running")
