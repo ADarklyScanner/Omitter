@@ -40,11 +40,15 @@ It also has a full scan for nearby devices you haven't marked as known, a warmer
 7. On a saved map, **Name this** puts a name on the spot (fridge, bed, router). **Share floor plan**, under More, makes a top-down picture of the walls and names.
 8. **Share** is the same as **Share everything** (see below), with a picture of the map as it looks.
 
+**Maps** also has two made up places to look around in without walking: a home, and a big box store from a simulated half hour walk, with price tags, Wi-Fi points and carts. In the store a few things are named, and **One device** lists everything heard by name.
+
 Under **Maps** you can open a map file and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place. If the camera loses its place during a walk, the phone buzzes, and afterwards you can split the walk into the parts that are good.
 
 ## Two phones
 
 Tap **Sync another device** on both, on the start screen or under More on the map. Pick **I walk with this one** on your phone and **This one stays put** on the other. They find each other over Bluetooth, chirp out loud until each has heard the other, and say **Ready**. Then leave the second phone where it is, screen on, and walk.
+
+If both phones can also measure distance over Wi-Fi (many recent ones can, with Wi-Fi on), that is used as a rougher backup when chirps don't get through.
 
 While you walk, the map keeps the distance between the two, marks where the other phone seems to be, uses that to hold the path together, and records the magnetic strength and sound level where it lies. It only works where the phones can hear each other, roughly the same room. Nothing goes over the internet, and no sound is kept or sent.
 

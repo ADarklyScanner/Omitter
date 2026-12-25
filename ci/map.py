@@ -132,6 +132,8 @@ packed = adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.zip'", out=Tru
 open('Kitchen.zip', 'wb').write(packed); adb('push', 'Kitchen.zip', '/sdcard/Download/Kitchen.zip')
 adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/Kitchen.zip'); time.sleep(3)
 tap('Maps'); tap('Change this one'); tap('Delete'); check('delete', tap('Delete', wait=4)); check('gone', says('Example home', 15))
+tap('Maps'); tap('Example store (made up)', wait=8); check('store example opens', says('Example store', 30) and says('ft walked', 30)); shot('1b-store')
+tap('Maps'); tap('Example home (made up)', wait=4)
 tap('Maps'); check('opens a file', tap('Open a map file', wait=6)); shot('16b-pick')
 if 'Kitchen.zip' not in screen():
     if not tap('Show roots', wait=3): adb('shell', 'input', 'tap', '75', '180'); time.sleep(3)

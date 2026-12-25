@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private static final String[] CALLED = {"Magnetic", "Hum", "Sound", "Too high to hear", "All signals", "Wi-Fi", "Bluetooth", "Cell", "One device"};
     private static final int[] ORDER = {4, 0, 1, 2, 3, 5, 6, 7, 8}; // the mix first
     private static File showing, adding; // the saved map on screen, and the one a walk is being added to
+    private static String example = "example.map"; // which made up place stands in when no saved map is on screen
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences saved;
@@ -252,7 +253,7 @@ public class MainActivity extends Activity {
         Session s = Session.current;
         Mapper.Picture p = s.picture;
         map.show(p, layer, device, name(), s.walking);
-        say(title, s.walking ? (adding == null ? "New map" : Maps.name(this, adding)) : showing == null ? "Example home (made up)" : Maps.name(this, showing));
+        say(title, s.walking ? (adding == null ? "New map" : Maps.name(this, adding)) : showing != null ? Maps.name(this, showing) : example.equals("store.map") ? "Example store (made up)" : "Example home (made up)");
         String line = s.walking ? s.status : !s.ready ? "Opening" : Math.round(p.metres * 3.281) + " ft walked"
                 + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet"
                 : p.room.size[0] > 0 ? ", about " + Math.round(p.room.size[0] * 3.281) + " × " + Math.round(p.room.size[1] * 3.281) + " ft" : "");
@@ -348,7 +349,7 @@ public class MainActivity extends Activity {
         device = "";
         Session s = Session.current = new Session(this);
         try {
-            InputStream in = file == null ? getAssets().open("example.map") : new FileInputStream(file);
+            InputStream in = file == null ? getAssets().open(example) : new FileInputStream(file);
             s.open(in);
         } catch (IOException e) {
             s.ready = true;
@@ -561,12 +562,14 @@ public class MainActivity extends Activity {
         List<String> names = new ArrayList<>();
         for (File f : all) names.add(Maps.name(this, f));
         names.add("Example home (made up)");
+        names.add("Example store (made up)");
         names.add("Open a map file");
         if (all.size() > 1) names.add("Merge maps");
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Maps")
                 .setItems(names.toArray(new String[0]), (d, i) -> {
-                    if (i <= all.size()) { open(i < all.size() ? all.get(i) : null); return; }
-                    if (i > all.size() + 1) { merge(all); return; }
+                    if (i < all.size()) { open(all.get(i)); return; }
+                    if (i < all.size() + 2) { example = i == all.size() ? "example.map" : "store.map"; open(null); return; }
+                    if (i > all.size() + 2) { merge(all); return; }
                     pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4);
                 });
         if (showing != null) b.setNeutralButton("Change this one", (d, w) -> change());
