@@ -75,7 +75,7 @@ final class Senses implements SensorEventListener {
     private long magneticAt, humFrom;
 
     private double height, base = Double.NaN, floor, saidFloor, slow;
-    private long pressureAt, stillSince;
+    private long pressureAt, stillSince, steppedAt = Long.MIN_VALUE / 2;
     private boolean climbing;
 
     private BluetoothLeScanner scanner;
@@ -90,7 +90,7 @@ final class Senses implements SensorEventListener {
         this.handler = handler;
         this.listener = listener;
         sensors = context.getSystemService(SensorManager.class);
-        walker = new Walker((ms, heading, length) -> { if (!waiting) listener.line(Mapper.step(ms - started, heading, length)); });
+        walker = new Walker((ms, heading, length) -> { steppedAt = ms; if (!waiting) listener.line(Mapper.step(ms - started, heading, length)); });
         ears = new Ears(context, chirps, new Ears.Listener() {
             @Override public void ping(long ms, double quiet, double high, byte[] profile) { handler.post(() -> heard(ms, quiet, high, profile)); }
             @Override public void deaf(boolean is) { handler.post(() -> { deaf = is; tell(); }); }
@@ -358,7 +358,7 @@ final class Senses implements SensorEventListener {
         magneticAt = ms;
     }
 
-    /** Only a real change of floor counts; doors and weather move the pressure too. */
+    /** Only a real change of floor counts; doors, weather and a squeeze of the phone move the pressure too. So it takes steps. */
     private void pressure(long ms, float hpa) {
         double h = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, hpa);
         double dt = pressureAt == 0 ? 0 : Math.min(1, (ms - pressureAt) / 1000.0);
@@ -368,8 +368,8 @@ final class Senses implements SensorEventListener {
         slow += (height - slow) * dt / 3;
         double off = height - base - floor;
         if (!climbing) {
-            if (Math.abs(off) > 1.2) { climbing = true; stillSince = ms; }
-            else base += off * dt / 60;
+            if (Math.abs(off) > 1.2 && ms - steppedAt < 2500) { climbing = true; stillSince = ms; }
+            else base += off * dt / 15;
         } else {
             floor += off;
             if (Math.abs(height - slow) > 0.25) stillSince = ms;

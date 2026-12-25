@@ -534,4 +534,38 @@ public class MapperTest {
         for (String l : new String[]{"", "S", "S\tx\t1\t1", "E\t1\t1\t0\t0\t5\t!!", "M\t1\t1", "W", "D\t1\tWi-Fi\taa\t-40", "Q\t9", "E\t1\t1\t0\t0\t5\tAAAA"}) m.line(l);
         assertEquals(0, m.picture(true).steps);
     }
+
+    @Test public void airPressureCannotSinkAWalkTheCameraCanSee() {
+        Mapper m = new Mapper();
+        long ms = 0;
+        m.line(Mapper.floor(ms, -1.3)); // before the camera has found its place
+        for (int i = 0; i < 200; i++) {
+            ms += 100;
+            m.line(Mapper.camera(ms, i * 0.05f, 0, 0.2f));
+            m.line(Mapper.floor(ms, -1.3 - i * 0.07)); // the phone being squeezed: fourteen metres "down"
+        }
+        for (float z : heights(m.picture(true).path)) assertEquals(0, z, 0.01);
+
+        for (int i = 0; i < 100; i++) { // up the stairs, as the camera sees it
+            ms += 100;
+            m.line(Mapper.camera(ms, 10 + i * 0.05f, 0, 0.2f + i * 0.03f));
+        }
+        float[] up = heights(m.picture(true).path);
+        assertEquals(3, up[up.length - 1], 1.01);
+    }
+
+    @Test public void withoutTheCameraAirPressureStillSaysWhichFloor() {
+        Mapper m = new Mapper();
+        m.line(Mapper.step(500, 0, 0.7));
+        m.line(Mapper.floor(1000, 2.8));
+        m.line(Mapper.step(1500, 0, 0.7));
+        float[] z = heights(m.picture(true).path);
+        assertEquals(2.8f, z[z.length - 1], 0.01f);
+    }
+
+    private static float[] heights(float[] path) {
+        float[] z = new float[path.length / 3];
+        for (int i = 0; i < z.length; i++) z[i] = path[i * 3 + 2];
+        return z;
+    }
 }

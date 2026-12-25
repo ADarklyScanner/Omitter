@@ -105,6 +105,8 @@ final class Mapper {
     private final List<Float> heights = new ArrayList<>(); // of the floor, at each step
     private final List<double[]> lately = new ArrayList<>(); // time, magnetic strength, its upward part
     private double floor, twist, firstHeading;
+    private double pressureSaid, eyeZero = Double.NaN; // the last height from air pressure, and the camera's height for floor 0
+    private boolean walked; // this walk has moved
     private double[] field;
     private int pings, walks = 1;
     private boolean pocket, starting;
@@ -155,7 +157,7 @@ final class Mapper {
         try {
             switch (p[0]) {
                 case "S": stepped(time(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])); break;
-                case "Z": floor = Double.parseDouble(p[2]); time(p[1]); break;
+                case "Z": pressed(time(p[1]), Double.parseDouble(p[2])); break;
                 case "P": pocket = p[2].equals("1"); glide = new Glide(); echoes = new Echoes(); time(p[1]); field = null; lately.clear(); break;
                 case "W": restart(p); break;
                 case "J": joined(Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])); break;
@@ -272,6 +274,9 @@ final class Mapper {
         eye.clear(); // a new walk is a new start for the camera too
         eyeKnown = false;
         floor = 0;
+        pressureSaid = 0;
+        eyeZero = Double.NaN;
+        walked = false;
         shift = clock + 60000;
         walks++;
         began.add(shift);
@@ -294,11 +299,18 @@ final class Mapper {
 
     private boolean seeing(long ms) { return eyeKnown && ms - eyeAt < 1000; }
 
+    /** Air pressure says the floor changed. It also moves when the phone is squeezed or warms, so the camera outranks it. */
+    private void pressed(long ms, double z) {
+        if (!seeing(ms)) floor += z - pressureSaid;
+        pressureSaid = z;
+    }
+
     private void seen(long ms, double x, double y, double z) {
         if (!eyeKnown) { eyeKnown = true; eyeX = x; eyeY = y; }
         if (!pace.isEmpty() && ms - pace.get(pace.size() - 1)[0] > 700) { // it was lost, and its heights start over
             pace.clear();
             began.add(ms);
+            eyeZero = Double.NaN;
             if (Math.hypot(x - eyeX, y - eyeY) > 1.5) { eyeX = x; eyeY = y; eye.clear(); }
         }
         pace.add(new double[]{ms, x, y});
@@ -306,11 +318,17 @@ final class Mapper {
         if (Breaks.guessing(pace, pace.size() - 1)) {
             eyeX = x; eyeY = y; eyeAt = -99999;
             eye.clear();
+            eyeZero = Double.NaN;
             return;
         }
         while (eyeFirst.size() < began.size()) eyeFirst.add(Double.NaN);
         if (Double.isNaN(eyeFirst.get(began.size() - 1))) eyeFirst.set(began.size() - 1, z);
         eyeAt = ms;
+        if (Double.isNaN(eyeZero)) {
+            if (!walked) floor = 0; // walls seen by the camera stand on 0, so the walk starts there too
+            eyeZero = z - floor;
+        }
+        if (Math.abs(z - eyeZero - floor) > 1) floor = z - eyeZero; // stairs, not just an arm going up and down
         eye.add(new double[]{ms, x, y, z});
         if (eye.size() > 60) eye.remove(0);
         double dx = x - eyeX, dy = y - eyeY, length = Math.hypot(dx, dy);
@@ -415,6 +433,7 @@ final class Mapper {
         if (n > 0) field = new double[]{strength / n, up / n};
         lately.removeIf(f -> f[0] < ms);
         if (camera) laps.sure(heading, length, field); else laps.step(heading, length, field, pocket);
+        walked = true;
         heights.add((float) floor);
         times.add(Math.max(ms, times.get(times.size() - 1)));
     }
