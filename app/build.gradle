@@ -4,6 +4,7 @@ android {
     compileSdk 35
     // fail the build if something too new for the oldest supported phone slips in
     lint { checkOnly 'NewApi', 'InlinedApi'; abortOnError true; textReport true }
+    testOptions { unitTests.all { testLogging { showStandardStreams = true } } }
     signingConfigs {
         // the key is a secret of the repository; without it only test builds can be made
         release {
@@ -28,6 +29,6 @@ android {
     }
 }
 dependencies {
-    implementation project(':map')
+    implementation 'com.google.ar:core:1.52.0'
     testImplementation 'junit:junit:4.13.2'
 }

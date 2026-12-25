@@ -12,6 +12,8 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 
+import site.referralmarket.fieldplay.R;
+
 /** Keeps the phone awake for as long as a walk lasts. */
 public class WalkService extends Service {
     static final String STOP = "site.referralmarket.liminalmap.STOP";

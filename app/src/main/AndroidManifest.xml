@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" /> <!-- only to reach the radio driver on this phone -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -21,6 +22,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.ar" android:required="false" />
+    <!-- for the distance to the second phone, straight between the two -->
+    <uses-feature android:name="android.hardware.wifi.aware" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi.rtt" android:required="false" />
     <!-- no backup: logs, nearby addresses and sound clips stay on this phone -->
     <application android:allowBackup="false" android:label="Omitter" android:theme="@style/Teal" android:icon="@drawable/icon">
         <activity android:name=".MainActivity" android:exported="true"
@@ -45,5 +50,17 @@
             android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".KeepService" android:exported="false" android:stopWithTask="true"
             android:foregroundServiceType="connectedDevice|microphone|location" />
+        <!-- the map -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <activity android:name="site.referralmarket.liminalmap.MainActivity" android:exported="false" android:launchMode="singleTop" android:theme="@style/Night" android:label="Omitter map"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|fontScale|density|locale|layoutDirection|colorMode" />
+        <activity android:name="site.referralmarket.liminalmap.CloseLook" android:exported="false" android:theme="@style/Night" android:label="Close look" android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|fontScale|density|locale|layoutDirection|colorMode" />
+        <activity android:name="site.referralmarket.liminalmap.PairScreen" android:exported="false" android:theme="@style/Night" android:label="Sync another device" android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|fontScale|density|locale|layoutDirection|colorMode" />
+        <provider android:name="site.referralmarket.liminalmap.ShareFile" android:authorities="${applicationId}.map"
+            android:exported="false" android:grantUriPermissions="true" />
+        <service android:name="site.referralmarket.liminalmap.WalkService" android:exported="false" android:foregroundServiceType="connectedDevice|microphone|location" />
     </application>
 </manifest>
