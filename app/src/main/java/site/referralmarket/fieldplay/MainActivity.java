@@ -481,7 +481,9 @@ public class MainActivity extends Activity implements Walks.Home {
         }, handler);
         Walks.home = this;
         refresh.run();
-        if (state == null && !asked) handler.post(() -> openMap(new Intent())); // the map is where the app starts
+        beenToMap = state != null && state.getBoolean("opened");
+        // the map is where the app starts; if the screen is rebuilt before it got there, ask again
+        if (!beenToMap && !asked) handler.post(() -> openMap(new Intent()));
     }
 
     private SharedPreferences settings() { return getSharedPreferences("app", MODE_PRIVATE); }
@@ -497,8 +499,15 @@ public class MainActivity extends Activity implements Walks.Home {
         handler.postDelayed(() -> { if (inside && !shown && !keep && !Walks.walking()) stopEverything(); }, 700);
     }
 
+    private boolean beenToMap; // the map has been opened at least once
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("opened", beenToMap);
+    }
+
     private void openMap(Intent map) {
-        inside = true;
+        inside = beenToMap = true;
         startActivity(map.setClass(this, site.referralmarket.liminalmap.MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
