@@ -17,8 +17,8 @@ import java.util.Locale;
  * Between them: "c name" the chirp the walker is using ("c -" for none), "ok cm" it has the distance, from the
  * walker; "d n" samples from the walker's chirp to its own, "q magnetic sound" its readings, from the other.
  */
-final class Pairing {
-    static Pairing current;
+public final class Pairing {
+    public static Pairing current;
 
     final boolean stays;
     private final Context context;
