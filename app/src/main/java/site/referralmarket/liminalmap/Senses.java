@@ -73,10 +73,11 @@ final class Senses implements SensorEventListener {
     private final float[][] lately = new float[2][];
     private long magneticAt, humFrom;
 
-    private double height, base = Double.NaN, floor, saidFloor, slow;
-    private long pressureAt, stillSince, steppedAt = Long.MIN_VALUE / 2;
+    private final Storey storey = new Storey();
+    private double saidFloor;
+    private long airAt;
+    private long steppedAt = Long.MIN_VALUE / 2;
     private int taken; // steps so far
-    private boolean climbing;
 
     private long cellAt;
     private int scans, answers;
@@ -302,6 +303,7 @@ final class Senses implements SensorEventListener {
                 if (!turned) break;
                 double up = turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2];
                 walker.accel(ms, up);
+                storey.push(ms, up - 9.81);
                 if (walker.moving(ms)) movedAt = SystemClock.elapsedRealtime();
                 if (walker.swinging()) turnedAt = SystemClock.elapsedRealtime();
                 shake(ms, turn[0] * v[0] + turn[1] * v[1] + turn[2] * v[2], turn[3] * v[0] + turn[4] * v[1] + turn[5] * v[2], up);
@@ -382,26 +384,15 @@ final class Senses implements SensorEventListener {
         magneticAt = ms;
     }
 
-    /** Only a real change of floor counts; doors, weather and a squeeze of the phone move the pressure too. So it takes steps. */
+    /** Only a real change of floor counts; doors, weather and a squeeze of the phone move the pressure too. */
     private void pressure(long ms, float hpa) {
         double h = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, hpa);
-        double dt = pressureAt == 0 ? 0 : Math.min(1, (ms - pressureAt) / 1000.0);
-        pressureAt = ms;
-        if (Double.isNaN(base)) { base = height = slow = h; return; }
-        height += (h - height) * dt / 1.5;
-        slow += (height - slow) * dt / 3;
-        // until a few steps are taken, a rise is the phone being picked up, not a floor
-        if (taken < Mapper.SETTLING) { base = height - floor; slow = height; climbing = false; return; }
-        double off = height - base - floor;
-        if (!climbing) {
-            if (Math.abs(off) > 1.2 && ms - steppedAt < 2500) { climbing = true; stillSince = ms; }
-            else base += off * dt / 15;
-        } else {
-            floor += off;
-            if (Math.abs(height - slow) > 0.25) stillSince = ms;
-            if (ms - stillSince > 4000) climbing = false;
+        double floor = storey.add(ms, h, taken >= Mapper.SETTLING, ms - steppedAt < 2500);
+        if (ms - airAt >= 1000) { // kept as it came, for looking into later
+            airAt = ms;
+            listener.line(String.format(java.util.Locale.US, "B\t%d\tair\t%.2f", ms - started, h));
         }
-        if (Math.abs(floor - saidFloor) > 0.15) { saidFloor = floor; listener.line(Mapper.floor(ms - started, floor)); }
+        if (Math.abs(floor - saidFloor) > 0.15) { saidFloor = floor; listener.line(Mapper.floor(ms - started, floor, storey.lifted())); }
     }
 
     private final Runnable poll = new Runnable() {

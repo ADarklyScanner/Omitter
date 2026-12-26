@@ -125,6 +125,7 @@ final class Mapper {
     private final List<double[]> lately = new ArrayList<>(); // time, magnetic strength, its upward part
     private double floor, twist, firstHeading;
     private double pressureSaid, eyeZero = Double.NaN; // the last height from air pressure, and the camera's height for floor 0
+    private boolean lifted; // a lift was ridden, so air pressure says which floor this is
     static final int SETTLING = 4; // footsteps into a walk before a change of height can be a change of floor
     private int footed; // footsteps felt so far in this walk
     private long footAt = -99999;
@@ -174,7 +175,9 @@ final class Mapper {
     }
 
     static String step(long ms, double heading, double length) { return String.format(Locale.US, "S\t%d\t%.4f\t%.3f", ms, heading, length); }
-    static String floor(long ms, double z) { return String.format(Locale.US, "Z\t%d\t%.2f", ms, z); }
+    static String floor(long ms, double z) { return floor(ms, z, false); }
+    /** lift: one has been ridden on this walk, so the camera's idea of height is no longer worth anything. */
+    static String floor(long ms, double z, boolean lift) { return String.format(Locale.US, "Z\t%d\t%.2f%s", ms, z, lift ? "\tL" : ""); }
     static String pocket(long ms, boolean in) { return "P\t" + ms + "\t" + (in ? 1 : 0); }
     static String again() { return "W"; }
 
@@ -259,7 +262,7 @@ final class Mapper {
                     stepped(at, Double.parseDouble(p[2]), Double.parseDouble(p[3]));
                     break;
                 }
-                case "Z": pressed(time(p[1]), Double.parseDouble(p[2])); break;
+                case "Z": pressed(time(p[1]), Double.parseDouble(p[2]), p.length > 3 && p[3].equals("L")); break;
                 case "P": pocket = p[2].equals("1"); glide = new Glide(); echoes = new Echoes(); time(p[1]); field = null; lately.clear(); break;
                 case "W": restart(p); break;
                 case "J": joined(Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])); break;
@@ -403,6 +406,7 @@ final class Mapper {
         recent.clear();
         floor = 0;
         pressureSaid = 0;
+        lifted = false;
         eyeZero = Double.NaN;
         walked = false;
         footed = 0;
@@ -430,8 +434,11 @@ final class Mapper {
     private boolean seeing(long ms) { return eyeKnown && ms - eyeAt < 1000; }
 
     /** Air pressure says the floor changed. It also moves when the phone is squeezed or warms, so the camera outranks it. */
-    private void pressed(long ms, double z) {
-        if (!seeing(ms)) floor += z - pressureSaid;
+    private void pressed(long ms, double z, boolean lift) {
+        lifted |= lift;
+        // in a lift the camera moves along with the walls, and afterwards it has been seen to climb on its own
+        if (lifted) floor = z;
+        else if (!seeing(ms)) floor += z - pressureSaid;
         pressureSaid = z;
     }
 
@@ -462,7 +469,10 @@ final class Mapper {
         boolean afoot = footed >= SETTLING && ms - footAt < 3000;
         if (!afoot && !Double.isNaN(lastZ) && Math.abs(z - lastZ) < 0.5) eyeZero += z - lastZ;
         lastZ = z;
-        if (Math.abs(z - eyeZero - floor) > 1) floor = z - eyeZero; // stairs, not just an arm going up and down
+        if (Math.abs(z - eyeZero - floor) > 1) { // stairs, not just an arm going up and down
+            if (lifted) eyeZero = z - floor; // the camera is put right
+            else floor = z - eyeZero;
+        }
         eye.add(new double[]{ms, x, y, z});
         if (eye.size() > 60) eye.remove(0);
         double dx = x - eyeX, dy = y - eyeY, length = Math.hypot(dx, dy);
