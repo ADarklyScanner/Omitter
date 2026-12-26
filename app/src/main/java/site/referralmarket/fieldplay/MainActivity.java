@@ -83,7 +83,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private static final int CLOSE_BY = -55; // dBm
     private final Tally tally = new Tally(); // one line of readings a minute
     private int newBluetooth, newWifi;
-    private Button watchButton, allButton, devicesButton, markButton, bandButton, radioButton;
+    private Button watchButton, allButton, devicesButton, suggestButton, markButton, bandButton, radioButton;
     private Switch cameraSwitch, pictureSwitch;
     private LogStore log;
     private History history;
@@ -311,6 +311,10 @@ public class MainActivity extends Activity implements Walks.Home {
             if (hunting != null) huntSample();
             if (turn % 10 == 0) { paintExtras(); updateService(); }
             if (turn % 300 == 299) saveHistory();
+            if (watcher.running() && turn % 300 == 150) {
+                long now = SystemClock.elapsedRealtime();
+                history.where(watcher.found.values(), now, watcher.motion.going(now));
+            }
             if (turn % 10 == 0) { guardTests(); autoNext(); }
             if (Walks.walking()) takeTurns();
             if (turn % 10 == 0 && watcher.running() && Walks.walking() && !quieted) {
@@ -360,6 +364,9 @@ public class MainActivity extends Activity implements Walks.Home {
                 + offNotes()
                 + (notAllowed.isEmpty() ? "" : "\nNot allowed: " + notAllowed) : "Not watching");
         put(devicesButton, "Devices heard: " + watcher.found.size());
+        int yours = devices.suggested().size();
+        suggestButton.setVisibility(yours > 0 ? View.VISIBLE : View.GONE);
+        if (yours > 0) put(suggestButton, yours == 1 ? "1 goes where you go. Yours?" : yours + " go where you go. Yours?");
     }
 
     /** Things that come and go: what is running, and hardware that is plugged in. */
@@ -805,6 +812,8 @@ public class MainActivity extends Activity implements Walks.Home {
         scan.setOnClickListener(v -> fullScan());
         root.addView(scan, wide());
         devicesButton = button(root, "Devices heard: 0", () -> devices.showAll());
+        suggestButton = button(root, "", () -> devices.suggest()); // there only when there is something to suggest
+        suggestButton.setVisibility(View.GONE);
         button(root, "Warmer / colder finder", () -> devices.chooseSeek());
         button(root, "Sync another device", () -> {
             if (Walks.walking()) { toast("Stop the walk first"); return; }
@@ -848,7 +857,7 @@ public class MainActivity extends Activity implements Walks.Home {
         button(root, "Play clips", this::showClips);
         button(root, "Forget known devices", () -> new AlertDialog.Builder(this)
                 .setTitle("Forget known devices?")
-                .setPositiveButton("Forget", (d, w) -> { known.clear(); toast("Forgotten"); })
+                .setPositiveButton("Forget", (d, w) -> { known.clear(); Tags.forget(this); toast("Forgotten"); })
                 .setNegativeButton("Cancel", null)
                 .show());
         button(root, "Forget device history", () -> new AlertDialog.Builder(this)
@@ -1377,7 +1386,8 @@ public class MainActivity extends Activity implements Walks.Home {
                 seekThen = seekSmooth;
                 seekCompared = now;
             }
-            String name = seeking.name.isEmpty() ? "Unnamed " + seeking.address : seeking.name;
+            String name = devices.called(seeking);
+            if (name.isEmpty()) name = "Unnamed " + seeking.address;
             boolean quiet = now - seeking.lastSeen > (seeking.kind.equals("Wi-Fi") ? 40000 : 8000);
             double closeness = Math.max(0, Math.min(1, (seekSmooth + 95) / 55));
             say(name + "\n" + (quiet ? "Lost it, go back a little" : Math.round(seekSmooth) + " dBm" + seekTrend), quiet ? 0 : closeness);

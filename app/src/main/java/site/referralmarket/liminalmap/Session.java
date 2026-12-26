@@ -140,8 +140,8 @@ final class Session {
                 "Hum\t" + String.format(java.util.Locale.US, "%.1f µT", p.humNow),
                 "Sound\t" + (pocket ? off : deaf ? none : Math.round(p.soundNow) + " dB"),
                 "Too high to hear\t" + (pocket ? off : deaf ? none : Math.round(p.highNow) + " dB"),
-                "Wi-Fi\t" + (p.wifiNow == 0 && !s.wifiTrouble.isEmpty() ? s.wifiTrouble : p.wifiNow == 0 ? "scanning" : p.wifiNow + (p.wifiNow == 1 ? " network" : " networks")),
-                "Bluetooth\t" + (p.bluetoothNow == 0 && !s.bluetoothTrouble.isEmpty() ? s.bluetoothTrouble : p.bluetoothNow == 0 ? "scanning" : p.bluetoothNow + (p.bluetoothNow == 1 ? " device" : " devices")),
+                "Wi-Fi\t" + (!s.wifiTrouble.isEmpty() && (p.wifiNow == 0 || !s.wifiTrouble.startsWith("waiting")) ? s.wifiTrouble : p.wifiNow == 0 ? "scanning" : p.wifiNow + (p.wifiNow == 1 ? " network" : " networks")),
+                "Bluetooth\t" + (!s.bluetoothTrouble.isEmpty() ? s.bluetoothTrouble : p.bluetoothNow == 0 ? "scanning" : p.bluetoothNow + (p.bluetoothNow == 1 ? " device" : " devices")),
                 "Cell\t" + (p.cellNow == 0 ? "no reading" : Math.round(p.cellNow) + " dBm")};
         Pairing two = Pairing.current;
         if (two != null && !two.stays) {
@@ -157,6 +157,7 @@ final class Session {
         if (pocket) return "In your pocket. Chirps are off, still mapping";
         if (s.waiting()) return s.eyeTrouble.isEmpty() ? "Starting the camera" : s.eyeTrouble;
         if (outputs) return "Standing still, so your outputs are on. Walk to carry on mapping";
+        if (picture.strengthNow > 100) return "A magnet is close, so the map's compass may be off. Move away from it";
         if (!s.trying().isEmpty()) return s.trying();
         if (deaf) return "Can't hear its own chirps. Is something covering the bottom edge?";
         if (s.usesCamera() && !s.seeing && !s.eyeTrouble.isEmpty()) return s.eyeTrouble + (s.astray ? "\nGo back to where you just were and look around slowly" : "");

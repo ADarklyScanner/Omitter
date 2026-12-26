@@ -17,6 +17,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import site.referralmarket.liminalmap.Tags;
+
 /** Every device ever heard, kept on the phone only. */
 final class History {
     private static final int LIMIT = 5000;
@@ -30,9 +32,16 @@ final class History {
     private final Map<String, Entry> entries = new HashMap<>();
     private final Set<String> firstTime = new HashSet<>(); // never heard before this run
     private boolean dirty;
+    private final Company company = new Company();
+    private final File companyFile;
+    private static final int CLOSE_BY = -75; // weaker than this is as likely the house next door
 
     History(Context context) {
         file = new File(context.getFilesDir(), "devices.tsv");
+        companyFile = new File(context.getFilesDir(), "company.tsv");
+        try (BufferedReader in = new BufferedReader(new FileReader(companyFile))) {
+            for (String line; (line = in.readLine()) != null; ) company.read(line);
+        } catch (IOException ignored) { } // none yet
         if (!file.exists()) return;
         try (BufferedReader in = new BufferedReader(new FileReader(file))) {
             for (String line; (line = in.readLine()) != null; ) {
@@ -68,8 +77,29 @@ final class History {
         return e == null ? "" : "first heard " + e.first + ", on " + e.days + (e.days == 1 ? " day" : " days");
     }
 
+    private static String with(Watcher.Device d) {
+        return d.kind + "|" + (Tags.distinctive(d.name) ? d.name : d.address); // many change address but keep a name
+    }
+
+    /** Notes where what is close by right now was heard. now: the clock the devices' times are on. */
+    void where(Iterable<Watcher.Device> found, long now, boolean riding) {
+        Set<String> networks = new HashSet<>();
+        for (Watcher.Device d : found) if (d.kind.equals("Wi-Fi") && now - d.lastSeen < 90_000) networks.add(d.address);
+        int place = riding ? -1 : company.place(networks);
+        for (Watcher.Device d : found) {
+            if (now - d.lastSeen > 90_000 || d.strength < CLOSE_BY) continue;
+            company.heard(with(d), place, riding);
+            dirty = true;
+        }
+    }
+
+    boolean goesWithYou(Watcher.Device d) { return company.goesWithYou(with(d)); }
+
     void save() {
         if (!dirty) return;
+        try (PrintWriter out = new PrintWriter(companyFile)) {
+            for (String line : company.lines()) out.println(line);
+        } catch (IOException ignored) { }
         List<Map.Entry<String, Entry>> all = new ArrayList<>(entries.entrySet());
         all.sort((a, b) -> b.getValue().last.compareTo(a.getValue().last));
         try (PrintWriter out = new PrintWriter(file)) {
@@ -82,5 +112,12 @@ final class History {
         } catch (IOException ignored) { }
     }
 
-    void clear() { entries.clear(); firstTime.clear(); dirty = false; file.delete(); }
+    void clear() {
+        entries.clear();
+        firstTime.clear();
+        company.clear();
+        dirty = false;
+        file.delete();
+        companyFile.delete();
+    }
 }

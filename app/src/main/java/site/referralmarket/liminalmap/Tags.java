@@ -15,7 +15,7 @@ public final class Tags {
     private static SharedPreferences kept(Context c) { return c.getSharedPreferences("labels", Context.MODE_PRIVATE); }
 
     /** A broadcast name that is its own, so it still counts after the address changes. Trackers never are. */
-    static boolean distinctive(String name) {
+    public static boolean distinctive(String name) {
         if (name == null || name.length() < 4) return false;
         String n = name.toLowerCase(java.util.Locale.US);
         return !n.contains("tile") && !n.contains("tag");

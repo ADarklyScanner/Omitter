@@ -27,11 +27,12 @@ import java.util.zip.ZipOutputStream;
 /** Everything the app has saved, as one file that can be put back after a reset or on another phone. */
 final class Backup {
     private static final String MARK = "liminal.txt", /* its first name, so older exports still open */ SETTINGS = "settings.tsv", INCOMING = "incoming";
-    private static final String[] FILES = {"log.txt", "changes.tsv", "finds.tsv", "devices.tsv"};
+    private static final String[] FILES = {"log.txt", "changes.tsv", "finds.tsv", "devices.tsv", "company.tsv"};
+    private static final String LABELS = "labels/"; // your names for things
     private static final String[] FOLDERS = {"sessions", "moments", "moments-own", "clips", "minutes", "devices", "summaries"};
     private static final String MAPS = "maps", RECORDS = "records/" /* which map each session went with */, NAMES = "names/"; // maps are added to the ones already here, never put in their place
     // only names the app itself would write, so a file from elsewhere cannot put anything anywhere else
-    private static final Pattern FITS = Pattern.compile("(log\\.txt|(changes|finds|devices)\\.tsv"
+    private static final Pattern FITS = Pattern.compile("(log\\.txt|(changes|finds|devices|company)\\.tsv"
             + "|(sessions|moments|moments-own|minutes|devices)/\\d{1,19}\\.tsv|summaries/\\d{1,19}\\.txt|maps/\\d{1,19}\\.gz|clips/[0-9 .-]{1,40}\\.wav)");
     private static final long MOST = 1L << 30;
     /** Each setting and its kind: b yes or no, i number, s a set of words. */
@@ -54,6 +55,7 @@ final class Backup {
         }
         for (Map.Entry<String, ?> e : context.getSharedPreferences("names", Context.MODE_PRIVATE).getAll().entrySet()) settings.put(NAMES + e.getKey(), e.getValue());
         for (Map.Entry<String, ?> e : context.getSharedPreferences("records", Context.MODE_PRIVATE).getAll().entrySet()) settings.put(RECORDS + e.getKey(), e.getValue());
+        for (Map.Entry<String, ?> e : context.getSharedPreferences("labels", Context.MODE_PRIVATE).getAll().entrySet()) settings.put(LABELS + e.getKey(), e.getValue());
         pack(context.getFilesDir(), settings, out, version);
     }
 
@@ -74,6 +76,9 @@ final class Backup {
         SharedPreferences.Editor names = context.getSharedPreferences("names", Context.MODE_PRIVATE).edit();
         for (Map.Entry<String, Object> e : settings.entrySet()) if (e.getKey().startsWith(NAMES)) names.putString(name(e.getKey()), (String) e.getValue());
         names.commit();
+        SharedPreferences.Editor labels = context.getSharedPreferences("labels", Context.MODE_PRIVATE).edit();
+        for (Map.Entry<String, Object> e : settings.entrySet()) if (e.getKey().startsWith(LABELS)) labels.putString(name(e.getKey()), (String) e.getValue());
+        labels.commit();
         SharedPreferences.Editor links = context.getSharedPreferences("records", Context.MODE_PRIVATE).edit().clear();
         for (Map.Entry<String, Object> e : settings.entrySet()) if (e.getKey().startsWith(RECORDS)) links.putString(name(e.getKey()), (String) e.getValue());
         links.commit();
@@ -184,6 +189,7 @@ final class Backup {
             String[] p = line.split("\t", 2);
             if (p[0].matches("names/\\d{1,19}\\.gz") && p.length > 1) { settings.put(p[0], p[1]); continue; }
             if (p[0].matches("records/\\d{1,19}\\.tsv") && p.length > 1 && p[1].matches("\\d{1,19}\\.gz")) { settings.put(p[0], p[1]); continue; }
+            if (p[0].startsWith(LABELS) && p[0].length() < 300 && p.length > 1) { settings.put(p[0], p[1]); continue; }
             Character kind = KINDS.get(p[0]);
             if (kind == null) continue;
             if (kind == 's') {

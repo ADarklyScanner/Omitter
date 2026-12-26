@@ -606,7 +606,11 @@ public class MainActivity extends Activity {
         }).show();
     }
 
-    private static String call(Mapper.Device d) { return d.name.isEmpty() ? "Unnamed " + d.address : d.name; }
+    private String call(Mapper.Device d) {
+        String yours = Tags.label(this, d.kind, d.address, d.name);
+        if (!yours.isEmpty()) return yours;
+        return d.name.isEmpty() ? "Unnamed " + d.address : d.name;
+    }
 
     /** Everything saved, in one list: the maps, and the timelines that went with no map. */
     private void maps() {
