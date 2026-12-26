@@ -30,8 +30,13 @@ final class Rules {
         return name.replace("-Uncalibrated", " (raw, uncorrected)").replaceAll("\\s*(Non-)?[Ww]ake-?up\\s*$", "").trim();
     }
 
+    /** What this phone's own check found: for each reading, the outputs that move it, as bits. */
+    static final Map<String, Integer> measured = new HashMap<>();
+
     /** True when the outputs that were on could move this reading all by themselves. */
     static boolean self(String signal, int mask) {
+        if ((measured.getOrDefault(signal, 0) & mask) != 0) return true;
+        if (mask != 0 && signal.startsWith("Battery ")) return true; // whatever runs draws on it and warms it
         String s = signal.toLowerCase(Locale.US);
         boolean buzz = (mask & (1 << Config.VIBRATE)) != 0;
         boolean sound = (mask & (1 << Config.SPEAKER)) != 0;
@@ -50,6 +55,18 @@ final class Rules {
 
     /** At least 4 of 6, and at least 3 more than the blank trials. */
     static boolean convincing(int with, int blank) { return with >= 4 && with - blank >= 3; }
+
+    /** Whether one output on its own made the change, over that many runs with it and as many without. */
+    static boolean alone(int with, int blank, int runs) {
+        return runs > 0 && with - blank >= Math.max(3, (runs + 3) / 4) && Digest.chance(with, runs, blank, runs) < 0.01;
+    }
+
+    /** Enough runs to say: tried as often as planned, or already plain either way after half. */
+    static boolean settled(int with, int blank, int runs, int most) {
+        if (runs >= most) return true;
+        if (runs < most / 2) return false;
+        return with - blank <= 1 || Digest.chance(with, runs, blank, runs) < 0.001;
+    }
 
     /**
      * What a test showed, in one line. again is -1 when there was no second pass.

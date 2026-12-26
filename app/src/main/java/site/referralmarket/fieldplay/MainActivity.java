@@ -64,7 +64,9 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.Random;
 import java.util.List;
 import java.util.Locale;
@@ -295,6 +297,7 @@ public class MainActivity extends Activity implements Walks.Home {
         if (records.isEmpty()) { toast("Nothing recorded yet"); return; }
         String last = tally.end(); // the part of a minute that hasn't been written yet
         if (last != null) keepMinute(last);
+        if (watcher.running()) keepBeats(true);
         Saved.open(this, records.get(0));
     }
 
@@ -307,6 +310,8 @@ public class MainActivity extends Activity implements Walks.Home {
                 if (turn % 10 == 0) put(reading, g.name + ": " + Rules.number(g.value) + " " + g.unit);
             }
             if (watcher.running()) recorder.tick();
+            if (watcher.running()) listenForBeat();
+            if (watcher.running() && turn % 3000 == 2999) keepBeats(false);
             if (watcher.running() && turn % 10 == 0) gather();
             if (hunting != null) huntSample();
             if (turn % 10 == 0) { paintExtras(); updateService(); }
@@ -326,6 +331,89 @@ public class MainActivity extends Activity implements Walks.Home {
             handler.postDelayed(this, 100);
         }
     };
+
+    private final Rhythm beat = new Rhythm();
+    private final Set<String> beatsKept = new HashSet<>();
+
+    /** While something pulses, every reading is watched for keeping time with it. */
+    private void listenForBeat() {
+        long period = engine.period();
+        boolean checking = sweep.checking();
+        if (period == 0 || !checking && (finder.running() || sweep.running() || hunting != null)) return;
+        long since = engine.since();
+        String outputs = engine.current().names();
+        for (int i = 0; i < watcher.signals.size(); i++) {
+            Watcher.Signal g = watcher.signals.get(i);
+            if (!g.seen || !g.off.isEmpty()) continue;
+            float value = i == Watcher.MOVE || i == Watcher.TURN ? g.swung() : g.value; // a buzz shows in the shaking
+            if (checking) sweep.sample(g, period, since, value);
+            else beat.add(g.name, g.unit, g.floor, outputs, period, since, value);
+        }
+    }
+
+    /** Puts what kept time on the record. all: again with the latest figures, otherwise only what is new. */
+    private void keepBeats(boolean all) {
+        for (Rhythm.Found f : beat.found()) {
+            if (beatsKept.add(f.outputs + "|" + f.reading) || all) timeline.add(Timeline.INFO, 0, f.line());
+        }
+    }
+
+    /** Each output alone, to learn which of this phone's own readings it moves. */
+    private void checkPhone() {
+        if (Walks.walking()) { toast("Stop the walk first"); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("Check this phone")
+                .setMessage("Runs each output alone and notes which of the phone's own readings it moves, so they are not "
+                        + "taken for something in the room. Put the phone on a table and leave it. About 4 minutes.")
+                .setPositiveButton("Start", (d, w) -> {
+                    if (!watcher.running()) startWatching();
+                    if (riding()) return;
+                    stopAll();
+                    sweep.check(mode -> {
+                        if (mode == Config.COIL) return engine.plugged() != null;
+                        if (mode == Config.VIBRATE) return engine.hasVibrator();
+                        if (mode == Config.TORCH) return !eye.running()
+                                && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH);
+                        if (mode == Config.HOTSPOT) return granted(Build.VERSION.SDK_INT >= 33
+                                ? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION);
+                        return true;
+                    }, this::checked);
+                    keepScreenOn();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void checked(Map<Integer, Set<String>> moves) {
+        boolean noHotspot = engine.hotspotFailed();
+        stopAll();
+        SharedPreferences kept = getSharedPreferences("self", MODE_PRIVATE);
+        Map<String, Integer> found = new HashMap<>(Rules.measured);
+        StringBuilder report = new StringBuilder();
+        for (Map.Entry<Integer, Set<String>> e : moves.entrySet()) {
+            int bit = 1 << e.getKey();
+            for (Map.Entry<String, Integer> was : found.entrySet()) was.setValue(was.getValue() & ~bit);
+            for (String reading : e.getValue()) found.put(reading, (found.containsKey(reading) ? found.get(reading) : 0) | bit);
+            report.append(Config.NAMES[e.getKey()]).append(": ")
+                    .append(e.getValue().isEmpty() ? "moves no reading here" : "moves " + String.join(", ", e.getValue()));
+            if (e.getKey() == Config.HOTSPOT && noHotspot) report.append(" (it would not start)");
+            if ((e.getKey() == Config.SPEAKER) && !e.getValue().contains("Sound level")
+                    && granted(Manifest.permission.RECORD_AUDIO)) report.append(". The microphone did not hear it, check the volume");
+            if (e.getKey() == Config.VIBRATE && !e.getValue().contains("Movement")) report.append(". The motion sensor did not feel it");
+            report.append('\n');
+        }
+        SharedPreferences.Editor edit = kept.edit().clear();
+        for (Map.Entry<String, Integer> e : found.entrySet()) if (e.getValue() != 0) edit.putInt(e.getKey(), e.getValue());
+        edit.apply();
+        Rules.measured.clear();
+        Rules.measured.putAll(found);
+        String said = report.toString().trim();
+        save("Checked this phone\n" + said);
+        timeline.add(Timeline.INFO, 0, "Checked this phone. " + said.replace("\n", "; "));
+        keepScreenOn();
+        new AlertDialog.Builder(this).setTitle("This phone").setMessage(said.isEmpty() ? "Nothing could be tried." : said)
+                .setPositiveButton("OK", null).show();
+    }
 
     private static void put(TextView view, String text) {
         if (!text.contentEquals(view.getText())) view.setText(text);
@@ -503,6 +591,10 @@ public class MainActivity extends Activity implements Walks.Home {
         log.watchForCrashes(version());
         boolean crashed = log.collectCrash();
         history = new History(this);
+        Rules.measured.clear();
+        for (Map.Entry<String, ?> e : getSharedPreferences("self", MODE_PRIVATE).getAll().entrySet()) {
+            if (e.getValue() instanceof Integer) Rules.measured.put(e.getKey(), (Integer) e.getValue());
+        }
         clips = new Clips(this);
         timeline = new Timeline(this);
         keep = settings().getBoolean("keep", false);
@@ -635,6 +727,7 @@ public class MainActivity extends Activity implements Walks.Home {
         recorder.flush();
         String last = tally.end();
         if (last != null) keepMinute(last);
+        if (watcher.running()) keepBeats(true);
         timeline.end();
         watcher.stop();
         startedForWalk = false;
@@ -866,6 +959,7 @@ public class MainActivity extends Activity implements Walks.Home {
                 .setNegativeButton("Cancel", null)
                 .show());
         root.addView(Look.heading(this, "This phone"));
+        button(root, "Check this phone", this::checkPhone);
         button(root, "Coil how-to", this::showHowTo);
         if (Build.VERSION.SDK_INT >= 33) button(root, "Add Full scan to quick settings", () ->
                 getSystemService(StatusBarManager.class).requestAddTileService(
@@ -1245,6 +1339,8 @@ public class MainActivity extends Activity implements Walks.Home {
         sessionChanges = 0;
         latest = "";
         newBluetooth = newWifi = 0;
+        beat.clear();
+        beatsKept.clear();
         watcher.start();
         watchStarted = SystemClock.elapsedRealtime();
         int kept = timeline.list().length;
@@ -1306,9 +1402,9 @@ public class MainActivity extends Activity implements Walks.Home {
         else if (moved) what += " " + Digest.MOVED;
         long moment = recorder.mark(g.name, own); // kept either way, so a wrong guess can be looked at
         if (!own && !moved && !riding) clips.trigger(moment);
-        if (!own && !moved && !riding && !finder.running()) Walks.change(moment, what);
-        if (finder.running()) { // on the record, but not one more thing to test
-            what += "\nDuring a test: " + finder.step();
+        if (!own && !moved && !riding && !finder.running() && !sweep.checking()) Walks.change(moment, what);
+        if (finder.running() || sweep.checking()) { // on the record, but not one more thing to test
+            what += "\nDuring a test: " + (finder.running() ? finder.step() : "checking this phone");
             timeline.add(Timeline.CHANGE, moment, what);
             save(LogStore.time() + "  " + what.replace("\n", " | ") + " | running: " + suspect.describe());
             return;
@@ -1685,8 +1781,8 @@ public class MainActivity extends Activity implements Walks.Home {
                         + "\n\nThis runs it again and again, mixed with runs of nothing. "
                         + (change.signal == Finder.MANUAL
                         ? "Tap It happened each time you notice it, or the screen itself while it flashes. "
-                        + "About 6 minutes for a yes or no, 40 or more to narrow it down. "
-                        : "About 4 minutes for a yes or no, 20 or more to narrow it down. ")
+                        + "About 6 minutes for a yes or no, then up to 5 more for each output on its own. "
+                        : "About 4 minutes for a yes or no, then up to 7 more for each output on its own. ")
                         + "Leave the phone where it was.")
                 .setPositiveButton("Start", (d, w) -> {
                     if (Walks.walking()) { toast("Stop the walk first"); return; }

@@ -58,7 +58,7 @@ final class Engine {
     private boolean hotspotLive; // one has started since these settings were put on
     Consumer<String> started = name -> { }; // a hotspot came up, under this name
     private int hotspotRun;
-    private long nextAt;
+    private long nextAt, anchor;
 
     private final AdvertiseCallback advertiseCallback = new AdvertiseCallback() {
         @Override public void onStartFailure(int errorCode) {
@@ -128,9 +128,20 @@ final class Engine {
         }
         if (now.has(Config.HOTSPOT)) { hotspotWanted = true; hotspotTick.run(); }
         phaseOn = false;
-        nextAt = SystemClock.uptimeMillis();
+        nextAt = anchor = SystemClock.uptimeMillis();
         tick.run();
     }
+
+    /** One on and off of what is running, in ms; 0 when nothing is. */
+    long period() {
+        if (now.mask == 0) return 0;
+        if (now.mask == 1 << Config.HOTSPOT)
+            return hotspotLive ? Math.max(now.onMs, HOTSPOT_MIN_MS) + Math.max(now.offMs, HOTSPOT_MIN_MS) : 0;
+        return onTime() + offTime();
+    }
+
+    /** How long the current beat has been going. */
+    long since() { return SystemClock.uptimeMillis() - anchor; }
 
     void stop() {
         halt();

@@ -18,6 +18,7 @@ import android.os.Vibrator;
 
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
 
 /** What this particular phone says it can do. No names or addresses of anything nearby. */
 final class PhoneReport {
@@ -72,6 +73,12 @@ final class PhoneReport {
         b.append("\nFeatures\n");
         for (FeatureInfo f : c.getPackageManager().getSystemAvailableFeatures()) {
             if (f.name != null) b.append(f.name.replace("android.hardware.", "hw.")).append('\n');
+        }
+
+        Map<String, ?> own = c.getSharedPreferences("self", Context.MODE_PRIVATE).getAll();
+        if (!own.isEmpty()) {
+            b.append("\nReadings its own outputs move (reading: outputs, as bits)\n");
+            for (Map.Entry<String, ?> e : own.entrySet()) b.append(e.getKey()).append(": ").append(e.getValue()).append('\n');
         }
 
         b.append("\nPermissions\n");

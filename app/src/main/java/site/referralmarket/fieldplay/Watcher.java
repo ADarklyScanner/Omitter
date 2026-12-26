@@ -64,6 +64,14 @@ final class Watcher implements SensorEventListener {
         long first, last, quietUntil, changedAt;
         private float peak = Float.NaN; // the biggest jump since the recorder last looked
         float normal; // how much it usually wavers while the phone is doing what it is doing now
+        private float swing; // the widest it has strayed from usual since last asked
+
+        /** How hard it has been shaking, which a buzz changes even when the middle stays put. */
+        float swung() {
+            float s = swing;
+            swing = 0;
+            return s;
+        }
         String off = ""; // why there is nothing to read just now
 
         /** What is usual has changed, as on getting into a car, so what it reads now is the new start. */
@@ -93,6 +101,7 @@ final class Watcher implements SensorEventListener {
             float dt = Math.min(1f, (t - last) / 1000f);
             last = t;
             float off = Math.abs(x - mean);
+            swing = Math.max(swing, off);
             boolean ready = t - first > 4000 && off > threshold;
             if (off <= threshold) normal += (off - normal) * Math.min(1f, dt / 300f); // learned over minutes
             if (spike && x > mean && ready) {
@@ -153,6 +162,7 @@ final class Watcher implements SensorEventListener {
     private long startedAt;
     private int strongest = -200;
     private static final float MAGNET = 100; // µT; the earth's own field is under 70
+    private static final int SEARCH_MS = 30_000;
     private static final long WIFI_OLD_MS = 90_000; // Android may only look twice a minute, or less
     private long magnetSince, wifiFrom, wifiSeenAt;
     private boolean magnetClose;
@@ -516,13 +526,15 @@ final class Watcher implements SensorEventListener {
                 on(BT_STRENGTH);
             }
             if (Air.scanning() && !bluetoothOff) {
-                int lately = dark ? 30000 : 10000; // Android listens less often with the screen off
+                // as long as the gap between the app's own searches, which crowd out listening while they run,
+                // so that every count takes in exactly one search and they cannot make it rise and fall
+                int lately = SEARCH_MS;
                 devices.values().removeIf(when -> t - when > lately);
                 if (t - countFrom > lately) feed(BLUETOOTH, devices.size());
                 if (strongest > -200) { feed(BT_STRENGTH, strongest); strongest = -200; }
             }
             if (bluetooth != null && bluetooth.isEnabled() && allowed(Manifest.permission.BLUETOOTH_SCAN)
-                    && t - lastDiscovery > 30000) {
+                    && t - lastDiscovery >= SEARCH_MS) {
                 bluetooth.startDiscovery();
                 lastDiscovery = t;
             }

@@ -10,10 +10,12 @@ import java.util.function.Consumer;
 
 /**
  * Re-runs suspects against blank trials, in random order, to see which one really causes a change.
- * Then drops outputs that are not needed and tries different settings.
+ * Then tries each output on its own, many times over; drops outputs that are not needed only if none
+ * does it alone; and tries different settings.
  */
 final class Finder {
     static final int MANUAL = -1; // changes only the person can see or hear
+    private static final int ALONE = 20, ALONE_MANUAL = 10; // runs with one output, and as many without
     private static final int TRIALS = 6, QUIET_MS = 4000, LIVE_MS = 6000, MANUAL_LIVE_MS = 10000, GRACE_MS = 1500;
 
     private final Engine engine;
@@ -76,7 +78,7 @@ final class Finder {
             compare("Second pass", cause, (again, quiet) -> {
                 verdict = Rules.result(with, blank, again, quiet, TRIALS);
                 linked = Rules.convincing(again, quiet);
-                if (linked && !quick) trim(0); else finish(verdict);
+                if (linked && !quick) alone(0, new StringBuilder(), null, 0); else finish(verdict);
             });
         });
     }
@@ -84,6 +86,40 @@ final class Finder {
     void cancel() {
         running = false;
         handler.removeCallbacksAndMessages(null);
+    }
+
+    /** Each output by itself, with enough runs that a sometimes-effect shows. */
+    private void alone(int mode, StringBuilder did, Config best, int lead) {
+        if (mode == Config.NAMES.length) {
+            if (best == null) { // it takes more than one of them
+                if (Integer.bitCount(cause.mask) > 1) verdict += "\nNo output did it on its own";
+                trim(0);
+                return;
+            }
+            cause = best;
+            verdict += "\nOn its own: " + did;
+            vary(0);
+            return;
+        }
+        if (!cause.has(mode)) { alone(mode + 1, did, best, lead); return; }
+        Config only = cause.copy();
+        only.mask = 1 << mode;
+        int most = signal == MANUAL ? ALONE_MANUAL : ALONE;
+        List<Boolean> order = new ArrayList<>(); // in pairs, so that stopping early leaves the two sides even
+        for (int i = 0; i < most; i++) {
+            List<Boolean> pair = new ArrayList<>();
+            pair.add(true);
+            pair.add(false);
+            Collections.shuffle(pair);
+            order.addAll(pair);
+        }
+        trial(Config.NAMES[mode] + " alone", only, order, 0, new int[2], most, (with, blank, runs) -> {
+            boolean does = Rules.alone(with, blank, runs);
+            if (does) did.append(did.length() == 0 ? "" : ", ").append(Config.NAMES[mode])
+                    .append(" (").append(with).append(" of ").append(runs).append(", ").append(blank).append(" without)");
+            boolean stronger = does && (best == null || (with - blank) * 100 / runs > lead);
+            alone(mode + 1, did, stronger ? only : best, stronger ? (with - blank) * 100 / runs : lead);
+        });
     }
 
     /** Try removing each output; keep it out if the change still happens. */
@@ -116,20 +152,24 @@ final class Finder {
 
     private interface Result { void of(int with, int blank); }
 
+    private interface Counted { void of(int with, int blank, int runs); }
+
     private void compare(String label, Config config, Result result) {
         List<Boolean> order = new ArrayList<>();
         for (int i = 0; i < TRIALS; i++) { order.add(true); order.add(false); }
         Collections.shuffle(order);
-        trial(label, config, order, 0, new int[2], result);
+        trial(label, config, order, 0, new int[2], 0, (with, blank, runs) -> result.of(with, blank));
     }
 
-    private void trial(String label, Config config, List<Boolean> order, int index, int[] hits, Result result) {
+    /** most: above 0, the runs may stop as soon as the answer is plain. */
+    private void trial(String label, Config config, List<Boolean> order, int index, int[] hits, int most, Counted result) {
         if (!running) return;
-        if (index == order.size()) {
-            report.append('\n').append(label).append(": ").append(hits[0]).append('/').append(TRIALS)
-                    .append(" with it, ").append(hits[1]).append('/').append(TRIALS).append(" without")
+        int runs = index / 2;
+        if (index == order.size() || most > 0 && index % 2 == 0 && Rules.settled(hits[0], hits[1], runs, most)) {
+            report.append('\n').append(label).append(": ").append(hits[0]).append('/').append(runs)
+                    .append(" with it, ").append(hits[1]).append('/').append(runs).append(" without")
                     .append("\n  ").append(config.describe()).append('\n');
-            result.of(hits[0], hits[1]);
+            result.of(hits[0], hits[1], runs);
             return;
         }
         boolean live = order.get(index);
@@ -152,7 +192,7 @@ final class Finder {
                 handler.postDelayed(() -> {
                     if (hit) hits[live ? 0 : 1]++;
                     note.accept(which + ": " + (hit ? "changed" : "no change"));
-                    trial(label, config, order, index + 1, hits, result);
+                    trial(label, config, order, index + 1, hits, most, result);
                 }, signal == MANUAL ? GRACE_MS : 0);
             }, signal == MANUAL ? MANUAL_LIVE_MS : LIVE_MS);
         }, QUIET_MS);

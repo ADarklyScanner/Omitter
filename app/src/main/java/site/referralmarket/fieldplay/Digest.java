@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  */
 final class Digest {
     static final String LINKED = "Linked in this test", UNCLEAR = "Unclear", UNTESTED = "Not tested",
-            NO_LINK = "No link found", ONCE = "Did not happen again";
+            NO_LINK = "No link found", ONCE = "Did not happen again", IN_STEP = "In time with the outputs";
     static final String MOVED = "(the phone was moved)", OWN = "(probably the phone itself)", RIDING = "(while riding)";
     private static final int TOP = 5;
     private static final List<String> AIRWAVES = Arrays.asList("Bluetooth devices", "Wi-Fi networks", "Strongest Bluetooth",
@@ -116,6 +116,7 @@ final class Digest {
 
     long from, to;
     String about = "";
+    private final Map<String, Map<String, String>> beats = new LinkedHashMap<>(); // reading, then outputs: the latest line's measure
     Minutes minutes = new Minutes();
     final List<Jump> jumps = new ArrayList<>();
     final List<Finding> findings = new ArrayList<>(); // every reading, best first
@@ -124,7 +125,8 @@ final class Digest {
     int marks, own, moved, ridden, duringTests, clean, bluetooth, wifi, named, testedSets;
 
     private static final Pattern READING = Pattern.compile("^(.+?) (-?\\d+(?:\\.\\d+)?) to (-?\\d+(?:\\.\\d+)?)(?= |$)");
-    private static final Pattern PASS = Pattern.compile("^(First|Second) pass: (\\d+)/(\\d+) with it, (\\d+)/(\\d+) without$");
+    private static final Pattern PASS = Pattern.compile("^(First pass|Second pass|.+ alone): (\\d+)/(\\d+) with it, (\\d+)/(\\d+) without$");
+    private static final Pattern IN_TIME = Pattern.compile("^In time with (.+?): (.+?) by about (.+?) \\((\\d+) cycles of .+?\\)$");
     private static final Pattern MINUTE_OF_NEW = Pattern.compile("(\\d+) (Bluetooth|Wi-Fi)");
 
     /** sessionLines as the timeline writes them; minutes and devices may be empty, as for older recordings. */
@@ -170,6 +172,13 @@ final class Digest {
                     if (deviceLines.isEmpty()) d.heard(text);
                     break;
                 case Timeline.INFO:
+                    Matcher beat = IN_TIME.matcher(text);
+                    if (beat.find()) {
+                        Map<String, String> by = d.beats.get(beat.group(2));
+                        if (by == null) d.beats.put(beat.group(2), by = new LinkedHashMap<>());
+                        by.put(beat.group(1), "about " + beat.group(3) + ", over " + beat.group(4) + " cycles");
+                        break;
+                    }
                     if (d.about.isEmpty() && text.startsWith("Started watching. ")) d.about = text.substring("Started watching. ".length());
                     int refused = text.indexOf("Not allowed: ");
                     if (refused >= 0) problems.put("Not allowed: " + text.substring(refused + "Not allowed: ".length()), 1);
@@ -241,7 +250,8 @@ final class Digest {
         for (int i = 1; i < lines.length; i++) {
             Matcher m = PASS.matcher(lines[i].trim());
             if (!m.matches()) continue;
-            if (m.group(1).equals("First")) {
+            boolean alone = m.group(1).endsWith(" alone");
+            if (alone || m.group(1).equals("First pass")) {
                 String outputs = i + 1 < lines.length ? lines[i + 1].trim() : "";
                 int bracket = outputs.indexOf(" (");
                 if (bracket >= 0) outputs = outputs.substring(0, bracket);
@@ -250,8 +260,8 @@ final class Digest {
                 t = sets.get(outputs);
                 if (t == null) sets.put(outputs, t = new Tried());
                 t.outputs = outputs;
-                t.times++;
-                t.linked |= linked;
+                if (!alone || t.times == 0) t.times++;
+                t.linked |= alone ? Rules.alone(Integer.parseInt(m.group(2)), Integer.parseInt(m.group(4)), Integer.parseInt(m.group(3))) : linked;
                 t.own |= own;
             }
             if (t == null) continue;
@@ -314,6 +324,7 @@ final class Digest {
             list.add(j);
         }
         for (String reading : tests.keySet()) if (!byReading.containsKey(reading)) byReading.put(reading, new ArrayList<>());
+        for (String reading : beats.keySet()) if (!byReading.containsKey(reading)) byReading.put(reading, new ArrayList<>());
         for (Map.Entry<String, List<Jump>> e : byReading.entrySet()) {
             Finding f = new Finding();
             f.reading = e.getKey();
@@ -361,6 +372,19 @@ final class Digest {
                     if (quiet > 0) detail.append("\n").append(quiet).append(" of them with nothing being put out");
                 }
             }
+            Map<String, String> kept = beats.get(f.reading);
+            if (kept != null) {
+                boolean itself = true;
+                for (Map.Entry<String, String> by : kept.entrySet()) {
+                    detail.append(detail.length() > 0 ? "\n" : "").append("Kept time with ").append(by.getKey()).append(": ").append(by.getValue());
+                    itself &= Rules.self(f.reading, mask(by.getKey()));
+                }
+                if (itself) detail.append("\nThe phone can do this to itself");
+                else if (!f.label.equals(LINKED)) {
+                    f.label = IN_STEP;
+                    f.score = Math.max(f.score, 0) + 9;
+                }
+            }
             // radio and battery readings wander all day on their own, so untested they rank under the rest
             if (best == null && f.reading.startsWith("Battery ")) f.score = -1;
             else if (best == null && AIRWAVES.contains(f.reading)) f.score -= 2;
@@ -372,6 +396,15 @@ final class Digest {
             findings.add(f);
         }
         Collections.sort(findings, (a, b) -> a.score != b.score ? Double.compare(b.score, a.score) : a.reading.compareTo(b.reading));
+    }
+
+    /** Config's names for outputs, "a + b", back to bits. */
+    private static int mask(String names) {
+        int mask = 0;
+        for (String name : names.split(" \\+ ")) {
+            for (int i = 0; i < Config.NAMES.length; i++) if (Config.NAMES[i].equals(name)) mask |= 1 << i;
+        }
+        return mask;
     }
 
     List<Finding> top() {
@@ -413,7 +446,7 @@ final class Digest {
             b.append('\n').append(testedSets).append(" things were tested. With that many, a weak result can turn up by luck.\n");
         StringBuilder once = new StringBuilder();
         for (Finding f : findings) {
-            if (!f.label.equals(UNTESTED) || f.score > 0 || f.at.isEmpty() || f.reading.startsWith("Battery ") || AIRWAVES.contains(f.reading)) continue;
+            if (!f.label.equals(UNTESTED) || f.score > 0 || f.at.isEmpty() || beats.containsKey(f.reading) || f.reading.startsWith("Battery ") || AIRWAVES.contains(f.reading)) continue;
             once.append(once.length() == 0 ? "" : ", ").append(f.reading);
         }
         if (once.length() > 0) b.append("\nAlso changed, not tested: ").append(once).append('\n');
