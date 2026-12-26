@@ -25,6 +25,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
+import android.os.SystemClock;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -34,6 +35,9 @@ import java.util.UUID;
 /**
  * Short lines of text between two phones over Bluetooth, with no pairing and nothing over the internet. The phone
  * that stays put announces itself; the walking one finds it. Everything here happens on the screen's thread.
+ *
+ * Bluetooth can go on saying two phones are connected after the app on one of them has gone, so each says "h" every
+ * few seconds and "bye" when it closes, and the other goes back to looking when it hears no more.
  */
 @SuppressLint("MissingPermission") // asked for before a link is made
 final class Link {
@@ -54,7 +58,9 @@ final class Link {
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> waiting = new ArrayDeque<>();
-    private boolean open, busy, connected;
+    private boolean open, busy, connected, beats; // beats: the other one says "h", so its silence means something
+    private long heard;
+    private static final long BEAT = 3000, SILENT = 10000;
 
     private BluetoothGattServer server;
     private BluetoothLeAdvertiser advertiser;
@@ -85,10 +91,19 @@ final class Link {
     }
 
     void close() {
+        boolean tell = connected && open;
         open = false;
-        connected = false;
         waiting.clear();
         handler.removeCallbacksAndMessages(null);
+        if (tell) { busy = false; waiting.add("bye"); next(); } // and a moment for it to get there
+        connected = false;
+        if (tell) handler.postDelayed(this::shut, 300);
+        else shut();
+    }
+
+    private void shut() {
+        handler.removeCallbacks(unstick);
+        waiting.clear();
         try {
             if (advertiser != null) advertiser.stopAdvertising(announced);
             if (server != null) server.close();
@@ -146,7 +161,38 @@ final class Link {
         connected = now;
         busy = false;
         if (!now) waiting.clear();
+        handler.removeCallbacks(beat);
+        beats = false;
+        if (now) {
+            heard = SystemClock.elapsedRealtime();
+            handler.postDelayed(beat, BEAT);
+        }
         listener.connected(now);
+    }
+
+    private final Runnable beat = new Runnable() {
+        @Override public void run() {
+            if (!open || !connected) return;
+            if (beats && SystemClock.elapsedRealtime() - heard > SILENT) { lost(); return; }
+            send("h");
+            handler.postDelayed(this, BEAT);
+        }
+    };
+
+    private void got(String line) {
+        heard = SystemClock.elapsedRealtime();
+        if (line.equals("h")) beats = true;
+        else if (line.equals("bye")) lost();
+        else listener.line(line);
+    }
+
+    /** The other app has gone, whatever Bluetooth says. */
+    private void lost() {
+        if (!stays) { again(); return; }
+        try { if (server != null && other != null) server.cancelConnection(other); } catch (SecurityException ignored) { }
+        other = null;
+        is(false);
+        advertise();
     }
 
     // the phone that stays
@@ -205,7 +251,7 @@ final class Link {
             handler.post(() -> {
                 if (!open || server == null) return;
                 if (answer) server.sendResponse(device, id, BluetoothGatt.GATT_SUCCESS, 0, null);
-                if (IN.equals(c.getUuid()) && device.equals(other)) listener.line(line);
+                if (IN.equals(c.getUuid()) && device.equals(other)) got(line);
             });
         }
 
@@ -285,7 +331,7 @@ final class Link {
         @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
             byte[] value = c.getValue();
             String line = value == null ? "" : new String(value, StandardCharsets.UTF_8);
-            handler.post(() -> { if (open && g == gatt && connected) listener.line(line); });
+            handler.post(() -> { if (open && g == gatt && connected) got(line); });
         }
 
         @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) { handler.post(Link.this::sent); }
