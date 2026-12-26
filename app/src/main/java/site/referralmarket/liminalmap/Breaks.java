@@ -22,6 +22,17 @@ final class Breaks {
         return false;
     }
 
+    /**
+     * Where the walk carries on once the camera is back, given the spot it was last sure of, the spot it says now and
+     * what was walked by steps in between. A camera that came back turned, or still standing where it froze, has lost
+     * the ground that was walked, so the steps are believed over it.
+     */
+    static float[] resume(boolean turned, float[] last, float[] now, double walkedX, double walkedY) {
+        boolean froze = Math.hypot(now[0] - last[0], now[1] - last[1]) < 0.3 && Math.hypot(walkedX, walkedY) > 1;
+        if (!turned && !froze) return new float[]{now[0], now[1]};
+        return new float[]{(float) (last[0] + walkedX), (float) (last[1] + walkedY)};
+    }
+
     private static final long GAP = 700, LONG = 20000;
     private static final double FAR = 8;
 

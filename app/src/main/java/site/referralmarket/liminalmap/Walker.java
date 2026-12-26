@@ -104,10 +104,10 @@ final class Walker {
         if (!haveTurn || !pocket && turning > 1.3) { streak = 0; return; } // sweeping an arm around, not walking
         aim(ms);
         double length = Math.max(0.35, Math.min(0.95, (pocket ? 0.40 : 0.44) * Math.pow(size, 0.25)));
-        if (streak < 3) { // a single bump is not walking; three in a row are
+        if (streak < 2) { // a single bump is not walking; two in a row are, so a move of a few feet counts
             heldAt[streak] = ms;
             heldLength[streak++] = length;
-            if (streak == 3) for (int i = 0; i < 3; i++) listener.step(heldAt[i], heading, heldLength[i]);
+            if (streak == 2) for (int i = 0; i < 2; i++) listener.step(heldAt[i], heading, heldLength[i]);
             return;
         }
         listener.step(ms, heading, length);

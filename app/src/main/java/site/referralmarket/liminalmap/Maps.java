@@ -15,7 +15,6 @@ import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
@@ -56,48 +55,26 @@ final class Maps {
     }
 
     /**
-     * Makes one new map out of several and leaves them as they were. Any that can't be told to be the same place are
-     * left out and added to left. Null when no two of them belong together.
+     * Puts the walks that belong together into a new map and keeps the separate ones. why gets the reason
+     * for each file, as Merge says it. Null when nothing could be added to the cleanest one.
      */
-    static File merge(Context c, List<File> files, List<File> left) {
-        List<File> rest = new ArrayList<>(files);
-        rest.sort((a, b) -> Long.compare(b.length(), a.length())); // the fullest is the best one to lay the others on
-        while (rest.size() > 1) {
-            File first = rest.remove(0), part = new File(c.getCacheDir(), "merging.gz");
-            List<File> in = new ArrayList<>();
-            try {
-                Mapper.Picture whole = picture(first);
-                Map<File, Mapper.Picture> others = new HashMap<>();
-                for (File f : rest) others.put(f, picture(f));
-                List<Same> ways = new ArrayList<>();
-                for (File f : new ArrayList<>(rest)) {
-                    Same way = Same.find(whole, others.get(f));
-                    if (way.sure()) { in.add(f); ways.add(way); }
-                }
-                if (in.isEmpty()) { left.add(first); continue; }
-                try (Writer out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(part)), StandardCharsets.UTF_8)) {
-                    Lines.join(new FileInputStream(first), out, null);
-                    for (int i = 0; i < in.size(); i++) Lines.join(new FileInputStream(in.get(i)), out, ways.get(i));
-                }
-                File to = new File(folder(c), System.currentTimeMillis() + ".gz");
-                if (!part.renameTo(to)) return null;
-                rename(c, to, name(c, first) + " + " + in.size());
-                rest.removeAll(in);
-                left.addAll(rest);
-                return to;
-            } catch (IOException e) {
-                part.delete();
-                return null;
-            }
-        }
-        left.addAll(rest);
-        return null;
-    }
-
-    private static Mapper.Picture picture(File f) throws IOException {
-        Mapper m = new Mapper();
-        Lines.read(new FileInputStream(f), m::line);
-        return m.picture(true);
+    static File merge(Context c, List<File> files, int[] why) {
+        List<Merge.Source> walks = new ArrayList<>();
+        for (File f : files) walks.add(each -> {
+            try { Lines.read(new FileInputStream(f), each); } catch (IOException ignored) { }
+        });
+        Merge merge = Merge.of(walks);
+        System.arraycopy(merge.why, 0, why, 0, why.length);
+        if (!merge.made()) return null;
+        File part = new File(c.getCacheDir(), "merging.gz");
+        IOException[] failed = {null};
+        try (Writer out = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(part)), StandardCharsets.UTF_8)) {
+            merge.write(line -> { try { out.write(line + "\n"); } catch (IOException e) { failed[0] = e; } });
+        } catch (IOException e) { failed[0] = e; }
+        File to = new File(folder(c), System.currentTimeMillis() + ".gz");
+        if (failed[0] != null || !part.renameTo(to)) { part.delete(); return null; }
+        rename(c, to, name(c, files.get(merge.base)) + " + " + Math.max(1, merge.count() - 1));
+        return to;
     }
 
     /** Writes one more line at the end of a saved map. The old file stays unless the new one is whole. */

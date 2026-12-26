@@ -291,7 +291,7 @@ public class MapperTest {
     }
 
     /** A room with things standing in it, walked with the camera from a different start each time. */
-    private static Walk furnished(int room, int time) {
+    static Walk furnished(int room, int time) {
         double w = 3.6 + room % 3 * 0.8, d = 5 - room % 2 * 0.9;
         double[][] all = Arrays.copyOf(PretendHome.room(w, d, 2.5), 9);
         java.util.Random r = new java.util.Random(room);

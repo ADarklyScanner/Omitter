@@ -191,7 +191,14 @@ if plan_as('Picture'):
     check('3D model', plan_as('3D model (OBJ)') and b'o wall_1' in shared('obj')); back()
 else:
     print('floor plan: none offered, probably no walls on a virtual walk')
-tap('Saved'); check('merge', tap('Merge maps')); shot('16d-merge')
+tap('Saved')
+held = [t for t in phone.spots() if ' AM' in t[0] or ' PM' in t[0]]
+if held:
+    x, y = str((held[0][1] + held[0][3]) // 2), str((held[0][2] + held[0][4]) // 2)
+    adb('shell', 'input', 'swipe', x, y, x, y, '900'); time.sleep(2)
+    check('hold picks a save', says('1 picked', 5) and says('All', 5)); shot('16c-picked'); tap('Close')
+    tap('Saved')
+check('merge', tap('Merge maps')); shot('16d-merge')
 text = [t for t in phone.spots() if t[0] in ('Kitchen',) or ' AM' in t[0] or ' PM' in t[0]]
 for t in text[-2:]: adb('shell', 'input', 'tap', str((t[1] + t[3]) // 2), str((t[2] + t[4]) // 2)); time.sleep(1)
 tap('Merge', wait=6); check('does not guess at maps without walls', says('Not merged', 30)); shot('16e-not-merged'); tap('Close')

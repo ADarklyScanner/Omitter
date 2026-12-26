@@ -160,7 +160,7 @@ final class Session {
         if (picture.strengthNow > 100) return "A magnet is close, so the map's compass may be off. Move away from it";
         if (!s.trying().isEmpty()) return s.trying();
         if (deaf) return "Can't hear its own chirps. Is something covering the bottom edge?";
-        if (s.usesCamera() && !s.seeing && !s.eyeTrouble.isEmpty()) return s.eyeTrouble + (s.astray ? "\nGo back to where you just were and look around slowly" : "");
+        if (s.usesCamera() && !s.seeing && !s.eyeTrouble.isEmpty()) return s.eyeTrouble + "\nGoing by your steps for now";
         if (tilted) return "The magnetic sensor is off. Wave the phone in a figure 8";
         Mapper.Picture p = picture;
         if (p.steps == 0) return p.echoes < 20 ? "Point the bottom edge at the walls" : "Good. Now walk, and stop every few steps to point around";

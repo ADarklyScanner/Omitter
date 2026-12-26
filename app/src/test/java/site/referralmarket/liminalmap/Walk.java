@@ -83,7 +83,7 @@ final class Walk {
         }
     }
 
-    private double[] eye(double px, double py) {
+    double[] eye(double px, double py) {
         double dx = px - startX, dy = py - startY, c = Math.cos(turned), s = Math.sin(turned);
         return new double[]{dx * c - dy * s, dx * s + dy * c};
     }

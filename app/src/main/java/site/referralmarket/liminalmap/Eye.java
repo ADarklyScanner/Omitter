@@ -18,6 +18,7 @@ import com.google.ar.core.Frame;
 import com.google.ar.core.PointCloud;
 import com.google.ar.core.Pose;
 import com.google.ar.core.Session;
+import com.google.ar.core.TrackingFailureReason;
 import com.google.ar.core.TrackingState;
 import com.google.ar.core.exceptions.CameraNotAvailableException;
 import com.google.ar.core.exceptions.NotYetAvailableException;
@@ -53,6 +54,9 @@ final class Eye {
     private final Random random = new Random();
     private long pointsAt, lastDepth, lookedAt, darkSince;
     volatile boolean blind; // nothing but black for a few seconds: a cover left on, or a dark room
+    private int glow = 255; // how bright the last picture was
+    private long dimSince, litAt;
+    private boolean lit, pointless; // the flashlight is on; it was tried and showed nothing, so something is over it
 
     private void sight(Frame frame) {
         long now = SystemClock.elapsedRealtime();
@@ -64,12 +68,33 @@ final class Eye {
             long sum = 0;
             int n = 0;
             for (int i = 0; i < b.limit(); i += 997) { sum += b.get(i) & 255; n++; }
+            if (n > 0) glow = (int) (sum / n);
             if (n == 0 || sum / n >= 22) darkSince = 0; else if (darkSince == 0) darkSince = now;
             blind = darkSince != 0 && now - darkSince > 2500;
         } catch (NotYetAvailableException e) { // the next one will do
         }
     }
     Eye(Context context, Listener listener) { this.context = context; this.listener = listener; }
+
+    /** Turns the flashlight on in a room too dim to follow, and leaves it on for the walk. */
+    private void light(Session session, Config config, boolean dark) {
+        long now = SystemClock.elapsedRealtime();
+        if (!context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("torch", true)) return;
+        if (!lit) {
+            if (!dark && glow >= 40) { dimSince = 0; return; }
+            if (dimSince == 0) dimSince = now;
+            if (pointless || now - dimSince < 1200) return;
+        } else if (glow >= 8 || now - litAt < 6000) return; // still black with it on: a cover
+        try {
+            config.setFlashMode(lit ? Config.FlashMode.OFF : Config.FlashMode.TORCH);
+            session.configure(config);
+            pointless = lit;
+            lit = !lit;
+            litAt = now;
+        } catch (RuntimeException e) {
+            pointless = true; // no flashlight to be had here
+        }
+    }
 
     void start() {
         running = true;
@@ -118,6 +143,7 @@ final class Eye {
                 Camera camera = frame.getCamera();
                 sight(frame);
                 boolean sees = camera.getTrackingState() == TrackingState.TRACKING;
+                light(session, config, !sees && camera.getTrackingFailureReason() == TrackingFailureReason.INSUFFICIENT_LIGHT);
                 String trouble = sees ? "" : reason(camera);
                 if (saw == null || sees != saw || !trouble.equals(why)) { saw = sees; why = trouble; listener.state(sees, trouble); }
                 if (sees) look(frame, camera);

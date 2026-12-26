@@ -23,11 +23,14 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.util.SparseBooleanArray;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -626,7 +629,7 @@ public class MainActivity extends Activity {
     private void askCamera(Runnable then) {
         new AlertDialog.Builder(this).setTitle("Follow along by camera?")
                 .setMessage("This makes the map far more accurate, and the camera adds the shape of the room. No pictures are kept. "
-                        + "It uses more battery, and doesn't work in the dark or in a pocket, where steps and echoes take over.\n\n"
+                        + "It uses more battery, and turns the flashlight on in a dim room. In a pocket, or where it still can't see, steps and echoes take over.\n\n"
                         + "This application runs on Google Play Services for AR (ARCore), which is provided by Google and governed by the Google Privacy Policy.")
                 .setPositiveButton("Use the camera", (d, w) -> { saved.edit().putBoolean("camera", true).apply(); then.run(); })
                 .setNegativeButton("Without it", (d, w) -> { saved.edit().putBoolean("camera", false).apply(); then.run(); })
@@ -751,11 +754,13 @@ public class MainActivity extends Activity {
         when.sort((a, b) -> Long.compare(b[0], a[0]));
         List<String> names = new ArrayList<>();
         List<Runnable> does = new ArrayList<>();
+        List<Runnable> removes = new ArrayList<>(); // one for each saved thing, which are the first rows
         for (long[] w : when) {
             if (w[1] == 1) {
                 Saved.Record r = records.get((int) w[2]);
                 names.add(r.title + "\nNo map. " + r.detail);
                 does.add(() -> Saved.open(this, r));
+                removes.add(() -> Saved.delete(this, r));
                 continue;
             }
             File f = all.get((int) w[2]);
@@ -763,6 +768,7 @@ public class MainActivity extends Activity {
             for (Saved.Record r : records) if (f.getName().equals(r.map)) changes += r.changes;
             names.add(Maps.name(this, f) + (changes == 0 ? "" : "\n" + changes + (changes == 1 ? " change" : " changes")));
             does.add(() -> open(f));
+            removes.add(() -> { Saved.forget(this, f); Maps.delete(this, f); });
         }
         names.add("Example home (made up)");
         does.add(() -> { example = "example.map"; open(null); });
@@ -777,10 +783,58 @@ public class MainActivity extends Activity {
                     .setPositiveButton("Delete", (d, w) -> Saved.deleteAll(this))
                     .setNegativeButton("Cancel", null).show());
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Saved")
-                .setItems(names.toArray(new String[0]), (d, i) -> does.get(i).run());
-        if (showing != null) b.setNeutralButton("Change this one", (d, w) -> change());
-        b.setNegativeButton("Close", null).show();
+        ListView list = new ListView(this);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Saved").setView(list)
+                .setPositiveButton("Delete", null).setNegativeButton("Close", null);
+        if (showing != null) b.setNeutralButton("Change this one", null);
+        list.setAdapter(new ArrayAdapter<>(b.getContext(), android.R.layout.simple_list_item_1, names));
+        AlertDialog dialog = b.show();
+        Button delete = dialog.getButton(AlertDialog.BUTTON_POSITIVE), other = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+        delete.setVisibility(View.GONE);
+        if (other != null) other.setOnClickListener(v -> {
+            if (list.getChoiceMode() == ListView.CHOICE_MODE_MULTIPLE) {
+                for (int i = 0; i < removes.size(); i++) list.setItemChecked(i, true);
+                counted(dialog, delete, removes.size());
+            } else { dialog.dismiss(); change(); }
+        });
+        list.setOnItemClickListener((parent, v, i, id) -> {
+            if (list.getChoiceMode() == ListView.CHOICE_MODE_MULTIPLE) counted(dialog, delete, list.getCheckedItemCount());
+            else { dialog.dismiss(); does.get(i).run(); }
+        });
+        // holding one turns the list into ticks, with only what can be deleted in it
+        list.setOnItemLongClickListener((parent, v, i, id) -> {
+            if (list.getChoiceMode() == ListView.CHOICE_MODE_MULTIPLE || i >= removes.size()) return false;
+            list.setAdapter(new ArrayAdapter<>(b.getContext(), android.R.layout.simple_list_item_multiple_choice, names.subList(0, removes.size())));
+            list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+            list.setItemChecked(i, true);
+            list.setSelection(Math.max(0, i - 2));
+            delete.setVisibility(View.VISIBLE);
+            if (other != null) other.setText("All");
+            counted(dialog, delete, 1);
+            return true;
+        });
+        delete.setOnClickListener(v -> {
+            SparseBooleanArray ticked = list.getCheckedItemPositions();
+            List<Runnable> chosen = new ArrayList<>();
+            for (int i = 0; i < removes.size(); i++) if (ticked.get(i)) chosen.add(removes.get(i));
+            new AlertDialog.Builder(this).setTitle("Delete " + chosen.size() + "?")
+                    .setMessage("Maps go with their timelines. This can't be undone.")
+                    .setPositiveButton("Delete", (d, w) -> {
+                        for (Runnable one : chosen) one.run();
+                        dialog.dismiss();
+                        if (showing != null && !showing.exists()) {
+                            List<File> left = Maps.all(this);
+                            open(left.isEmpty() ? null : left.get(0));
+                        }
+                        maps();
+                    })
+                    .setNegativeButton("Cancel", null).show();
+        });
+    }
+
+    private void counted(AlertDialog dialog, Button delete, int n) {
+        dialog.setTitle(n + " picked");
+        delete.setEnabled(n > 0);
     }
 
     /** What was noticed while this map was walked, in order. */
@@ -809,23 +863,29 @@ public class MainActivity extends Activity {
                     if (chosen.size() < 2) { toast("Pick at least two"); return; }
                     AlertDialog busy = new AlertDialog.Builder(this).setMessage("Comparing the walls").setCancelable(false).show();
                     new Thread(() -> {
-                        List<File> left = new ArrayList<>();
+                        int[] why = new int[chosen.size()];
+                        java.util.Arrays.fill(why, Merge.NO_MATCH);
                         File made = null;
-                        try { made = Maps.merge(getApplicationContext(), chosen, left); } catch (RuntimeException | OutOfMemoryError ignored) { }
+                        try { made = Maps.merge(getApplicationContext(), chosen, why); } catch (RuntimeException | OutOfMemoryError ignored) { }
                         File got = made;
-                        handler.post(() -> { if (!isDestroyed()) { busy.dismiss(); merged(got, left); } });
+                        handler.post(() -> { if (!isDestroyed()) { busy.dismiss(); merged(got, chosen, why); } });
                     }).start();
                 }).show();
     }
 
-    private void merged(File made, List<File> left) {
+    private void merged(File made, List<File> chosen, int[] why) {
         StringBuilder names = new StringBuilder();
-        for (File f : left) names.append("\n").append(Maps.name(this, f));
+        boolean walls = false;
+        for (int i = 0; i < why.length; i++) {
+            if (why[i] == Merge.IN || made == null && why[i] == Merge.PARTLY) continue;
+            walls |= why[i] == Merge.NO_MATCH || why[i] == Merge.SHORT;
+            names.append("\n").append(Maps.name(this, chosen.get(i))).append(": ").append(Merge.said(why[i]));
+        }
         if (made != null && !walking()) open(made);
-        if (made != null && left.isEmpty()) { toast("Merged. The separate maps are still in Saved"); return; }
+        if (made != null && names.length() == 0) { toast("Merged. The separate maps are still in Saved"); return; }
         new AlertDialog.Builder(this).setTitle(made == null ? "Not merged" : "Left some out")
-                .setMessage((made == null ? "These don't match well enough to be sure they're the same place:" : "Merged the ones that match. These don't match well enough to be sure they're the same place:")
-                        + names + "\n\nIt goes by the walls, so it needs the camera on and about 100 ft of walking in each map.")
+                .setMessage((made == null ? "Nothing to add to the cleanest one:" : "Merged the rest. The separate maps are still in Saved.")
+                        + names + (walls ? "\n\nIt goes by the walls, so it needs the camera on and about 100 ft of walking in each map." : ""))
                 .setPositiveButton("Close", null).show();
     }
 
@@ -917,13 +977,19 @@ public class MainActivity extends Activity {
         String[] kinds = {"automatic", "silent only", "audible allowed"};
         new AlertDialog.Builder(this).setTitle("Options").setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
-                "Permissions", "Share floor plan or 3D model", "Test chirps at a wall"}, (d, i) -> {
+                "Permissions", "Share floor plan or 3D model", "Test chirps at a wall",
+                "Flashlight when dark: " + (saved.getBoolean("torch", true) ? "on" : "off")}, (d, i) -> {
             if (i == 5) { if (walking()) toast("Stop the walk first"); else testChirps(); }
             if (i == 4) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
             if (i == 0) howTo(null);
             if (i == 1) chirps();
             if (i == 2) askCamera(() -> { if (walking()) toast("Starts with the next walk"); });
             if (i == 3) settings();
+            if (i == 6) {
+                boolean on = !saved.getBoolean("torch", true);
+                saved.edit().putBoolean("torch", on).apply();
+                toast("Flashlight when dark is " + (on ? "on" : "off"));
+            }
         }).show();
     }
 

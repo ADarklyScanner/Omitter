@@ -104,7 +104,7 @@ final class Mapper {
     /** A whole ping, kept when the camera knows just where it was heard. */
     private static final class Chirped extends Spot { float[] loud; }
     /** What the camera saw of the room: x, y, z from that step for each point. */
-    private static final class Glimpse { int step; float[] at; long ms; }
+    private static final class Glimpse { int step, walk; float[] at; long ms; }
 
     private final List<Noticed> noticed = new ArrayList<>();
     final Laps laps = new Laps();
@@ -471,6 +471,7 @@ final class Mapper {
         String[] p = points.split(" ");
         Glimpse g = new Glimpse();
         g.step = laps.count();
+        g.walk = walks;
         g.ms = ms;
         g.at = new float[p.length / 3 * 3];
         double c = Math.cos(twist), s = Math.sin(twist);
@@ -875,6 +876,43 @@ final class Mapper {
         gave[2] = heights.get(Math.min(e.step, heights.size() - 1)) + (e.pocket ? POCKET : HAND + e.z * arm);
     }
 
+    /** Which walks looked at each bit of floor, and which of them saw something in each bit of the room. */
+    private static final class Agreed {
+        private static final double NEAR = 0.3, AREA = 1; // metres: as near as two walks line up, and as wide as one look
+        final Map<Long, Long> saw = new HashMap<>(), looked = new HashMap<>();
+
+        static long cell(double x, double y, double z, double wide) {
+            return (long) Math.floor(x / wide) << 42 ^ ((long) Math.floor(y / wide) & 0x1fffff) << 21 ^ (long) Math.floor(z / wide) & 0x1fffff;
+        }
+
+        /** Where three or more walks looked, what only one of them saw was a chair, a leg or a slip. */
+        boolean on(double x, double y, double z) {
+            if (Long.bitCount(looked.getOrDefault(cell(x, y, 0, AREA), 0L)) < 3) return true;
+            long by = 0;
+            for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++)
+                by |= saw.getOrDefault(cell(x + i * NEAR, y + j * NEAR, z + k * NEAR, NEAR), 0L);
+            return Long.bitCount(by) > 1;
+        }
+    }
+
+    /** Null until there are enough walks for them to outvote one. */
+    private Agreed agreed() {
+        if (walks < 3) return null;
+        Agreed all = new Agreed();
+        for (Glimpse g : glimpses) {
+            double[] at = laps.place(g.step);
+            double off = laps.turned(g.step), c = Math.cos(off), s = Math.sin(off), ground = heights.get(Math.min(g.step, heights.size() - 1));
+            long bit = 1L << (g.walk & 63);
+            for (int i = 0; i < g.at.length; i += 3) {
+                double x = at[0] + g.at[i] * c - g.at[i + 1] * s, y = at[1] + g.at[i] * s + g.at[i + 1] * c;
+                all.looked.merge(Agreed.cell(x, y, 0, Agreed.AREA), bit, (a, b) -> a | b);
+                double z = g.at[i + 2] + base[walkOf(g.ms)];
+                if (Math.abs(z - ground) >= 0.25) all.saw.merge(Agreed.cell(x, y, z, Agreed.NEAR), bit, (a, b) -> a | b); // the floor is everywhere
+            }
+        }
+        return all;
+    }
+
     /** The room as the camera saw it. A spot has to be seen more than once. */
     private float[] shape(Picture p) {
         int points = 0;
@@ -897,8 +935,10 @@ final class Mapper {
                 if (once.add(flat ? ~key : key)) (flat ? floors : grid).add(key, 1);
             }
         }
+        Agreed agreed = agreed();
         List<float[]> list = new ArrayList<>();
         grid.each((x, y, z, v, key) -> {
+            if (agreed != null && !agreed.on(x, y, z)) return;
             float around = v;
             for (int d = 0; d < 6; d++) {
                 double q = d % 2 == 0 ? CELL : -CELL;

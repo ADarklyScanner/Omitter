@@ -75,4 +75,18 @@ public class GapTest {
         m.line("A\t6000\t" + hand);
         assertFalse(m.resting(8000));
     }
+
+    @Test public void stepsTakenInTheDarkAreKept() {
+        float[] last = {2, 1, 0};
+        // back turned: where it says it is means nothing, so the steps decide
+        float[] on = Breaks.resume(true, last, new float[]{9, 9, 0}, 0.9, 0);
+        assertEquals(2.9, on[0], 1e-6);
+        assertEquals(1, on[1], 1e-6);
+        // back still standing where it froze, though three steps went by
+        on = Breaks.resume(false, last, new float[]{2.1f, 1, 0}, 0, 1.8);
+        assertEquals(2.8, on[1], 1e-6);
+        // back knowing where it is
+        on = Breaks.resume(false, last, new float[]{3.5f, 1, 0}, 1.2, 0);
+        assertEquals(3.5, on[0], 1e-6);
+    }
 }
