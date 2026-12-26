@@ -86,6 +86,13 @@ final class Rules {
         return m.appendTail(out).toString();
     }
 
+    /** The Wi-Fi channel at a frequency, in words; "" when it is not a Wi-Fi one. */
+    static String channel(int mhz) {
+        int n = mhz == 2484 ? 14 : mhz >= 2412 && mhz <= 2472 ? (mhz - 2407) / 5
+                : mhz >= 5160 && mhz <= 5885 ? (mhz - 5000) / 5 : mhz >= 5955 && mhz <= 7115 ? (mhz - 5950) / 5 : 0;
+        return n == 0 ? "" : (mhz > 5950 ? "6 GHz channel " : "channel ") + n;
+    }
+
     /** No more digits than the size of the number deserves. */
     static String number(float v) {
         float size = Math.abs(v);

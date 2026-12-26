@@ -190,6 +190,45 @@ public class RangingTest {
         assertTrue("too long apart to be the same moment", Double.isNaN(m.theirs(1000, 6000)));
     }
 
+    /** One phone turned away: hardly anything goes straight across, and most of what arrives has bounced. */
+    @Test public void aPhoneFacingAwayIsStillMeasuredStraightAcross() {
+        straight = 0.1;
+        try {
+            for (Chirp c : new Chirp[]{Chirp.audibleLow(), Chirp.silent()}) {
+                for (int seed = 0; seed < 4; seed++) {
+                    List<Double> got = measure(c, 0.45, 40e-6, seed, false);
+                    assertTrue(c.name + ": only " + got.size(), got.size() >= 3);
+                    System.out.println("facing away " + c.name + " -> " + String.format("%.2f", middle(got)) + " from " + got.size());
+                    assertEquals(c.name, 0.45, middle(got), 0.1);
+                }
+            }
+        } finally {
+            straight = 1;
+        }
+    }
+
+    @Test public void oneReadingOffAWallDoesNotShow() {
+        Ranging.Meter m = new Ranging.Meter();
+        double gap = 2 * 0.45 * 48000 / 343.0;
+        for (int beat = 0; beat < 4; beat++) { m.mine(1000 + gap, beat * 1000L); m.theirs(1000, beat * 1000L + 10); }
+        m.mine(1000 + 3 * gap, 4000); // a bounce, near enough to the others to get past the first check
+        assertEquals(0.5, m.theirs(1000, 4010), 0.01);
+        m.mine(1000 + gap, 5000);
+        assertEquals(0.5, m.theirs(1000, 5010), 0.01);
+        for (int beat = 6; beat < 9; beat++) m.mine(1000 + 2 * gap, beat * 1000L); // really moved
+        m.theirs(1000, 8010);
+        m.mine(1000 + 2 * gap, 9000);
+        m.theirs(1000, 9010);
+        m.mine(1000 + 2 * gap, 10000);
+        assertEquals(0.95, m.theirs(1000, 10010), 0.01);
+    }
+
+    @Test public void distancesReadToTheHalfFoot() {
+        assertEquals("1.5 ft", Ranging.feet(0.46));
+        assertEquals("2 ft", Ranging.feet(0.6));
+        assertEquals("20 ft", Ranging.feet(6.1));
+    }
+
     @Test public void theMapShowsWhereTheOtherPhoneWasLeft() {
         Walk w = new Walk(MapperTest.room(3), 1.0, 1.0);
         for (int lap = 0; lap < 2; lap++) MapperTest.lap(w, lap);

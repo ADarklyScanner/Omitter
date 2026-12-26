@@ -372,7 +372,7 @@ final class MapView extends View {
             if (i == 0) path.moveTo(sx(x, y), sy(x, y, z)); else path.lineTo(sx(x, y), sy(x, y, z));
         }
         c.drawPath(path, paint);
-        String far = Float.isNaN(picture.apart) ? "" : String.format(java.util.Locale.US, ", %.0f ft", picture.apart * 3.281);
+        String far = Float.isNaN(picture.apart) ? "" : ", " + Ranging.feet(picture.apart);
         label(c, sx(s[0], s[1]), sy(s[0], s[1], z), "Other phone" + far, 0xFF9BF1FF);
     }
 

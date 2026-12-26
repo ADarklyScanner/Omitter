@@ -52,6 +52,8 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import site.referralmarket.liminalmap.Pairing;
+import site.referralmarket.liminalmap.Tags;
 import site.referralmarket.liminalmap.Walks;
 
 import java.io.File;
@@ -266,6 +268,13 @@ public class MainActivity extends Activity implements Walks.Home {
         keepDevices(session);
     }
 
+    /** What else is worth knowing of a device: its channel, and your name for it. */
+    private String about(Watcher.Device d) {
+        String channel = Rules.channel(d.mhz), label = Tags.label(this, d.kind, d.address, d.name);
+        return (channel.isEmpty() ? "" : ", " + channel)
+                + (label.isEmpty() ? "" : ", yours: " + label.replace('\t', ' ').replace('\n', ' '));
+    }
+
     /** Each device once, with its strongest signal and when it was first and last heard. */
     private void keepDevices(String session) {
         if (watcher.found.isEmpty()) return;
@@ -274,7 +283,7 @@ public class MainActivity extends Activity implements Walks.Home {
         for (Watcher.Device d : watcher.found.values()) {
             all.append("Heard ").append(d.kind).append(": ")
                     .append(d.name.isEmpty() ? "Unnamed" : d.name.replace('\t', ' ').replace('\n', ' '))
-                    .append(' ').append(d.address).append(" (").append(d.best).append(" dBm)\t")
+                    .append(' ').append(d.address).append(" (").append(d.best).append(" dBm)").append(about(d)).append('\t')
                     .append(wall + d.firstSeen).append('\t').append(wall + d.lastSeen).append('\t').append(d.times).append('\n');
         }
         Shelf.write(Shelf.devices(getFilesDir(), session), all.toString());
@@ -318,6 +327,12 @@ public class MainActivity extends Activity implements Walks.Home {
         if (!text.contentEquals(view.getText())) view.setText(text);
     }
 
+    /** Whatever cannot be read at the moment, so that a missing number is not mistaken for a steady one. */
+    private String offNotes() {
+        String wifi = watcher.signals.get(Watcher.WIFI).off, bluetooth = watcher.signals.get(Watcher.BLUETOOTH).off;
+        return (wifi.isEmpty() ? "" : "\n" + wifi) + (bluetooth.isEmpty() ? "" : "\n" + bluetooth);
+    }
+
     /** Quiet unless something changed: steady signals stay hidden until asked for. */
     private void paintSignals() {
         long now = SystemClock.elapsedRealtime();
@@ -331,7 +346,7 @@ public class MainActivity extends Activity implements Walks.Home {
             if (recent) changed++; else if (live) steady++;
             tiles[i].setVisibility(showAll || recent || (live && i == meter) ? View.VISIBLE : View.GONE);
             if (tiles[i].getVisibility() == View.GONE) continue;
-            put(tiles[i], g.name + "   " + (live ? Rules.number(g.value) + " " + g.unit : "no reading"));
+            put(tiles[i], g.name + "   " + (live ? Rules.number(g.value) + " " + g.unit : g.off.isEmpty() ? "no reading" : g.off));
             Integer old = (Integer) tiles[i].getTag();
             int key = color + (i == meter ? 1 : 0);
             if (old == null || old != key) {
@@ -341,6 +356,8 @@ public class MainActivity extends Activity implements Walks.Home {
         }
         put(summary, watcher.running() ? changed + " changed, " + steady + " steady"
                 + (watcher.motion.going(now) ? "\nRiding. Tests wait until you stop" : "")
+                + (watcher.magnetClose() ? "\nA magnet is close. Magnetic readings are off until it is moved away" : "")
+                + offNotes()
                 + (notAllowed.isEmpty() ? "" : "\nNot allowed: " + notAllowed) : "Not watching");
         put(devicesButton, "Devices heard: " + watcher.found.size());
     }
@@ -349,7 +366,8 @@ public class MainActivity extends Activity implements Walks.Home {
     private void paintExtras() {
         Config live = engine.current();
         paintStart();
-        String now = finder.running() || sweep.running() || hunting != null ? "" : live.mask == 0 && config.mask == 0 ? "" : (held && Walks.walking() ? "Waiting for you to stand still: " : "Running: ") + config.names();
+        String now = finder.running() || sweep.running() || hunting != null ? "" : live.mask == 0 && config.mask == 0 ? "" : (held && Walks.walking() ? "Waiting for you to stand still: " : "Running: ") + config.names()
+                + (config.has(Config.HOTSPOT) && engine.hotspotFailed() ? " (the hotspot would not start)" : "");
         paintAll();
         put(running, now);
         running.setVisibility(now.isEmpty() ? View.GONE : View.VISIBLE);
@@ -490,6 +508,10 @@ public class MainActivity extends Activity implements Walks.Home {
         watcher = new Watcher(this, this::noticed);
         watcher.clips = clips;
         watcher.buzzing = () -> engine.recent(500).has(Config.VIBRATE);
+        engine.started = name -> {
+            if (Pairing.current != null) Pairing.current.hotspot(name);
+            timeline.add(Timeline.INFO, 0, "Hotspot started");
+        };
         watcher.news = text -> {
             timeline.add(Timeline.INFO, 0, text);
             save(LogStore.time() + "  " + text);
@@ -501,8 +523,10 @@ public class MainActivity extends Activity implements Walks.Home {
             String note = history.note(d);
             if (d.kind.equals("Wi-Fi")) newWifi++; else newBluetooth++;
             // in a busy place there are thousands, so only a named one close by gets a line of its own
-            if (d.name.isEmpty() || d.strength < CLOSE_BY) return;
-            String heard = "Heard " + d.kind + ": " + d.name + " " + d.address + " (" + d.strength + " dBm)";
+            boolean yours = !Tags.label(this, d.kind, d.address, d.name).isEmpty();
+            if (!yours && (d.name.isEmpty() || d.strength < CLOSE_BY)) return;
+            String heard = "Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name) + " " + d.address + " (" + d.strength + " dBm)"
+                    + about(d);
             save(LogStore.time() + "  " + heard + " " + note);
             timeline.add(Timeline.DEVICE, 0, heard + ", " + note);
         };

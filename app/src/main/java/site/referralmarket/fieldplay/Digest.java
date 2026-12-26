@@ -178,6 +178,9 @@ final class Digest {
                         problems.put(what, problems.containsKey(what) ? problems.get(what) + 1 : 1);
                     }
                     if (text.startsWith("Screen off")) screenOff = true;
+                    if (text.startsWith("Wi-Fi is off") || text.startsWith("Location is off") || text.startsWith("Bluetooth is off"))
+                        problems.put(text + " for part of it", 1);
+                    if (text.startsWith("A magnet is close")) problems.put("A magnet was close for part of it", 1);
                     break;
                 default:
                     break;

@@ -400,7 +400,7 @@ final class Ears {
             pass(block, 0, n, channels);
             total += n / channels;
             first[0] = first[0] < 0 ? guess : first[0] + Math.round((guess - first[0]) * 0.05);
-            sonar.feed(block, which, channels, n / channels);
+            sonar.feed(block, which, channels, n / channels, channels > 1 ? 1 - which : -1);
         }
     }
 

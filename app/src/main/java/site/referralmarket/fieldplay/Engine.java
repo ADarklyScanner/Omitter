@@ -55,6 +55,8 @@ final class Engine {
     private WifiManager.LocalOnlyHotspotReservation hotspot;
     private boolean phaseOn, hotspotOn, hotspotWanted, hotspotPending;
     private boolean hotspotSaid; // that it could not start
+    private boolean hotspotLive; // one has started since these settings were put on
+    Consumer<String> started = name -> { }; // a hotspot came up, under this name
     private int hotspotRun;
     private long nextAt;
 
@@ -136,11 +138,22 @@ final class Engine {
         remember();
     }
 
-    private void remember() {
-        history.add(new Entry(SystemClock.elapsedRealtime(), now.copy()));
-        if (history.size() > 200) history.remove(0);
-        changed.accept(now);
+    /** What is really going out: a hotspot asked for is not one until the phone has made it. */
+    private Config real() {
+        Config c = now.copy();
+        if (c.has(Config.HOTSPOT) && !hotspotLive) c.mask &= ~(1 << Config.HOTSPOT);
+        return c;
     }
+
+    private void remember() {
+        Config real = real();
+        history.add(new Entry(SystemClock.elapsedRealtime(), real));
+        if (history.size() > 200) history.remove(0);
+        changed.accept(real);
+    }
+
+    /** The last try at a hotspot failed. */
+    boolean hotspotFailed() { return hotspotSaid; }
 
     private boolean flashing() { return now.has(Config.TORCH) || now.has(Config.SCREEN); }
 
@@ -177,6 +190,7 @@ final class Engine {
     };
 
     private void halt() {
+        hotspotLive = false;
         handler.removeCallbacks(tick);
         handler.removeCallbacks(hotspotTick);
         speaker.stop();
@@ -261,10 +275,15 @@ final class Engine {
             wifi.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
                 @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
                     hotspotPending = hotspotSaid = false;
-                    if (hotspotWanted && hotspotOn) hotspot = reservation; else reservation.close();
+                    if (!hotspotWanted || !hotspotOn) { reservation.close(); return; }
+                    hotspot = reservation;
+                    String name = name(reservation);
+                    started.accept(name);
+                    if (!hotspotLive) { hotspotLive = true; remember(); }
                 }
                 @Override public void onFailed(int reason) {
                     hotspotPending = false;
+                    if (hotspotLive) { hotspotLive = false; remember(); }
                     if (hotspotSaid) return; // once is enough until it has worked again
                     hotspotSaid = true;
                     problem.accept(reason == ERROR_INCOMPATIBLE_MODE ? "Hotspot could not start. Turn off the phone's own hotspot and try again"
@@ -275,6 +294,20 @@ final class Engine {
             hotspotPending = false;
             problem.accept("Hotspot could not start: " + e.getMessage());
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static String name(WifiManager.LocalOnlyHotspotReservation reservation) {
+        String name = null;
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.net.wifi.WifiSsid ssid = reservation.getSoftApConfiguration().getWifiSsid();
+            if (ssid != null) name = ssid.toString();
+        } else if (Build.VERSION.SDK_INT >= 30) {
+            name = reservation.getSoftApConfiguration().getSsid();
+        } else if (reservation.getWifiConfiguration() != null) {
+            name = reservation.getWifiConfiguration().SSID;
+        }
+        return name == null ? "" : name.replace("\"", "");
     }
 
     private void closeHotspot() {

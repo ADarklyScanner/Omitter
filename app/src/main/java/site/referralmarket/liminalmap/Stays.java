@@ -125,10 +125,19 @@ final class Stays {
         short[] block = new short[Chirp.PERIOD / 4 * channels];
         Ranging.Stay[] ears = new Ranging.Stay[channels];
         double[] loud = new double[channels];
+        long[] nearAt = {0};
         for (int m = 0; m < channels; m++) {
             int mic = m;
             ears[m] = new Ranging.Stay(c, new Ranging.Stay.Listener() {
-                @Override public void heard(double before) { if (channels == 1 || mic == louder(loud)) listener.heard(before); }
+                @Override public void heard(double before) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (channels == 1 || mic == louder(loud)) {
+                        nearAt[0] = now;
+                        listener.heard(before);
+                    } else if (now - nearAt[0] > 2500) { // the near one can't hear the other phone, but this one can
+                        listener.heard((before - Ranging.FAR_MIC + Ranging.PERIOD) % Ranging.PERIOD);
+                    }
+                }
                 @Override public void own(double loudness) { loud[mic] = loudness; }
             });
         }
@@ -138,7 +147,7 @@ final class Stays {
             int n = record.read(block, 0, block.length);
             if (n <= 0) throw new IllegalStateException();
             for (int i = 0; i < n; i += channels) { squares += (double) block[i] * block[i]; samples++; }
-            for (int m = 0; m < channels; m++) ears[m].feed(block, m, channels, n / channels); // the nearer microphone speaks
+            for (int m = 0; m < channels; m++) ears[m].feed(block, m, channels, n / channels); // the nearer microphone speaks first
             if (SystemClock.elapsedRealtime() - said > 1000) {
                 said = SystemClock.elapsedRealtime();
                 listener.readings(magnetic, 10 * Math.log10(squares / Math.max(1, samples) + 1));

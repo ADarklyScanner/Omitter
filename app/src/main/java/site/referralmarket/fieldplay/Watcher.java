@@ -64,6 +64,7 @@ final class Watcher implements SensorEventListener {
         long first, last, quietUntil, changedAt;
         private float peak = Float.NaN; // the biggest jump since the recorder last looked
         float normal; // how much it usually wavers while the phone is doing what it is doing now
+        String off = ""; // why there is nothing to read just now
 
         /** What is usual has changed, as on getting into a car, so what it reads now is the new start. */
         void rebase(long t) {
@@ -119,6 +120,7 @@ final class Watcher implements SensorEventListener {
         final String kind, address;
         String name = "", trait = "";
         int strength, best = -200, times;
+        int mhz; // Wi-Fi only: where on the band it is
         long firstSeen, lastSeen;
         Device(String kind, String address) { this.kind = kind; this.address = address; }
     }
@@ -150,6 +152,10 @@ final class Watcher implements SensorEventListener {
     Consumer<String> news = text -> { };
     private long startedAt;
     private int strongest = -200;
+    private static final float MAGNET = 100; // µT; the earth's own field is under 70
+    private static final long WIFI_OLD_MS = 90_000; // Android may only look twice a minute, or less
+    private long magnetSince, wifiFrom, wifiSeenAt;
+    private boolean magnetClose;
     final Motion motion = new Motion();
     BooleanSupplier buzzing = () -> false; // the phone's own motor is running, so its shaking is not steps
     private String kind = Motion.STILL; // what the normal levels in use belong to
@@ -345,7 +351,10 @@ final class Watcher implements SensorEventListener {
         if (running) return;
         running = true;
         startedAt = SystemClock.elapsedRealtime();
-        for (Signal g : signals) { g.seen = false; g.changedAt = 0; }
+        for (Signal g : signals) { g.seen = false; g.changedAt = 0; g.off = ""; }
+        magnetClose = false;
+        magnetSince = 0;
+        wifiFrom = wifiSeenAt = startedAt;
         found.clear();
         motion.reset();
         kind = Motion.STILL;
@@ -494,36 +503,30 @@ final class Watcher implements SensorEventListener {
         @Override public void run() {
             long t = SystemClock.elapsedRealtime();
             doing(t);
-            if (Air.scanning()) {
+            BluetoothAdapter bluetooth = context.getSystemService(BluetoothManager.class).getAdapter();
+            boolean bluetoothOff = bluetooth != null && !bluetooth.isEnabled();
+            if (bluetoothOff) {
+                off(BLUETOOTH, "Bluetooth is off");
+                off(BT_STRENGTH, "Bluetooth is off");
+                devices.clear();
+                strongest = -200;
+                countFrom = t;
+            } else {
+                on(BLUETOOTH);
+                on(BT_STRENGTH);
+            }
+            if (Air.scanning() && !bluetoothOff) {
                 int lately = dark ? 30000 : 10000; // Android listens less often with the screen off
                 devices.values().removeIf(when -> t - when > lately);
                 if (t - countFrom > lately) feed(BLUETOOTH, devices.size());
                 if (strongest > -200) { feed(BT_STRENGTH, strongest); strongest = -200; }
             }
-            BluetoothAdapter bluetooth = context.getSystemService(BluetoothManager.class).getAdapter();
             if (bluetooth != null && bluetooth.isEnabled() && allowed(Manifest.permission.BLUETOOTH_SCAN)
                     && t - lastDiscovery > 30000) {
                 bluetooth.startDiscovery();
                 lastDiscovery = t;
             }
-            if (allowed(Manifest.permission.ACCESS_FINE_LOCATION)) {
-                WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
-                Air.wifi(context);
-                if (t - startedAt > 3000) {
-                    List<android.net.wifi.ScanResult> nets = wifi.getScanResults();
-                                        int best = -200;
-                    for (android.net.wifi.ScanResult r : nets) {
-                        best = Math.max(best, r.level);
-                        heard("Wi-Fi", r.BSSID, r.SSID, r.level);
-                    }
-                    int networks = 0;
-                    for (Device d : Watcher.this.found.values()) {
-                        if (d.kind.equals("Wi-Fi") && t - d.lastSeen < 60000) networks++;
-                    }
-                    if (t - startedAt > 40000) feed(WIFI, networks);
-                    if (best > -200) feed(WIFI_STRENGTH, best);
-                }
-            }
+            wifi(t);
             Intent battery = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (battery != null) {
                 feed(TEMPERATURE, battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f);
@@ -542,6 +545,71 @@ final class Watcher implements SensorEventListener {
             handler.postDelayed(this, 1000);
         }
     };
+
+    /** Only what was really heard lately counts: Android goes on handing out old answers after Wi-Fi goes off. */
+    @SuppressLint("MissingPermission")
+    private void wifi(long t) {
+        String why = "";
+        WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+        LocationManager places = context.getSystemService(LocationManager.class);
+        if (!allowed(Manifest.permission.ACCESS_FINE_LOCATION)) why = "Wi-Fi needs precise location allowed";
+        else if (wifi == null) why = "This phone has no Wi-Fi";
+        else if (Build.VERSION.SDK_INT >= 28 && places != null && !places.isLocationEnabled()) why = "Location is off, so no Wi-Fi";
+        else if (!wifi.isWifiEnabled() && !wifi.isScanAlwaysAvailable()) why = "Wi-Fi is off";
+        int best = -200;
+        if (why.isEmpty()) {
+            Air.wifi(context);
+            if (t - startedAt < 3000) return;
+            long micros = SystemClock.elapsedRealtime() * 1000;
+            for (android.net.wifi.ScanResult r : wifi.getScanResults()) {
+                if (micros - r.timestamp > WIFI_OLD_MS * 1000) continue;
+                best = Math.max(best, r.level);
+                heard("Wi-Fi", r.BSSID, r.SSID, r.level);
+                Device d = found.get("Wi-Fi" + r.BSSID);
+                if (d != null) d.mhz = r.frequency;
+            }
+            if (best > -200) wifiSeenAt = t;
+            else if (t - wifiSeenAt > WIFI_OLD_MS) why = "No Wi-Fi heard lately";
+        }
+        if (!why.isEmpty()) {
+            off(WIFI, why);
+            off(WIFI_STRENGTH, why);
+            wifiFrom = t; // the count needs a while to fill up again before it means anything
+            return;
+        }
+        on(WIFI);
+        on(WIFI_STRENGTH);
+        int networks = 0;
+        for (Device d : found.values()) if (d.kind.equals("Wi-Fi") && t - d.lastSeen < WIFI_OLD_MS) networks++;
+        if (t - wifiFrom > 40000) feed(WIFI, networks);
+        if (best > -200) feed(WIFI_STRENGTH, best);
+    }
+
+    private void off(int i, String why) {
+        Signal g = signals.get(i);
+        if (why.equals(g.off)) return;
+        g.off = why;
+        g.seen = false; // so that coming back is not counted as a change
+        news.accept(why);
+    }
+
+    private void on(int i) { signals.get(i).off = ""; }
+
+    boolean magnetClose() { return magnetClose; }
+
+    /** A magnet swamps the earth's field, so the compass and the magnetic readings stop meaning anything. */
+    private void magnet(float strength) {
+        long t = SystemClock.elapsedRealtime();
+        if (strength < (magnetClose ? MAGNET - 15 : MAGNET)) {
+            magnetClose = false;
+            magnetSince = 0;
+        } else if (magnetSince == 0) {
+            magnetSince = t;
+        } else if (!magnetClose && t - magnetSince > 3000) {
+            magnetClose = true;
+            news.accept("A magnet is close (" + Math.round(strength) + " µT), so magnetic readings are off");
+        }
+    }
 
     /** A reading from the camera or the radio receiver. */
     void external(int i, float x) { feed(i, x); }
@@ -564,6 +632,7 @@ final class Watcher implements SensorEventListener {
         float[] v = e.values;
         float length = v.length >= 3 ? (float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) : v[0];
         if (running && i == MOVE) motion.pull(SystemClock.elapsedRealtime(), length, buzzing.getAsBoolean());
+        if (running && i == MAGNETIC) magnet(length);
         if (running && i == PROXIMITY) motion.cover(SystemClock.elapsedRealtime(), v[0] < Math.min(5, e.sensor.getMaximumRange()));
         feed(i, length);
     }

@@ -29,8 +29,9 @@ final class Sonar {
     private double usual;
     private int missed;
     volatile Ranging.Tone answer; // the other phone's chirp, when there is one
-    private Ranging.Walk other;
+    private Ranging.Walk other, otherBehind;
     private Ranging.Tone otherFor;
+    private double[] second; // the same sound from the other microphone, when there is one
 
     private final Ranging.Tone own;
 
@@ -48,15 +49,22 @@ final class Sonar {
     static double unpack(byte b) { return Math.pow(10, ((b & 255) / 2.5 - 100) / 20); }
 
     /** Takes every stride-th sample, starting at offset. */
-    void feed(short[] samples, int offset, int stride, int frames) {
+    void feed(short[] samples, int offset, int stride, int frames) { feed(samples, offset, stride, frames, -1); }
+
+    /** behind: where the other microphone's samples start, or -1 when there is only one. */
+    void feed(short[] samples, int offset, int stride, int frames, int behind) {
+        if (behind >= 0 && second == null) second = new double[ring.length];
         for (int i = 0; i < frames; i++) {
             ring[(int) (total % ring.length)] = samples[offset + i * stride];
+            if (behind >= 0) second[(int) (total % ring.length)] = samples[behind + i * stride];
             total++;
             if (total % 480 == 0) work();
         }
     }
 
     private double at(long sample) { return ring[(int) (sample % ring.length)]; }
+
+    private double behind(long sample) { return second[(int) (sample % second.length)]; }
 
     private double match(long from) {
         double a = 0, b = 0;
@@ -135,10 +143,18 @@ final class Sonar {
                 profile[b] = pack(most / direct);
             }
             Ranging.Tone them = answer;
-            if (them != otherFor) { otherFor = them; other = them == null ? null : new Ranging.Walk(them); }
+            if (them != otherFor) {
+                otherFor = them;
+                other = them == null ? null : new Ranging.Walk(them);
+                otherBehind = them == null ? null : new Ranging.Walk(them);
+            }
             boolean theirs = false; // the other phone spoke during this one, which is not an echo of anything
             if (them != null && heard - Chirp.PERIOD >= Math.max(0, total - ring.length)) {
                 double after = other.after(this::at, heard, Ranging.between(this::at, heard, own));
+                if (second != null) { // the other microphone may face the other phone when this one doesn't
+                    double behind = otherBehind.after(this::behind, heard, Ranging.between(this::behind, heard, own));
+                    if (Double.isNaN(after) && !Double.isNaN(behind)) after = behind + Ranging.FAR_MIC;
+                }
                 if (!Double.isNaN(after)) { listener.other(heard, after); theirs = true; }
             }
             if (!theirs) listener.ping(heard, direct, 20 * Math.log10(Math.sqrt(sum / Math.max(1, n)) + 1), high(heard), profile);

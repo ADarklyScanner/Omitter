@@ -1,5 +1,9 @@
 package site.referralmarket.liminalmap;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -63,6 +67,8 @@ final class Pairing {
                         link.send("c " + using);
                         if (ready) link.send("ok " + Math.round(metres * 100));
                     }
+                    introduce();
+                    handler.postDelayed(Pairing.this::introduce, 4000); // the first can be lost while the link settles
                 }
                 if (stays) {
                     // until it is told otherwise, the chirp both phones sync on: one that can be heard
@@ -145,8 +151,14 @@ final class Pairing {
     interface Listener { void apart(double metres); void roughly(double metres); void stayed(double magnetic, double sound); }
     void tell(Listener to) { walker = to; }
 
+    /** Two Galaxy phones 1.5 ft apart read about 0.1 m long, so that much comes off. */
+    private static final double READS_LONG = 0.1;
+    private long heardAt = -100000;
+
     private synchronized double counted(double d) {
         if (Double.isNaN(d)) return d;
+        d = Math.max(0, d - READS_LONG);
+        heardAt = SystemClock.elapsedRealtime();
         metres = d;
         measuredAt = SystemClock.elapsedRealtime();
         rough.chirp(d, measuredAt);
@@ -159,9 +171,30 @@ final class Pairing {
         return d;
     }
 
+    /** Tells the other phone what this one is called, so its lists can say which signals are yours. */
+    @SuppressLint("MissingPermission")
+    private void introduce() {
+        if (!linked || current != this || !Phone.granted(context, Manifest.permission.BLUETOOTH_CONNECT)) return;
+        BluetoothManager manager = context.getSystemService(BluetoothManager.class);
+        BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
+        String name = adapter == null ? null : adapter.getName();
+        if (name != null && !name.isEmpty()) link.send("n " + cut(name));
+    }
+
+    private static String cut(String name) { return name.length() > Tags.SENT ? name.substring(0, Tags.SENT) : name; }
+
+    /** This phone has just started a hotspot of its own. */
+    public void hotspot(String name) {
+        if (linked && name != null && !name.isEmpty()) handler.post(() -> link.send("h " + cut(name)));
+    }
+
     private void heard(String line) {
         String[] p = line.split(" ", 2);
         if (p.length < 2) return;
+        if (p[0].equals("n") || p[0].equals("h")) {
+            Tags.other(context, p[0].equals("n") ? "name" : "hotspot", p[1]);
+            return;
+        }
         try {
             if (stays) {
                 if (p[0].equals("c") && sound != null) sound.listenFor(p[1].equals("-") ? null : Tuning.named(p[1]));
@@ -219,10 +252,11 @@ final class Pairing {
     String say() {
         if (stays) return "";
         long now = SystemClock.elapsedRealtime();
-        if (linked && now - measuredAt <= 6000) return String.format(Locale.US, "%.0f ft away", metres * 3.281);
+        if (linked && now - measuredAt <= 6000) return Ranging.feet(metres) + " away";
         double w;
         synchronized (this) { w = rough.now(now); }
         if (!Double.isNaN(w)) return String.format(Locale.US, "about %.0f ft away by Wi-Fi", w * 3.281);
+        if (linked && now - heardAt <= 60_000) return Ranging.feet(metres) + ", last heard " + (now - heardAt) / 1000 + " s ago";
         return linked ? "out of earshot" : "not linked";
     }
 

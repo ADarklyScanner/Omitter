@@ -20,7 +20,18 @@ final class Ranging {
     private static final int SKIP = 480, BEFORE = 1400; // the walker's own chirp and nearest echoes; how far a bounce can trail
     private static final double LIKE = 0.3; // 1 is the chirp alone; a noise or the wrong chirp reaches about a quarter
 
+    /** What the second microphone adds: it sits about 10 cm farther from the speaker than the first. In samples. */
+    static final int FAR_MIC = 14;
+
     private Ranging() { }
+
+    /** A distance for reading: to the nearest half foot close by, whole feet farther off. */
+    static String feet(double metres) {
+        double feet = metres * 3.281;
+        double near = Math.round(feet * 2) / 2.0;
+        if (near >= 10) return Math.round(feet) + " ft";
+        return (near == Math.rint(near) ? String.valueOf((int) near) : String.valueOf(near)) + " ft";
+    }
 
     /** What a phone listens for: a slide in pitch, faded at both ends. */
     static final class Tone {
@@ -126,7 +137,8 @@ final class Ranging {
         for (int back = 1; back <= BEFORE / STEP; back++) {
             int i = best - back;
             if (i < 0) { if (!around) break; i += n; }
-            if (fresh[i] >= 0.14f * fresh[best] && fresh[i] >= 6 * sorted[n / 2] && fresh[i] >= fresh[(i + n - 1) % n] && fresh[i] >= fresh[(i + 1) % n]) pick = i;
+            // the straight line can be far quieter than a bounce, as when a phone faces away
+            if (fresh[i] >= 0.1f * fresh[best] && fresh[i] >= 6 * sorted[n / 2] && fresh[i] >= fresh[(i + n - 1) % n] && fresh[i] >= fresh[(i + 1) % n]) pick = i;
         }
         long at = from + pick * STEP, peak = at;
         double most = 0;
@@ -179,7 +191,9 @@ final class Ranging {
         private double mine, theirs;
         private long mineAt = -100000, theirsAt = -100000;
         private final double[] last = {Double.NaN, Double.NaN};
-        private int next;
+        private int next, have;
+        private final double[] kept = new double[3];
+        private long keptAt = -100000;
 
         double mine(double after, long at) { mine = after; mineAt = at; return both(); }
         double theirs(double before, long at) { theirs = before; theirsAt = at; return both(); }
@@ -187,11 +201,24 @@ final class Ranging {
         private double both() {
             if (Math.abs(mineAt - theirsAt) > TOGETHER) return Double.NaN;
             double d = metres(mine, theirs);
+            long at = Math.max(mineAt, theirsAt);
             mineAt = theirsAt = -100000; // each half is used once
             if (d < -0.3 || d > 15) return Double.NaN;
             boolean agrees = Math.abs(d - last[0]) < 1 || Math.abs(d - last[1]) < 1;
             last[next++ % 2] = d;
-            return agrees ? Math.max(0, d) : Double.NaN;
+            return agrees ? Math.max(0, steady(d, at)) : Double.NaN;
+        }
+
+        /** The middle of the last three, so one reading off a wall doesn't show. A bounce only ever reads long. */
+        private double steady(double d, long at) {
+            if (at - keptAt > 5000) have = 0;
+            keptAt = at;
+            kept[have++ % 3] = d;
+            if (have == 1) return d;
+            if (have == 2) return Math.min(kept[0], kept[1]);
+            double[] three = kept.clone();
+            Arrays.sort(three);
+            return three[1];
         }
     }
 
