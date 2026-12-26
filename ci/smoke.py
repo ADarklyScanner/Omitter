@@ -5,6 +5,7 @@ from phone import *
 
 adb('uninstall', APP) # settings another test left behind must not count
 adb('install', '-r', '-g', APK)
+time.sleep(5)  # Android clears the old copy's task a moment late, and would take a fresh start with it
 adb('logcat', '-c')
 launch()
 time.sleep(8)

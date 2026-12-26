@@ -57,7 +57,9 @@ tap('More'); tap('Back up', wait=6); shot('x1-export')
 saved = tap('Save', wait=6)
 shot('x2-exported'); check('export goes back to the app', saved and where('Back up'))
 
-adb('uninstall', APP); adb('install', '-r', '-g', APK); start()
+adb('uninstall', APP); adb('install', '-r', '-g', APK)
+time.sleep(5)  # Android clears the old copy's task a moment late, and would take a fresh start with it
+start()
 check('the app is empty', len(files()) <= 1)
 tap('More'); tap('Restore', wait=6); shot('x3-import')
 found = pick('Omitter backup'); shot('x4-ask')

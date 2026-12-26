@@ -38,6 +38,7 @@ def tab(name):
 android = int(adb('shell', 'getprop', 'ro.build.version.sdk', out=True))
 adb('uninstall', APP)
 adb('install', '-r', '-g', APK)
+time.sleep(5)  # Android clears the old copy's task a moment late, and would take a fresh start with it
 adb('logcat', '-c')
 sensor('light', '100'); sensor('magnetic-field', '10:40:10')
 launch()
