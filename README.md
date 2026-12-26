@@ -32,7 +32,7 @@ The app opens on the map. Five buttons sit under every screen:
 
 1. Tap **Start** and choose whether to use the camera for tracking. The first time, it shows how to hold the phone. The camera gives much better maps. No pictures are saved.
 2. Walk around with the charging port facing what you want to map. The phone sends out short chirps, too high for most people to hear, and listens for the echoes.
-3. Tap the phone on a wall to mark it exactly.
+3. Tap the phone on a wall to mark it exactly. Where you stop and hold still, the chirps are added up to pick up fainter, farther walls.
 4. The little phone in the corner turns green when you're holding it well: charging end level, and with the camera on, rolled about halfway onto its side. Checked floor has been seen but not walked yet.
 5. Stand still and it watches for changes: the phone's sensors, sound, Bluetooth, Wi-Fi, cell signal and more. Something that changes gets a teal dot. Tap the dot for what it was.
 6. If you turned outputs on, they run while you stand still and pause while you walk. While they run, the map sends no chirps and ignores the compass, and what the phone caused itself isn't counted as a change.
@@ -41,7 +41,7 @@ The app opens on the map. Five buttons sit under every screen:
 On a saved map, **Name this** puts a name on the spot (fridge, bed, router). Under **Options**:
 
 - **Chirps** can be silent only or allow ones you can hear. Each walk starts by trying them. **Test chirps at a wall** picks by the echo instead, from about 3 ft off a bare wall.
-- **Share floor plan** makes a top-down picture of the walls and names.
+- **Share floor plan or 3D model** sends the walls and names as a picture, as a drawing to scale (SVG) or as a 3D model (OBJ) that other programs open. **Share everything** carries the drawing and the model too.
 
 **Saved** lists your maps and recordings together. It also has two made up places to look around in without walking: a home, and a big box store from a simulated half hour walk, with price tags, Wi-Fi points and carts. In the store a few things are named, and **One device** lists everything heard by name. From **Saved** you can open a map file and merge several maps into one. Merging compares the walls and leaves out any map it can't be sure is the same place. If the camera loses its place during a walk, the phone buzzes, and afterwards you can split the walk into the parts that are good.
 
@@ -68,7 +68,7 @@ A finding says what followed what, never what caused it. With many things tested
 
 ## Around you
 
-**Devices** has a full scan for nearby devices you haven't marked as known and a warmer/colder finder. On **Make**, thrift store mode cycles through sounds and lights to see what answers.
+**Devices** has a full scan for nearby devices you haven't marked as known and a warmer/colder finder. **Name it** puts your own name on a device, and after a while Omitter offers to mark as yours the ones that turn up wherever you go. On **Make**, thrift store mode cycles through sounds and lights to see what answers.
 
 ## Two phones
 
@@ -77,6 +77,10 @@ Tap **Sync another device**, on **Devices**, on both phones. Pick **I walk with 
 If both phones can also measure distance over Wi-Fi (many recent ones can, with Wi-Fi on), that is used as a rougher backup when chirps don't get through.
 
 While you walk, the map keeps the distance between the two, marks where the other phone seems to be, uses that to hold the path together, and records the magnetic strength and sound level where it lies. It only works where the phones can hear each other. Nothing goes over the internet, and no sound is kept or sent.
+
+While they are linked, each phone sends the other its recordings and maps, and new ones every few minutes when you aren't walking. Android may ask you to pair the phones first. What came from the other phone is marked *Other phone*, and **Compare phones** picks up its recording of the same time by itself. The switch is under **Sync another device**.
+
+**Take turns testing**, on the walking phone, has one phone run its speaker, vibration, flashlight and hotspot one at a time while the other watches, then swaps them. It takes about six minutes and shows what each phone picked up from the other, including how often it caught the other's hotspot.
 
 ## Close look
 
@@ -95,8 +99,8 @@ While watching, the readings are also kept as one middle value a minute, and nea
 
 | | Tried on a real phone | Passes on virtual phones or in simulation, no confirmed real result yet | Built, not tried with the real thing |
 |---|---|---|---|
-| **Watching** | Watching for changes, logs | Cause test, sweep, recordings, device lists, changes pinned to the map | Outputs taking turns with walking, home-made coil, USB radio receiver, NFC |
-| **Maps** | Sonar walls, camera tracking, magnetic layer | Lining up repeated laps, pocket mode, locating a device, merging separate maps, Close look, distance to a second phone | Wi-Fi layer, electrical hum checked against a known source |
+| **Watching** | Watching for changes, logs | Cause test, sweep, recordings, device lists, changes pinned to the map | Outputs taking turns with walking, home-made coil, USB radio receiver, NFC, telling riding from walking, two phones taking turns |
+| **Maps** | Sonar walls, camera tracking, magnetic layer | Lining up repeated laps, pocket mode, locating a device, merging separate maps, Close look, distance to a second phone, stacked chirps, both microphones, floor plan and 3D files | Sending recordings between phones, Wi-Fi layer, electrical hum checked against a known source |
 
 "A real phone" means one Galaxy S25 Ultra.
 
@@ -136,6 +140,6 @@ You can refuse any of these. That feature stops and the rest keeps working.
 | Internet | Checking for a newer version when you tap the button, and talking to a USB radio driver app on the same phone. |
 | Install apps | Handing a downloaded update to Android, which asks you before installing it. |
 
-What **Share everything** makes has device names and addresses swapped for numbers. The shape of rooms and any names you gave spots are still in there. A **Back up** keeps the names, so that one is for you, not for posting.
+What **Share everything** makes has device names and addresses swapped for numbers. The shape of rooms and any names you gave spots or devices are still in there. A **Back up** keeps the names, so that one is for you, not for posting.
 
 Camera tracking runs on Google Play Services for AR (ARCore), which is provided by Google and governed by the [Google Privacy Policy](https://policies.google.com/privacy).

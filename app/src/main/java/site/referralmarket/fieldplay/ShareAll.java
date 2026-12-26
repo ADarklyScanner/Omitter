@@ -32,6 +32,7 @@ import java.util.zip.ZipOutputStream;
  */
 public class ShareAll extends Activity {
     static final String PICTURE = "picture"; // a file with the map as it was on screen
+    static final String DRAWING = "drawing", MODEL = "model"; // and the same map as an SVG and an OBJ
     private static final String[] FILES = {"log.txt", "changes.tsv", "finds.tsv", "crash.txt", "closelook.txt"};
     private static final String[] FOLDERS = {"sessions", "minutes", "devices", "summaries", "moments", "moments-own"};
 
@@ -42,12 +43,13 @@ public class ShareAll extends Activity {
         if (state != null) { finish(); return; }
         Toast.makeText(this, "Packing everything", Toast.LENGTH_SHORT).show();
         Context context = getApplicationContext();
-        String picture = getIntent().getStringExtra(PICTURE);
+        String picture = getIntent().getStringExtra(PICTURE), drawing = getIntent().getStringExtra(DRAWING), model = getIntent().getStringExtra(MODEL);
         String name = "Omitter everything " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()) + ".zip";
         new Thread(() -> {
             boolean done = false;
             try (OutputStream out = new FileOutputStream(ShareFile.place(context, name))) {
-                pack(context, picture == null ? null : new File(picture), out);
+                pack(context, picture == null ? null : new File(picture), drawing == null ? null : new File(drawing),
+                        model == null ? null : new File(model), out);
                 done = true;
             } catch (IOException | RuntimeException ignored) { }
             boolean packed = done;
@@ -71,7 +73,7 @@ public class ShareAll extends Activity {
      * Devices' names and addresses are swapped for numbers throughout. Sound clips are recordings of the room and the
      * list of every device ever heard is nobody else's business, so neither goes in.
      */
-    private static void pack(Context context, File picture, OutputStream out) throws IOException {
+    private static void pack(Context context, File picture, File drawing, File model, OutputStream out) throws IOException {
         File root = context.getFilesDir();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
             text(zip, "report.txt", PhoneReport.build(context));
@@ -89,6 +91,8 @@ public class ShareAll extends Activity {
                 }
                 zip.closeEntry();
             }
+            if (drawing != null) add(zip, drawing, "map.svg");
+            if (model != null) add(zip, model, "map.obj");
             MapFiles.addTo(context, zip);
         }
     }

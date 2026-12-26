@@ -172,14 +172,21 @@ if tap('Test chirps at a wall'):
     maybe('Done'); maybe('Cancel')
 else:
     check('chirp test in the menu', False)
-tap('Options')
-if tap('Share floor plan', wait=8):
-    plan = adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.png'", out=True)
-    if plan[:4] == b'\x89PNG':
-        open('shots/16g-plan.png', 'wb').write(plan); check('floor plan picture', Image.open(io.BytesIO(plan)).size[0] > 500); back()
-    else: print('floor plan: no picture, probably no walls on a virtual walk')
+def plan_as(kind):
+    tap('Options')
+    return tap('Share floor plan or 3D model', wait=6) and tap(kind, wait=8)
+
+def shared(kind):
+    time.sleep(2)
+    return adb('exec-out', f"run-as {APP} sh -c 'cat cache/shared/*.{kind}'", out=True)
+
+if plan_as('Picture'):
+    plan = shared('png'); check('floor plan picture', plan[:4] == b'\x89PNG' and Image.open(io.BytesIO(plan)).size[0] > 500)
+    if plan[:4] == b'\x89PNG': open('shots/16g-plan.png', 'wb').write(plan); back()
+    check('floor plan drawing', plan_as('Drawing to scale (SVG)') and shared('svg')[:4] == b'<svg'); back()
+    check('3D model', plan_as('3D model (OBJ)') and b'o wall_1' in shared('obj')); back()
 else:
-    check('floor plan in the menu', False)
+    print('floor plan: none offered, probably no walls on a virtual walk')
 tap('Saved'); check('merge', tap('Merge maps')); shot('16d-merge')
 text = [t for t in phone.spots() if t[0] in ('Kitchen',) or ' AM' in t[0] or ' PM' in t[0]]
 for t in text[-2:]: adb('shell', 'input', 'tap', str((t[1] + t[3]) // 2), str((t[2] + t[4]) // 2)); time.sleep(1)

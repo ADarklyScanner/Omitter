@@ -123,6 +123,8 @@ final class Mapper {
     private final List<double[]> lately = new ArrayList<>(); // time, magnetic strength, its upward part
     private double floor, twist, firstHeading;
     private double pressureSaid, eyeZero = Double.NaN; // the last height from air pressure, and the camera's height for floor 0
+    static final int SETTLING = 4; // steps into a walk before a change of height can be a change of floor
+    private int taken; // steps of this walk
     private boolean walked; // this walk has moved
     private double[] field;
     private int pings, walks = 1;
@@ -134,7 +136,38 @@ final class Mapper {
     Consumer<String> log = line -> { };
     String chosen = ""; // the device to work out a place for
 
-    Mapper() { heights.add(0f); }
+    Mapper() {
+        heights.add(0f);
+        laps.radio = this::unlike;
+    }
+
+    private static final int NEARBY = 8, SHARED = 4; // steps either side that count as one place, and signals both need
+    private static final int VARIES = 12; // dB; a signal that never changes by this much is carried along, or too far off to tell places apart
+
+    /**
+     * How unlike the signals around two steps were. The average difference is taken off first, since a body
+     * or a pocket between the phone and everything dims them all alike.
+     */
+    double unlike(int a, int b) {
+        List<Double> gaps = new ArrayList<>();
+        for (List<Heard> list : strengths.values()) {
+            int least = 0, most = -200;
+            double first = 0, second = 0;
+            int m = 0, n = 0;
+            for (Heard h : list) {
+                least = Math.min(least, h.strength);
+                most = Math.max(most, h.strength);
+                if (Math.abs(h.step - a) <= NEARBY) { first += h.strength; m++; }
+                if (Math.abs(h.step - b) <= NEARBY) { second += h.strength; n++; }
+            }
+            if (m > 0 && n > 0 && most - least >= VARIES) gaps.add(first / m - second / n);
+        }
+        if (gaps.size() < SHARED) return Double.NaN;
+        double mean = 0, off = 0;
+        for (double g : gaps) mean += g / gaps.size();
+        for (double g : gaps) off += Math.abs(g - mean) / gaps.size();
+        return off;
+    }
 
     static String step(long ms, double heading, double length) { return String.format(Locale.US, "S\t%d\t%.4f\t%.3f", ms, heading, length); }
     static String floor(long ms, double z) { return String.format(Locale.US, "Z\t%d\t%.2f", ms, z); }
@@ -351,6 +384,7 @@ final class Mapper {
         pressureSaid = 0;
         eyeZero = Double.NaN;
         walked = false;
+        taken = 0;
         shift = clock + 60000;
         walks++;
         began.add(shift);
@@ -402,7 +436,8 @@ final class Mapper {
             if (!walked) floor = 0; // walls seen by the camera stand on 0, so the walk starts there too
             eyeZero = z - floor;
         }
-        if (Math.abs(z - eyeZero - floor) > 1) floor = z - eyeZero; // stairs, not just an arm going up and down
+        if (taken < SETTLING) eyeZero = z - floor; // the phone being picked up, not a floor
+        else if (Math.abs(z - eyeZero - floor) > 1) floor = z - eyeZero; // stairs, not just an arm going up and down
         eye.add(new double[]{ms, x, y, z});
         if (eye.size() > 60) eye.remove(0);
         double dx = x - eyeX, dy = y - eyeY, length = Math.hypot(dx, dy);
@@ -530,6 +565,7 @@ final class Mapper {
         lately.removeIf(f -> f[0] < ms);
         if (camera) laps.sure(heading, length, field); else laps.step(heading, length, field, pocket);
         walked = true;
+        taken++;
         heights.add((float) floor);
         times.add(Math.max(ms, times.get(times.size() - 1)));
     }

@@ -76,7 +76,13 @@ final class Lines {
     }
 
     /** Copies a walk with every device's name and address swapped for a number, so a shared map can't say whose home it is. */
-    static void nameless(InputStream from, OutputStream to) throws IOException {
+    static void nameless(InputStream from, OutputStream to) throws IOException { nameless(from, to, (kind, address, name) -> ""); }
+
+    /** What you have called a device, or "" if nothing. */
+    interface Yours { String call(String kind, String address, String name); }
+
+    /** The same, except that a device you named yourself keeps the name you gave it. */
+    static void nameless(InputStream from, OutputStream to, Yours yours) throws IOException {
         Map<String, Integer> known = new HashMap<>();
         Writer out = new BufferedWriter(new OutputStreamWriter(to, StandardCharsets.UTF_8));
         IOException[] failed = {null};
@@ -85,8 +91,9 @@ final class Lines {
             if (p[0].equals("D")) {
                 if (p.length != 6) return; // cut off, so there is no telling what it holds
                 Integer number = known.computeIfAbsent(p[2] + p[3], k -> known.size() + 1);
+                String mine = yours.call(p[2], p[3], p[5]).replaceAll("[\\t\\r\\n]", " ");
                 p[3] = "" + number;
-                p[5] = p[5].isEmpty() ? "" : p[2] + " " + number;
+                p[5] = !mine.isEmpty() ? mine : p[5].isEmpty() ? "" : p[2] + " " + number;
                 line = String.join("\t", p);
             }
             try { out.write(line + "\n"); } catch (IOException e) { failed[0] = e; }

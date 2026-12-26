@@ -42,7 +42,11 @@ public class ShareFile extends ContentProvider {
 
     @Override public boolean onCreate() { return true; }
 
-    @Override public String getType(Uri uri) { return "image/png"; }
+    static String type(String name) {
+        return name.endsWith(".svg") ? "image/svg+xml" : name.endsWith(".obj") ? "model/obj" : "image/png";
+    }
+
+    @Override public String getType(Uri uri) { return type(String.valueOf(uri.getLastPathSegment())); }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY);

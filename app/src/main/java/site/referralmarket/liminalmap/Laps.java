@@ -12,6 +12,11 @@ final class Laps {
     private static final int LONG = 16; // about 5 metres to compare
     private static final double TURN = Math.toRadians(2), STRETCH = 0.08, SAME = 0.35; // how wrong a step, and a match, may be
     private static final double ALIKE = 1.3, ELSEWHERE = 2.5; // fitting this nearly as well this far away means it could be either
+    private static final double CLASH = 12, TELLS = 5; // dB of Wi-Fi and Bluetooth: too unlike to be one place, and enough to pick between two
+
+    /** How unlike the Wi-Fi and Bluetooth around two steps were, in dB, or NaN when too little was heard to say. */
+    interface Radio { double apart(int a, int b); }
+    Radio radio = (a, b) -> Double.NaN;
 
     static final class Match {
         final int a, b; // two steps that were in the same place
@@ -123,7 +128,8 @@ final class Laps {
         int bestAt = -1;
         boolean bestBack = false;
         double best = Math.min(12, spread * 0.45);
-        List<double[]> fits = new ArrayList<>(); // how well, and the step, for everywhere that fits
+        List<double[]> fits = new ArrayList<>(); // how well, the step, and how unlike the signals were, for everywhere that fits
+        double bestRadio = Double.NaN;
         for (int end = LONG; end < n - LONG - 6; end++) {
             for (int back = 0; back < 2; back++) {
                 double off = 0, limit = best * best * ALIKE * ALIKE * LONG;
@@ -133,7 +139,10 @@ final class Laps {
                 }
                 if (off >= limit) continue;
                 double fit = Math.sqrt(off / LONG);
-                fits.add(new double[]{fit, (int) marks.get(back == 0 ? end - 1 : end - LONG)[2]});
+                int then = (int) marks.get(back == 0 ? end - 1 : end - LONG)[2];
+                double heard = radio.apart(then, (int) marks.get(n - 1)[2]);
+                if (heard > CLASH) continue; // different signals, so a different place however the field reads
+                fits.add(new double[]{fit, then, heard});
                 if (fit >= best) continue;
                 // it must also be somewhere near where the steps say
                 int a = (int) marks.get(back == 0 ? end - 1 : end - LONG)[2], b = (int) marks.get(n - 1)[2];
@@ -143,6 +152,7 @@ final class Laps {
                 double turn = Math.cos(p[2] - q[2]);
                 if (back == 0 ? turn < 0.5 : turn > -0.5) continue;
                 best = fit;
+                bestRadio = heard;
                 bestAt = back == 0 ? end - 1 : end - LONG;
                 bestBack = back == 1;
             }
@@ -152,6 +162,7 @@ final class Laps {
         double[] here = place((int) marks.get(bestAt)[2]);
         for (double[] f : fits) {
             double[] there = place((int) f[1]);
+            if (f[2] - bestRadio > TELLS) continue; // the signals say it is the best one and not this
             if (f[0] < best * ALIKE && Math.hypot(there[0] - here[0], there[1] - here[1]) > ELSEWHERE) { hope = null; return false; }
         }
         boolean agrees = hope != null && hope[1] == (bestBack ? 1 : 0)

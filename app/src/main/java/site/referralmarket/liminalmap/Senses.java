@@ -73,6 +73,7 @@ final class Senses implements SensorEventListener {
 
     private double height, base = Double.NaN, floor, saidFloor, slow;
     private long pressureAt, stillSince, steppedAt = Long.MIN_VALUE / 2;
+    private int taken; // steps so far
     private boolean climbing;
 
     private long cellAt;
@@ -85,7 +86,7 @@ final class Senses implements SensorEventListener {
         this.handler = handler;
         this.listener = listener;
         sensors = context.getSystemService(SensorManager.class);
-        walker = new Walker((ms, heading, length) -> { steppedAt = walkedAt = ms; if (!waiting) listener.line(Mapper.step(ms - started, heading, length)); });
+        walker = new Walker((ms, heading, length) -> { steppedAt = walkedAt = ms; taken++; if (!waiting) listener.line(Mapper.step(ms - started, heading, length)); });
         ears = new Ears(context, chirps, new Ears.Listener() {
             @Override public void ping(long ms, double quiet, double high, byte[] profile) { ping(ms, quiet, high, profile, null); }
             @Override public void ping(long ms, double quiet, double high, byte[] profile, byte[] other) { handler.post(() -> heard(ms, quiet, high, profile, other)); }
@@ -387,6 +388,8 @@ final class Senses implements SensorEventListener {
         if (Double.isNaN(base)) { base = height = slow = h; return; }
         height += (h - height) * dt / 1.5;
         slow += (height - slow) * dt / 3;
+        // until a few steps are taken, a rise is the phone being picked up, not a floor
+        if (taken < Mapper.SETTLING) { base = height - floor; slow = height; climbing = false; return; }
         double off = height - base - floor;
         if (!climbing) {
             if (Math.abs(off) > 1.2 && ms - steppedAt < 2500) { climbing = true; stillSince = ms; }

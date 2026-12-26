@@ -44,6 +44,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -363,17 +364,41 @@ public class MainActivity extends Activity {
         Session.current.name(f, Mapper.name(at[0], at[1], at[2], name), () -> { if (front) refresh(); });
     }
 
+    /** The plan as a picture to look at, or as a file another program can open and measure. */
     private void sharePlan() {
         if (showing == null) { toast("This one is only the example. Walk a map first"); return; }
         if (Session.current.picture.room.lines.length == 0) { toast("No walls on this map yet"); return; }
+        new AlertDialog.Builder(this).setTitle("Share the floor plan as").setItems(new String[]{
+                "Picture", "Drawing to scale (SVG)", "3D model (OBJ)"}, (d, i) -> {
+            if (i == 0) sharePicture();
+            else try {
+                String name = planName() + (i == 1 ? ".svg" : ".obj");
+                byte[] file = (i == 1 ? drawing() : Plans.obj(Session.current.picture.room)).getBytes(StandardCharsets.UTF_8);
+                send(ShareFile.write(getApplicationContext(), name, file), ShareFile.type(name), "Share the floor plan");
+            } catch (IOException e) { toast("Couldn't make the floor plan"); }
+        }).show();
+    }
+
+    private String planName() { return "Omitter floor plan " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()); }
+
+    private String planTitle() {
+        Mapper.Picture p = Session.current.picture;
+        return Maps.name(this, showing) + (p.room.size[0] > 0 ? ", about " + Math.round(p.room.size[0] * 3.281) + " × " + Math.round(p.room.size[1] * 3.281) + " ft" : "");
+    }
+
+    private String drawing() {
+        Mapper.Picture p = Session.current.picture;
+        return Plans.svg(p.room, p.path, p.leapt, p.names, planTitle());
+    }
+
+    private void sharePicture() {
         Bitmap b = Bitmap.createBitmap(Math.max(1, map.getWidth()), Math.max(1, map.getHeight()), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         c.drawColor(Look.NIGHT);
-        Mapper.Picture p = Session.current.picture;
-        map.plan(c, Maps.name(this, showing) + (p.room.size[0] > 0 ? ", about " + Math.round(p.room.size[0] * 3.281) + " × " + Math.round(p.room.size[1] * 3.281) + " ft" : ""));
+        map.plan(c, planTitle());
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         b.compress(Bitmap.CompressFormat.PNG, 100, png);
-        String name = "Omitter floor plan " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()) + ".png";
+        String name = planName() + ".png";
         try { send(ShareFile.write(getApplicationContext(), name, png.toByteArray()), "image/png", "Share the floor plan"); }
         catch (IOException e) { toast("Couldn't make the floor plan"); }
     }
@@ -579,8 +604,20 @@ public class MainActivity extends Activity {
                 out.write(picture());
                 everything.putExtra("picture", now.getPath());
             } catch (IOException ignored) { } // it goes without one
+            if (Session.current.picture.room.lines.length > 0) {
+                also(everything, "drawing", "map-now.svg", drawing());
+                also(everything, "model", "map-now.obj", Plans.obj(Session.current.picture.room));
+            }
         }
         startActivity(everything);
+    }
+
+    private void also(Intent everything, String extra, String name, String text) {
+        File now = new File(getCacheDir(), name);
+        try (OutputStream out = new FileOutputStream(now)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            everything.putExtra(extra, now.getPath());
+        } catch (IOException ignored) { } // it goes without it
     }
 
     // choices
@@ -795,7 +832,7 @@ public class MainActivity extends Activity {
         String[] kinds = {"automatic", "silent only", "audible allowed"};
         new AlertDialog.Builder(this).setTitle("Options").setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
-                "Permissions", "Share floor plan", "Test chirps at a wall"}, (d, i) -> {
+                "Permissions", "Share floor plan or 3D model", "Test chirps at a wall"}, (d, i) -> {
             if (i == 5) { if (walking()) toast("Stop the walk first"); else testChirps(); }
             if (i == 4) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
             if (i == 0) howTo(null);
