@@ -43,6 +43,9 @@ public final class Turns {
     private final Rhythm rhythm = new Rhythm(4000);
     /** For each output: what the other phone noticed of this one's, and this one of the other's. */
     private final Map<Integer, List<String>> theyNoticed = new LinkedHashMap<>(), weNoticed = new LinkedHashMap<>();
+    /** Times either phone was picked up or turned partway through, which spoils that turn. */
+    private final List<String> moved = new ArrayList<>();
+    private boolean movedThisTurn;
     private boolean running, done;
     private int step = -1, caught, tries;
     private long started;
@@ -79,12 +82,17 @@ public final class Turns {
                 end(false);
             } else if (p[0].equals("H") && running) {
                 hotspot = line.substring(2);
+            } else if (p[0].equals("M") && running) {
+                note("The other phone was moved during " + turnName(Integer.parseInt(p[1])));
             } else if (p[0].equals("R")) {
-                add(theyNoticed, Integer.parseInt(p[1]), full(p[2]));
+                String reading = full(p[2]);
+                add(theyNoticed, Integer.parseInt(p[1]), reading);
+                timeline.add(Timeline.INFO, 0, "The other phone noticed " + reading);
             } else if (p[0].equals("C")) {
                 String[] c = p[2].split(" ");
                 tally("theirs", Integer.parseInt(c[0]), Integer.parseInt(c[1]));
                 add(theyNoticed, Integer.parseInt(p[1]), "heard the hotspot " + c[0] + " of " + c[1] + " times");
+                timeline.add(Timeline.INFO, 0, "The other phone heard this one's hotspot " + c[0] + " of " + c[1] + " times");
             }
         } catch (NumberFormatException | ArrayIndexOutOfBoundsException ignored) { } // a garbled line
     }
@@ -107,11 +115,13 @@ public final class Turns {
             done = false;
             theyNoticed.clear();
             weNoticed.clear();
-            timeline.begin("Started watching. Taking turns with the other phone, " + Build.MODEL);
+            moved.clear();
+            timeline.begin("Started watching. Taking turns with the other phone. This one is the " + Build.MODEL);
             watcher.start();
         }
         handler.removeCallbacks(next);
         handler.removeCallbacks(look);
+        handler.removeCallbacks(still);
         engine.stop();
         if (k >= STEPS) {
             if (leads) say("T " + k);
@@ -125,6 +135,9 @@ public final class Turns {
         if (leads) say("T " + k);
         int output = OUTPUTS[k / 2];
         boolean pulses = (k % 2 == 0) == leads;
+        movedThisTurn = false;
+        timeline.add(Timeline.INFO, 0, "Turn " + (k + 1) + " of " + STEPS + ": " + turnName(k) + (pulses ? ", this one pulses" : ", this one watches"));
+        handler.postDelayed(still, LEAD_IN);
         if (pulses) {
             if (able(output)) handler.postDelayed(() -> pulse(output, k), LEAD_IN);
             else add(theyNoticed, k, "(can't run here)");
@@ -142,6 +155,32 @@ public final class Turns {
     }
 
     private final Runnable next = () -> turn(step + 1);
+
+    private String turnName(int k) {
+        if (k < 0 || k >= STEPS) return "a turn";
+        boolean mine = (k % 2 == 0) == leads;
+        return (mine ? "this phone's " : "the other phone's ") + Config.NAMES[OUTPUTS[k / 2]].toLowerCase(java.util.Locale.US) + " turn";
+    }
+
+    private void note(String what) {
+        moved.add(what);
+        timeline.add(Timeline.INFO, 0, what);
+    }
+
+    /** Twice a second: a phone that turns while it should be lying still has been picked up or knocked. */
+    private final Runnable still = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            // its own buzzing would pass for being moved
+            boolean buzzing = OUTPUTS[step / 2] == Config.VIBRATE && (step % 2 == 0) == leads;
+            if (!movedThisTurn && !buzzing && watcher.turnedAt > started + LEAD_IN) {
+                movedThisTurn = true;
+                note("This phone was moved during " + turnName(step));
+                say("M " + step);
+            }
+            handler.postDelayed(this, 500);
+        }
+    };
 
     private boolean able(int output) {
         if (output == Config.VIBRATE) return engine.hasVibrator();
@@ -199,9 +238,13 @@ public final class Turns {
         if (output == Config.HOTSPOT) {
             if (!watcher.signals.get(Watcher.WIFI).off.isEmpty()) {
                 add(weNoticed, k, "Wi-Fi couldn't be listened to here");
+                timeline.add(Timeline.INFO, 0, "Wi-Fi couldn't be listened to here");
                 return;
             }
-            if (hotspot.isEmpty()) return; // it never started one
+            if (hotspot.isEmpty()) { // it never started one
+                timeline.add(Timeline.INFO, 0, "The other phone's hotspot never started");
+                return;
+            }
             int of = (int) SPOT_TRIES;
             tally("ours", caught, of);
             add(weNoticed, k, "heard the hotspot " + caught + " of " + of + " times");
@@ -209,7 +252,9 @@ public final class Turns {
             timeline.add(Timeline.INFO, 0, "Heard the other phone's hotspot " + caught + " of " + of + " times");
             return;
         }
-        for (Rhythm.Found f : rhythm.found()) {
+        List<Rhythm.Found> all = rhythm.found();
+        if (all.isEmpty()) timeline.add(Timeline.INFO, 0, "Nothing kept time with it");
+        for (Rhythm.Found f : all) {
             add(weNoticed, k, f.reading);
             timeline.add(Timeline.INFO, 0, f.line());
             say("R " + k + " " + (f.reading.length() > CUT ? f.reading.substring(0, CUT) : f.reading));
@@ -268,6 +313,7 @@ public final class Turns {
             b.append(Config.NAMES[output]).append("\n  From this phone: ").append(they == null ? "nothing noticed" : String.join(", ", they))
                     .append("\n  From the other: ").append(we == null ? "nothing noticed" : String.join(", ", we)).append('\n');
         }
+        for (String one : moved) b.append(one).append('\n');
         String table = catches(activity);
         if (!table.isEmpty()) b.append("\nHotspot catches so far\n").append(table);
         return b.toString().trim();
@@ -286,7 +332,9 @@ public final class Turns {
         done = whole;
         handler.removeCallbacks(next);
         handler.removeCallbacks(look);
+        handler.removeCallbacks(still);
         engine.stop();
+        if (!whole) timeline.add(Timeline.INFO, 0, "Stopped partway through");
         // the last results are still on their way, so the watcher stops now and the screen fills in as they land
         watcher.stop();
         timeline.end();
