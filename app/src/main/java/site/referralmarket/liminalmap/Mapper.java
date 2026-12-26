@@ -343,6 +343,7 @@ final class Mapper {
         eye.clear(); // a new walk is a new start for the camera too
         eyeKnown = false;
         aheadX = aheadY = 0;
+        recent.clear();
         floor = 0;
         pressureSaid = 0;
         eyeZero = Double.NaN;
@@ -559,7 +560,8 @@ final class Mapper {
         if (v < 0) return;
         double dt = Math.max(0, Math.min(1000, glide.at - glideAt)) / 1000.0;
         glideAt = glide.at;
-        if (seeing(ms)) { slid = slidX = slidY = heardNow = 0; run = 0; return; }
+        // echoes that move while the phone lies dead still are someone else moving
+        if (seeing(ms) || resting(glide.at)) { slid = slidX = slidY = heardNow = 0; run = 0; return; }
         compare(v, dt);
         if (v == 0 || Math.abs(at[2]) > 0.45) { // stopped, or pointing up or down; bits of nothing must not add up to a step
             if (++idle > 1) {
@@ -641,6 +643,22 @@ final class Mapper {
         knocks.add(s);
     }
 
+    private final List<long[]> recent = new ArrayList<>(); // the last few seconds of shaking: time, then each way
+
+    /** True when the phone was lying dead still about then. A hand is never that steady. */
+    boolean resting(long ms) {
+        long[] low = {0, Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE}, high = {0, Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE};
+        int n = 0;
+        for (long[] s : recent) {
+            if (s[0] < ms - 1500 || s[0] > ms + 1000) continue;
+            n++;
+            for (int i = 1; i < 4; i++) { low[i] = Math.min(low[i], s[i]); high[i] = Math.max(high[i], s[i]); }
+        }
+        if (n < 30) return false;
+        for (int i = 1; i < 4; i++) if (high[i] - low[i] > 8) return false; // fiftieths of a m/s²
+        return true;
+    }
+
     private void shaken(String[] p) {
         long from = Long.parseLong(p[1]) + shift;
         for (String one : p[2].split(",")) {
@@ -649,6 +667,8 @@ final class Mapper {
             int[] now = {Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2])};
             if (shook != null && Math.abs(now[0] - shook[0]) + Math.abs(now[1] - shook[1]) + Math.abs(now[2] - shook[2]) > 125) jolts.add(from + Integer.parseInt(v[3]));
             shook = now;
+            recent.add(new long[]{from + Integer.parseInt(v[3]), now[0], now[1], now[2]});
+            if (recent.size() > 120) recent.remove(0);
         }
     }
 

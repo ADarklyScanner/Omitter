@@ -1,6 +1,8 @@
 package site.referralmarket.liminalmap;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -59,5 +61,18 @@ public class GapTest {
         for (boolean l : p.leapt) if (l) leapt++;
         assertEquals(1, leapt);
         assertEquals(one + 3, p.metres, 1.0); // not another ten for the way back nobody walked
+    }
+
+    @Test public void aPhoneOnATableIsNotInAHand() {
+        Mapper m = new Mapper();
+        StringBuilder table = new StringBuilder(), hand = new StringBuilder();
+        for (int i = 0; i < 100; i++) {
+            table.append(i % 2).append(" 0 1 ").append(i * 40).append(',');
+            hand.append(i % 7 * 9).append(' ').append(i % 5 * 11).append(" 3 ").append(i * 40).append(',');
+        }
+        m.line("A\t1000\t" + table);
+        assertTrue(m.resting(3000));
+        m.line("A\t6000\t" + hand);
+        assertFalse(m.resting(8000));
     }
 }
