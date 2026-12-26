@@ -548,10 +548,26 @@ public class MapperTest {
 
         for (int i = 0; i < 100; i++) { // up the stairs, as the camera sees it
             ms += 100;
+            if (i % 6 == 0) m.line(Mapper.step(ms, 0, 0.3));
             m.line(Mapper.camera(ms, 10 + i * 0.05f, 0, 0.2f + i * 0.03f));
         }
         float[] up = heights(m.picture(true).path);
         assertEquals(3, up[up.length - 1], 1.01);
+    }
+
+    @Test public void aPhoneLiftedAsAWalkStartsIsNotANewFloor() {
+        Mapper m = new Mapper();
+        long ms = 0;
+        for (int i = 0; i < 100; i++) { // picked up off a low table and carried a little way, no footsteps felt
+            ms += 100;
+            m.line(Mapper.camera(ms, i * 0.03f, 0, Math.min(1.3f, i * 0.03f)));
+        }
+        for (int i = 0; i < 100; i++) { // then walked about with it
+            ms += 100;
+            if (i % 6 == 0) m.line(Mapper.step(ms, 0, 0.3));
+            m.line(Mapper.camera(ms, 3 + i * 0.05f, 0, 1.3f));
+        }
+        for (float z : heights(m.picture(true).path)) assertEquals(0, z, 0.01);
     }
 
     @Test public void withoutTheCameraAirPressureStillSaysWhichFloor() {

@@ -123,8 +123,10 @@ final class Mapper {
     private final List<double[]> lately = new ArrayList<>(); // time, magnetic strength, its upward part
     private double floor, twist, firstHeading;
     private double pressureSaid, eyeZero = Double.NaN; // the last height from air pressure, and the camera's height for floor 0
-    static final int SETTLING = 4; // steps into a walk before a change of height can be a change of floor
-    private int taken; // steps of this walk
+    static final int SETTLING = 4; // footsteps into a walk before a change of height can be a change of floor
+    private int footed; // footsteps felt so far in this walk
+    private long footAt = -99999;
+    private double lastZ = Double.NaN; // the camera's height a moment ago
     private boolean walked; // this walk has moved
     private double[] field;
     private int pings, walks = 1;
@@ -238,6 +240,8 @@ final class Mapper {
                 case "S": {
                     long at = time(p[1]);
                     footfalls.add(at);
+                    footed++;
+                    footAt = at;
                     stepped(at, Double.parseDouble(p[2]), Double.parseDouble(p[3]));
                     break;
                 }
@@ -384,7 +388,8 @@ final class Mapper {
         pressureSaid = 0;
         eyeZero = Double.NaN;
         walked = false;
-        taken = 0;
+        footed = 0;
+        lastZ = Double.NaN;
         shift = clock + 60000;
         walks++;
         began.add(shift);
@@ -436,8 +441,11 @@ final class Mapper {
             if (!walked) floor = 0; // walls seen by the camera stand on 0, so the walk starts there too
             eyeZero = z - floor;
         }
-        if (taken < SETTLING) eyeZero = z - floor; // the phone being picked up, not a floor
-        else if (Math.abs(z - eyeZero - floor) > 1) floor = z - eyeZero; // stairs, not just an arm going up and down
+        // a floor is only climbed on foot: height that comes without steps is the phone being picked up or put down
+        boolean afoot = footed >= SETTLING && ms - footAt < 3000;
+        if (!afoot && !Double.isNaN(lastZ) && Math.abs(z - lastZ) < 0.5) eyeZero += z - lastZ;
+        lastZ = z;
+        if (Math.abs(z - eyeZero - floor) > 1) floor = z - eyeZero; // stairs, not just an arm going up and down
         eye.add(new double[]{ms, x, y, z});
         if (eye.size() > 60) eye.remove(0);
         double dx = x - eyeX, dy = y - eyeY, length = Math.hypot(dx, dy);
@@ -565,7 +573,6 @@ final class Mapper {
         lately.removeIf(f -> f[0] < ms);
         if (camera) laps.sure(heading, length, field); else laps.step(heading, length, field, pocket);
         walked = true;
-        taken++;
         heights.add((float) floor);
         times.add(Math.max(ms, times.get(times.size() - 1)));
     }
