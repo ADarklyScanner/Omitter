@@ -118,6 +118,12 @@ final class Link {
         in = null;
     }
 
+    /** The other phone, while connected. */
+    BluetoothDevice peer() {
+        if (!connected) return null;
+        return stays ? other : gatt == null ? null : gatt.getDevice();
+    }
+
     /** Under 20 characters, so it fits in one packet on any phone. Old news is dropped rather than queued up. */
     void send(String line) {
         handler.post(() -> {

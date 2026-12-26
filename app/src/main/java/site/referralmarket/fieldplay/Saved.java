@@ -45,6 +45,27 @@ public final class Saved {
 
     private static String count(int n, String one) { return n + " " + one + (n == 1 ? "" : "s"); }
 
+    /** True for a recording that came over from the linked phone. */
+    static boolean theirs(Context c, File record) {
+        return c.getSharedPreferences("theirs", Context.MODE_PRIVATE).contains("sessions/" + record.getName());
+    }
+
+    /** The other phone's recording that was running during this one, or null. */
+    static File alongside(Context c, File record) {
+        List<Timeline.Event> mine = Timeline.read(record);
+        if (mine.isEmpty()) return null;
+        File best = null;
+        long most = 30_000; // half a minute together at the least
+        for (File f : new Timeline(c).list()) {
+            if (f.equals(record) || theirs(c, f) == theirs(c, record)) continue;
+            List<Timeline.Event> other = Timeline.read(f);
+            if (other.isEmpty()) continue;
+            long both = Math.min(mine.get(mine.size() - 1).at, other.get(other.size() - 1).at) - Math.max(mine.get(0).at, other.get(0).at);
+            if (both > most) { most = both; best = f; }
+        }
+        return best;
+    }
+
     /** Newest first. */
     public static List<Record> all(Context c) {
         List<Record> out = new ArrayList<>();
@@ -64,7 +85,7 @@ public final class Saved {
             long from = events.get(0).at, to = events.get(events.size() - 1).at;
             long minutes = Math.round((to - from) / 60000.0);
             out.add(new Record(f, from,
-                    new SimpleDateFormat("MMM d, HH:mm", Locale.US).format(new Date(from)) + ", " + (minutes < 1 ? "under a minute" : minutes + " min"),
+                    (theirs(c, f) ? "Other phone, " : "") + new SimpleDateFormat("MMM d, HH:mm", Locale.US).format(new Date(from)) + ", " + (minutes < 1 ? "under a minute" : minutes + " min"),
                     count(changes, "change") + ", " + count(marks, "mark") + ", " + count(devices, "device"),
                     changes, links(c).getString(f.getName(), null)));
         }

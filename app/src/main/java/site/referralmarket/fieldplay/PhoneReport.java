@@ -81,6 +81,9 @@ final class PhoneReport {
             for (Map.Entry<String, ?> e : own.entrySet()) b.append(e.getKey()).append(": ").append(e.getValue()).append('\n');
         }
 
+        String caught = Turns.catches(c);
+        if (!caught.isEmpty()) b.append("\nHotspot catches, taking turns\n").append(caught).append('\n');
+
         b.append("\nPermissions\n");
         try {
             PackageInfo p = c.getPackageManager().getPackageInfo(c.getPackageName(), PackageManager.GET_PERMISSIONS);

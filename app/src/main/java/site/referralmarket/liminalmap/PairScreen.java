@@ -3,6 +3,7 @@ package site.referralmarket.liminalmap;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.Context;
@@ -23,10 +24,13 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.List;
 import java.util.Locale;
+
+import site.referralmarket.fieldplay.Turns;
 
 /** Links two phones: each is told its part, they find each other, chirp until they have, and say so. */
 public class PairScreen extends Activity {
@@ -34,6 +38,10 @@ public class PairScreen extends Activity {
     private TextView state, more;
     private Button first, second;
     private Picture picture;
+    private Switch swap;
+    private Button test;
+    private Turns turns;
+    private boolean shownResults;
     private boolean stays; // the part being asked for, until the link exists
     private long linkedAt;
 
@@ -66,15 +74,30 @@ public class PairScreen extends Activity {
         more.setMinLines(3);
         more.setPadding(side, 0, side, side);
         page.addView(more);
+        swap = new Switch(this);
+        swap.setText("Swap recordings and maps");
+        swap.setTextColor(Look.PALE);
+        swap.setTextSize(16);
+        swap.setPadding(side, 0, side, Look.dp(this, 14));
+        swap.setOnClickListener(v -> { if (Pairing.current != null) Pairing.current.swapping(swap.isChecked()); });
+        page.addView(swap, new LinearLayout.LayoutParams(-1, -2));
         first = Look.button(this, "", true);
+        test = Look.button(this, "", false);
         second = Look.button(this, "", false);
-        for (Button b : new Button[]{first, second}) {
+        for (Button b : new Button[]{first, test, second}) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
             p.setMargins(side, 0, side, Look.dp(this, 10));
             page.addView(b, p);
         }
+        test.setOnClickListener(v -> {
+            if (turns == null) return;
+            if (turns.running()) turns.stop();
+            else { shownResults = false; turns.start(); }
+            paint();
+        });
         first.setOnClickListener(v -> {
             Pairing now = Pairing.current;
+            if (turns != null && now != null) turns.stop();
             if (now == null) choose(false);
             else if (!now.stays && now.ready) { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }
         });
@@ -99,6 +122,7 @@ public class PairScreen extends Activity {
 
     @Override protected void onStop() {
         Pairing now = Pairing.current;
+        if (turns != null) turns.close();
         // the one that stays can only hear while it is on screen; a half-made link isn't left chirping
         if (now != null && (now.stays || !now.ready) && !isChangingConfigurations()) Pairing.end();
         super.onStop();
@@ -206,9 +230,32 @@ public class PairScreen extends Activity {
             boolean walk = !p.stays && p.ready;
             one = walk ? "Open the map" : null;
             two = p.stays || p.ready ? "Stop linking" : "Cancel";
+            if (p.ready && !p.swapSays().isEmpty()) small += "\n" + p.swapSays() + ".";
             picture.show(p.ready ? 3 : p.linked ? 2 : 1, p.stays);
             dim(p.stays && p.ready);
         }
+        swap.setVisibility(p != null && p.ready && Exchange.able() ? View.VISIBLE : View.GONE);
+        if (p != null && p.ready && p.linked) {
+            if (turns == null) turns = new Turns(this, !p.stays, line -> {
+                Pairing now = Pairing.current;
+                if (now != null) now.sendLine(line);
+            }, () -> Pairing.current == null ? Double.NaN : Pairing.current.distance());
+            Turns mine = turns;
+            p.turns = mine::heard;
+        }
+        boolean testing = turns != null && turns.running();
+        if (testing) small = turns.say();
+        test.setVisibility(p != null && p.ready && !p.stays && turns != null && (p.linked || testing) ? View.VISIBLE : View.GONE);
+        set(test, testing ? "Stop testing" : "Take turns testing");
+        if (turns != null && turns.done() && !shownResults && !turns.running()) {
+            shownResults = true;
+            Turns mine = turns;
+            handler.postDelayed(() -> { // the last lines from the other phone are still on their way
+                if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(this).setTitle("Taking turns")
+                        .setMessage(mine.say()).setPositiveButton("OK", null).show();
+            }, 2000);
+        }
+        if (p != null) swap.setChecked(Exchange.on(this));
         set(state, big);
         set(more, small);
         first.setVisibility(one == null ? View.GONE : View.VISIBLE);

@@ -298,7 +298,9 @@ public class MainActivity extends Activity implements Walks.Home {
         String last = tally.end(); // the part of a minute that hasn't been written yet
         if (last != null) keepMinute(last);
         if (watcher.running()) keepBeats(true);
-        Saved.open(this, records.get(0));
+        Saved.Record newest = records.get(0); // this phone's own, if it has one
+        for (Saved.Record r : records) if (!Saved.theirs(this, r.file)) { newest = r; break; }
+        Saved.open(this, newest);
     }
 
     private final Runnable refresh = new Runnable() {

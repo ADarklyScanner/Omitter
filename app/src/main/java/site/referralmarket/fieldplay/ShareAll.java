@@ -80,6 +80,7 @@ public class ShareAll extends Activity {
                 File[] all = new File(root, folder).listFiles();
                 if (all != null) for (File f : all) add(zip, f, folder + "/" + f.getName());
             }
+            text(zip, "from-other-phone.txt", String.join("\n", context.getSharedPreferences("theirs", Context.MODE_PRIVATE).getAll().keySet()));
             if (picture != null && picture.isFile()) {
                 zip.putNextEntry(new ZipEntry("map.png"));
                 try (InputStream in = new FileInputStream(picture)) {

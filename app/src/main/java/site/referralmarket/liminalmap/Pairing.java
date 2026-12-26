@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * The two-phone link, which outlives its screen so that walking can use it. One phone walks, one stays put.
@@ -30,6 +31,9 @@ public final class Pairing {
     private WifiRange wifi;
     private final Rough rough = new Rough();
     private long linkedSince, wifiSaid;
+    private final Exchange exchange;
+    private int psm; // the number the phone that stays can be called on for a swap
+    private static final long SWAP_AGAIN = 180_000;
     /** Ready without ever having heard a chirp. */
     volatile boolean wifiOnly;
     private static final long CHIRPS_FIRST = 30000; // Wi-Fi only gets to say "ready" once chirps have had this long
@@ -56,6 +60,7 @@ public final class Pairing {
     private Pairing(Context context, boolean stays) {
         this.context = context;
         this.stays = stays;
+        exchange = new Exchange(context);
         link = new Link(context, stays, new Link.Listener() {
             @Override public void line(String line) { heard(line); }
             @Override public void connected(boolean is) {
@@ -69,6 +74,10 @@ public final class Pairing {
                     }
                     introduce();
                     handler.postDelayed(Pairing.this::introduce, 4000); // the first can be lost while the link settles
+                    handler.postDelayed(Pairing.this::offer, 5000);
+                }
+                if (!is) handler.removeCallbacks(Pairing.this::offer);
+                if (is) {
                 }
                 if (stays) {
                     // until it is told otherwise, the chirp both phones sync on: one that can be heard
@@ -79,7 +88,33 @@ public final class Pairing {
         });
     }
 
+    /** Starts, or keeps up, the swapping of recordings: straight after linking and now and then after. */
+    private void offer() {
+        if (current != this || !linked || !Exchange.on(context)) return;
+        if (stays) {
+            int number = exchange.listen();
+            if (number > 0) link.send("p " + number);
+        } else if (Session.current == null || !Session.current.walking) { // a walk needs the link to itself
+            exchange.call(link.peer(), psm);
+        }
+    }
+
+    private final Runnable offerNowAndThen = new Runnable() {
+        @Override public void run() {
+            offer();
+            handler.postDelayed(this, SWAP_AGAIN);
+        }
+    };
+
+    void swapping(boolean on) {
+        Exchange.set(context, on);
+        if (on) handler.post(this::offer);
+    }
+
+    String swapSays() { return exchange.say(); }
+
     private void start() {
+        handler.postDelayed(offerNowAndThen, SWAP_AGAIN);
         if (stays) {
             sound = new Stays(context, new Stays.Listener() {
                 @Override public void heard(double before) { link.send("d " + Math.round(before * 10)); }
@@ -188,9 +223,24 @@ public final class Pairing {
         if (linked && name != null && !name.isEmpty()) handler.post(() -> link.send("h " + cut(name)));
     }
 
+    /** Whoever is running the two phones' turns at testing each other. */
+    volatile Consumer<String> turns;
+
+    void sendLine(String line) { link.send(line); }
+
     private void heard(String line) {
         String[] p = line.split(" ", 2);
         if (p.length < 2) return;
+        if (p[0].equals("T") || p[0].equals("H") || p[0].equals("R") || p[0].equals("C") || p[0].equals("X")) {
+            Consumer<String> to = turns;
+            if (to != null) handler.post(() -> to.accept(line));
+            return;
+        }
+        if (p[0].equals("p") && !stays) {
+            try { psm = Integer.parseInt(p[1]); } catch (NumberFormatException e) { return; }
+            handler.post(this::offer);
+            return;
+        }
         if (p[0].equals("n") || p[0].equals("h")) {
             Tags.other(context, p[0].equals("n") ? "name" : "hotspot", p[1]);
             return;
@@ -264,6 +314,7 @@ public final class Pairing {
         handler.removeCallbacksAndMessages(null);
         quiet();
         if (wifi != null) wifi.close();
+        exchange.close();
         link.close();
         if (sound != null) { Stays s = sound; sound = null; new Thread(s::stop).start(); }
         walker = null;

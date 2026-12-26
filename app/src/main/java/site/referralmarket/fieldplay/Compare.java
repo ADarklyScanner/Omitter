@@ -20,6 +20,13 @@ public class Compare extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (state != null) return; // the picker or the answer is already up
+        String name = new File(String.valueOf(getIntent().getStringExtra(SESSION))).getName();
+        File session = new File(new File(getFilesDir(), "sessions"), name);
+        File alongside = Saved.alongside(this, session);
+        if (alongside != null) { // already sent over the link, so there is nothing to pick
+            ask(Shelf.digest(getFilesDir(), session).compare(Shelf.digest(getFilesDir(), alongside).export()), "OK", null);
+            return;
+        }
         ask("Pick the summary the other phone shared", "Pick it", () -> {
             try {
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
