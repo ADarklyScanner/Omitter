@@ -40,6 +40,8 @@ final class Mapper {
         float apart = Float.NaN, stayMagnetic = Float.NaN, staySound = Float.NaN; // metres to it, and what it last read
         int steps, laps, pings, echoes, walks;
         boolean seeing; // the camera knows where the phone is
+        int unread;     // lines of the file that could not be read
+        boolean newer;  // made by a later version than this one
         float strengthNow, humNow, soundNow, highNow, cellNow; // for the list on screen while walking
         int wifiNow, bluetoothNow;
         double metres;
@@ -175,6 +177,12 @@ final class Mapper {
     static String floor(long ms, double z) { return String.format(Locale.US, "Z\t%d\t%.2f", ms, z); }
     static String pocket(long ms, boolean in) { return "P\t" + ms + "\t" + (in ? 1 : 0); }
     static String again() { return "W"; }
+
+    /** Which way of writing map files this is. A file without the line is from before it was numbered. */
+    static final int FORMAT = 1;
+
+    /** Says which format the lines after it are in, and which version of the app wrote them. */
+    static String header(String app) { return "H\t" + FORMAT + "\t" + app.replaceAll("[\\t\\r\\n]+", " "); }
     /** A name someone gave a spot. An empty one takes the name there away. */
     static String name(double x, double y, double z, String name) {
         return String.format(Locale.US, "N\t%.3f\t%.3f\t%.3f\t%s", x, y, z, name.replaceAll("[\\t\\r\\n]+", " ").trim());
@@ -232,8 +240,14 @@ final class Mapper {
         for (int i = 2; i < p.length; i++) if (p[i].startsWith(LIGHT + "=")) light = Float.parseFloat(p[i].substring(LIGHT.length() + 1));
     }
 
-    /** Broken or unknown lines are skipped, so a cut-off file still opens. */
+    private int unread; // lines that could not be made sense of
+    private boolean newer; // some of it was written in a later format than this app knows
+
+    int unread() { return unread; }
+
+    /** Broken or unknown lines are skipped, so a cut-off file still opens. They are counted. */
     void line(String line) {
+        if (line.isEmpty()) return;
         String[] p = line.split("\t", -1);
         try {
             switch (p[0]) {
@@ -263,9 +277,12 @@ final class Mapper {
                 case "V": time(p[1]); values(p); break;
                 case "K": noticed(time(p[1]), Long.parseLong(p[2]), p[3].replace("\\n", "\n")); break;
                 case "B": break; // when Android changed its mind about the phone's own magnetism, for looking into later
-                default: return;
+                case "I": return; // which phone it was and how it did, for reading by eye
+                case "H": newer |= Integer.parseInt(p[1]) > FORMAT; return;
+                default: unread++; return;
             }
         } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
+            unread++;
             return;
         }
         log.accept(line);
@@ -975,6 +992,8 @@ final class Mapper {
             }
         }
         out.pings = pings;
+        out.unread = unread;
+        out.newer = newer;
         out.names = new ArrayList<>(names);
         if (!ranges.isEmpty() && clock - ranges.get(ranges.size() - 1).ms < 4000) out.apart = ranges.get(ranges.size() - 1).metres;
         else if (!loose.isEmpty() && clock - loose.get(loose.size() - 1).ms < 4000) out.apart = loose.get(loose.size() - 1).metres;

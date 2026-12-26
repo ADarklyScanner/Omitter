@@ -1,6 +1,7 @@
 package site.referralmarket.liminalmap;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -91,10 +92,16 @@ final class Session {
             }
             mapper.log = this::write;
             if (old != null) mapper.line(Mapper.again());
+            write(Mapper.header(version()));
             write("I\t" + Build.MANUFACTURER + " " + Build.MODEL + "\tAndroid " + Build.VERSION.RELEASE);
             senses.start(started);
             tick.run();
         });
+    }
+
+    private String version() {
+        try { return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return "?"; }
     }
 
     private void write(String line) {
@@ -229,7 +236,7 @@ final class Session {
         handler.post(() -> {
             handler.removeCallbacks(tick);
             senses.stop();
-            write("I\t" + senses.about());
+            write("I\t" + senses.about() + "\tunreadable lines " + mapper.unread());
             redraw(true);
             File file = null;
             try {

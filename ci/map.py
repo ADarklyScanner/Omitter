@@ -196,7 +196,10 @@ held = [t for t in phone.spots() if ' AM' in t[0] or ' PM' in t[0]]
 if held:
     x, y = str((held[0][1] + held[0][3]) // 2), str((held[0][2] + held[0][4]) // 2)
     adb('shell', 'input', 'swipe', x, y, x, y, '900'); time.sleep(2)
-    check('hold picks a save', says('1 picked', 5) and says('All', 5)); shot('16c-picked'); tap('Close')
+    check('hold picks a save', says('1 picked', 5)); shot('16c-picked')
+    check('all of them can be picked', bool(phone.where('All')))  # buttons may show in capitals
+    if bad: print('on screen:', [t[0] for t in phone.spots()])
+    tap('Close')
     tap('Saved')
 check('merge', tap('Merge maps')); shot('16d-merge')
 text = [t for t in phone.spots() if t[0] in ('Kitchen',) or ' AM' in t[0] or ' PM' in t[0]]
