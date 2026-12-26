@@ -106,7 +106,9 @@ def change():
 press('Test a change', 'It got'); press('It got brighter', 'Find what causes it', anywhere=True, name='A change in the list')
 press('Readings', 'Every reading'); press('Every reading', 'Only what changed'); shot('f-moment'); back()
 check('A change on the page', change())
-if not tap('I know what it was'): change(); tap('I know what it was') # a new change can push the list down under the finger
+for _ in range(3): # a new change can push the list down under the finger
+    if tap('I know what it was') and where('Save'): break
+    back(); change()
 adb('shell', 'input', 'text', 'fridge'); time.sleep(2); press('Save', 'You said: fridge')
 change(); press('Repeat it', 'Repeating Speaker'); shot('g-repeat'); press('Stop all', 'Start all')
 change(); press('Find what causes it', 'This runs it again'); shot('h-ask')

@@ -180,7 +180,7 @@ final class Watcher implements SensorEventListener {
             if (s.getReportingMode() == Sensor.REPORTING_MODE_ONE_SHOT || !types.add(s.getType())) continue;
             // the old compass reading: its angles jump from 360 to 0 at north, and the magnet and rotation readings cover it
             if (s.getType() == ORIENTATION) continue;
-            if (copy(s)) continue; // one jolt is one thing, not six
+            if (copy(s) || handling(s)) continue; // one jolt is one thing, not six, and your hand isn't news
             sensorIndex.put(s, signals.size());
             add(Rules.sensor(s.getName()), "", 1);
         }
@@ -194,7 +194,18 @@ final class Watcher implements SensorEventListener {
     private static boolean copy(Sensor s) {
         for (int type : COPIES) if (s.getType() == type) return true;
         String name = s.getName().toLowerCase(java.util.Locale.US);
-        return name.contains("uncalibrated") || name.contains("interrupt") || name.contains("light strm");
+        return name.contains("uncalibrated") || name.contains("interrupt") || name.contains("light strm")
+                || name.contains("cct") || name.contains("auto brightness"); // the light sensor again
+    }
+
+    private static final String[] HANDLING = {"grip", "orientation", "touch", "palm", "tilt", "pick up", "pocket",
+            "cover", "gesture", "step", "hall ic"};
+
+    /** Sensors that only say how the phone is being held or carried. */
+    private static boolean handling(Sensor s) {
+        String name = s.getName().toLowerCase(java.util.Locale.US);
+        for (String word : HANDLING) if (name.contains(word)) return true;
+        return false;
     }
 
     private void add(String name, String unit, float floor) { signals.add(new Signal(name, unit, floor)); }
