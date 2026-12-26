@@ -287,7 +287,7 @@ final class MapView extends View {
         if (spot != null) spot(c);
         if (live) phone(c);
         key.setEmpty();
-        if (ends != null) legend(c, ends);
+        legend(c, ends);
         ruler(c);
         place(c);
     }
@@ -367,6 +367,8 @@ final class MapView extends View {
         List<RectF> taken = new ArrayList<>();
         for (View v : over) if (v != null && v.getVisibility() == VISIBLE) taken.add(new RectF(v.getLeft(), v.getTop(), v.getRight(), v.getBottom()));
         if (!key.isEmpty()) taken.add(key);
+        float dot = Look.dp(getContext(), 9);
+        for (Pile p : piles) taken.add(new RectF(p.x - dot, p.y - dot, p.x + dot, p.y + dot));
         int most = zoom < 1.6 ? 3 : zoom < 3 ? 7 : 99, done = 0;
         for (Tag t : tags) {
             if (done < most && fitted(c, t, taken)) { done++; continue; }
@@ -747,7 +749,16 @@ final class MapView extends View {
     }
 
     private void legend(Canvas c, float[] ends) {
+        boolean taps = false, changed = false;
+        for (Pile p : piles) { taps |= p.taps > 0; changed |= !p.changes.isEmpty(); }
         float pad = Look.dp(getContext(), 12), wide = Look.dp(getContext(), 120), tall = Look.dp(getContext(), 8), y = getHeight() - pad - tall;
+        if (ends == null) { // nothing to colour, and the dots still have to say what they are
+            float line = y + tall;
+            if (changed) line = note(c, pad, line, 0xFF3FD9C0, "something changed");
+            if (taps) line = note(c, pad, line, 0xFFFFC94A, "you tapped a wall");
+            if (changed || taps) key.set(0, line, pad * 2 + wide, getHeight());
+            return;
+        }
         int[] ramp = ramp();
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFF000000);
@@ -765,8 +776,6 @@ final class MapView extends View {
         float top = y - Look.dp(getContext(), 24) - words.getTextSize();
         // what the dots mean, and that a flat looking map really is flat
         float line = top;
-        boolean taps = false, changed = false;
-        for (Pile p : piles) { taps |= p.taps > 0; changed |= !p.changes.isEmpty(); }
         if (real != null) line = note(c, pad, line, 0, "Nearly even: " + String.format(Locale.US, form, real[1] - real[0]) + unit.replace("dBm", "dB") + " apart");
         if (changed) line = note(c, pad, line, 0xFF3FD9C0, "something changed");
         if (taps) line = note(c, pad, line, 0xFFFFC94A, "you tapped a wall");
