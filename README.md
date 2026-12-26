@@ -74,7 +74,7 @@ A finding says what followed what, never what caused it. With many things tested
 
 ## Two phones
 
-Tap **Sync another device**, on **Devices**, on both phones. Pick **I walk with this one** on your phone and **This one stays put** on the other. They find each other over Bluetooth, chirp out loud until each has heard the other, and say **Ready**. Then leave the second phone where it is, screen on, and walk.
+Tap **Sync another device**, on **Devices**, on both phones. Pick **I walk with this one** on your phone and **This one stays put** on the other. They find each other over Bluetooth, chirp out loud until each has heard the other. Yours says **Ready** and the other says **Leave me here**, large enough to read without picking it up. Leave it where it is, screen on, and walk.
 
 If both phones can also measure distance over Wi-Fi (many recent ones can, with Wi-Fi on), that is used as a rougher backup when chirps don't get through.
 

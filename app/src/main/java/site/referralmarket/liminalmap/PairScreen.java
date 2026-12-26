@@ -19,6 +19,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -43,7 +44,7 @@ public class PairScreen extends Activity {
     private Turns turns;
     private boolean shownResults;
     private boolean stays; // the part being asked for, until the link exists
-    private long linkedAt;
+    private long linkedAt, readyAt, brightUntil;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -190,6 +191,16 @@ public class PairScreen extends Activity {
         paint();
     }
 
+    private static void size(TextView v, int sp) {
+        if (Math.round(v.getTextSize() / v.getResources().getDisplayMetrics().scaledDensity) != sp) v.setTextSize(sp);
+    }
+
+    /** A touch anywhere lights a dimmed screen up again. */
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        brightUntil = SystemClock.elapsedRealtime() + 15000;
+        return super.dispatchTouchEvent(e);
+    }
+
     private static void set(TextView v, String text) {
         if (!v.getText().toString().equals(text)) v.setText(text);
     }
@@ -214,8 +225,8 @@ public class PairScreen extends Activity {
             String apart = Double.isNaN(d) ? "" : String.format(Locale.US, "%.0f ft apart. ", d * 3.281);
             if (!p.trouble.isEmpty()) { big = p.trouble; small = "Stop, fix that, and try again."; }
             else if (p.ready) {
-                big = "Ready";
-                small = p.stays ? apart + "Leave me here with this screen on."
+                big = p.stays ? "Leave me here" : "Ready";
+                small = p.stays ? apart + "Keep this screen on."
                         : apart + (!p.linked ? "The link dropped. It is looking again."
                         : (p.wifiOnly ? "By Wi-Fi only, no chirps heard yet, so this is rough. " : "") + "Leave the other phone where it is, then walk.");
             } else if (!p.linked) {
@@ -232,7 +243,6 @@ public class PairScreen extends Activity {
             two = p.stays || p.ready ? "Stop linking" : "Cancel";
             if (p.ready && !p.swapSays().isEmpty()) small += "\n" + p.swapSays() + ".";
             picture.show(p.ready ? 3 : p.linked ? 2 : 1, p.stays);
-            dim(p.stays && p.ready);
         }
         swap.setVisibility(p != null && p.ready && Exchange.able() ? View.VISIBLE : View.GONE);
         if (p != null && p.ready && p.linked) {
@@ -256,6 +266,14 @@ public class PairScreen extends Activity {
             }, 2000);
         }
         if (p != null) swap.setChecked(Exchange.on(this));
+        // the one left behind says it large enough to read without picking it up, and stays bright for a while
+        boolean left = p != null && p.stays && p.ready;
+        long now = SystemClock.elapsedRealtime();
+        if (!left) readyAt = 0;
+        else if (readyAt == 0) readyAt = now;
+        dim(left && now - readyAt > 30000 && now > brightUntil);
+        size(state, left ? 44 : 24);
+        size(more, left ? 24 : 16);
         set(state, big);
         set(more, small);
         first.setVisibility(one == null ? View.GONE : View.VISIBLE);
