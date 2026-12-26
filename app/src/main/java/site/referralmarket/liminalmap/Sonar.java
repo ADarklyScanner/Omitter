@@ -17,6 +17,10 @@ final class Sonar {
         void ping(long at, double direct, double quiet, double high, byte[] profile);
         /** A stretch in which the phone could not hear itself. */
         void deaf();
+        /** The same ping as the other microphone heard it, when there is one. */
+        default void ping(long at, double direct, double quiet, double high, byte[] profile, byte[] other) {
+            ping(at, direct, quiet, high, profile);
+        }
         /** The other phone's chirp, this many samples after ours. */
         default void other(long at, double after) { }
     }
@@ -66,14 +70,34 @@ final class Sonar {
 
     private double behind(long sample) { return second[(int) (sample % second.length)]; }
 
-    private double match(long from) {
+    private double match(long from) { return match(ring, from); }
+
+    private double match(double[] in, long from) {
         double a = 0, b = 0;
         for (int i = 0; i < Chirp.LENGTH; i++) {
-            double v = at(from + i);
+            double v = in[(int) ((from + i) % in.length)];
             a += v * chirp.cos[i];
             b += v * chirp.sin[i];
         }
         return Math.sqrt(a * a + b * b);
+    }
+
+    /** The echoes after a chirp as the other microphone heard them, timed from its own hearing of the chirp. */
+    private byte[] otherEar(long heard, double direct) {
+        long first = heard;
+        double most = 0;
+        for (long s = Math.max(0, heard - SLACK); s <= heard + SLACK * 3; s++) { // it may be a hand's length further off
+            double m = match(second, s);
+            if (m > most) { most = m; first = s; }
+        }
+        if (most < direct * 0.02 || first + TAIL + Chirp.LENGTH > total) return null;
+        byte[] profile = new byte[BINS];
+        for (int b = 0; b < BINS; b++) {
+            double best = 0;
+            for (int i = 0; i < STEP; i++) best = Math.max(best, match(second, first + b * STEP + i));
+            profile[b] = pack(best / most);
+        }
+        return profile;
     }
 
     private double high(long before) {
@@ -157,7 +181,8 @@ final class Sonar {
                 }
                 if (!Double.isNaN(after)) { listener.other(heard, after); theirs = true; }
             }
-            if (!theirs) listener.ping(heard, direct, 20 * Math.log10(Math.sqrt(sum / Math.max(1, n)) + 1), high(heard), profile);
+            if (!theirs) listener.ping(heard, direct, 20 * Math.log10(Math.sqrt(sum / Math.max(1, n)) + 1), high(heard), profile,
+                    second == null ? null : otherEar(heard, direct));
             expected = heard + Chirp.PERIOD;
             base = expected - 1300;
         }

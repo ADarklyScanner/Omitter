@@ -21,6 +21,8 @@ import java.util.List;
 final class Ears {
     interface Listener {
         void ping(long elapsedMs, double quiet, double high, byte[] profile);
+        /** The same with what the other microphone heard of it, or null. */
+        default void ping(long elapsedMs, double quiet, double high, byte[] profile, byte[] other) { ping(elapsedMs, quiet, high, profile); }
         void deaf(boolean is);
         /** Another phone's chirp, this many samples after ours. */
         default void other(long elapsedMs, double after) { }
@@ -376,9 +378,12 @@ final class Ears {
         int[] silent = {0};
         Sonar sonar = new Sonar(chirp, new Sonar.Listener() {
             @Override public void ping(long at, double direct, double quiet, double high, byte[] profile) {
+                ping(at, direct, quiet, high, profile, null);
+            }
+            @Override public void ping(long at, double direct, double quiet, double high, byte[] profile, byte[] other) {
                 if (silent[0] > 6) listener.deaf(false);
                 silent[0] = 0;
-                listener.ping(first[0] + at * 1000 / Chirp.RATE, quiet, high, profile);
+                listener.ping(first[0] + at * 1000 / Chirp.RATE, quiet, high, profile, other);
             }
             @Override public void deaf() { if (++silent[0] == 7) listener.deaf(true); }
             @Override public void other(long at, double after) { listener.other(first[0] + at * 1000 / Chirp.RATE, after); }

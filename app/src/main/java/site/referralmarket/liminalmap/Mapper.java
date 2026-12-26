@@ -152,8 +152,10 @@ final class Mapper {
     static String stayed(long ms, double magnetic, double sound) { return String.format(Locale.US, "Q\t%d\t%.1f\t%.1f", ms, magnetic, sound); }
     /** What follows is another map of the same place, which began here and turned this way. */
     static String join(double x, double y, double turn) { return String.format(Locale.US, "J\t%.3f\t%.3f\t%.4f", x, y, turn); }
-    static String ping(long ms, float[] aim, double quiet, double high, byte[] profile) {
-        return String.format(Locale.US, "E\t%d\t%.3f\t%.3f\t%.3f\t%.1f\t%.1f\t%s", ms, aim[0], aim[1], aim[2], quiet, high, Base64.getEncoder().encodeToString(profile));
+    static String ping(long ms, float[] aim, double quiet, double high, byte[] profile) { return ping(ms, aim, quiet, high, profile, null); }
+    static String ping(long ms, float[] aim, double quiet, double high, byte[] profile, byte[] other) {
+        return String.format(Locale.US, "E\t%d\t%.3f\t%.3f\t%.3f\t%.1f\t%.1f\t%s", ms, aim[0], aim[1], aim[2], quiet, high, Base64.getEncoder().encodeToString(profile))
+                + (other == null ? "" : "\t" + Base64.getEncoder().encodeToString(other));
     }
     static String magnet(long ms, float[] aim, double strength, double up, double hum) {
         return String.format(Locale.US, "M\t%d\t%.3f\t%.3f\t%.3f\t%.2f\t%.2f\t%.3f", ms, aim[0], aim[1], aim[2], strength, up, hum);
@@ -210,7 +212,8 @@ final class Mapper {
                 case "P": pocket = p[2].equals("1"); glide = new Glide(); echoes = new Echoes(); time(p[1]); field = null; lately.clear(); break;
                 case "W": restart(p); break;
                 case "J": joined(Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])); break;
-                case "E": echo(time(p[1]), aim(p), Float.parseFloat(p[5]), Float.parseFloat(p[6]), Base64.getDecoder().decode(p[7])); break;
+                case "E": echo(time(p[1]), aim(p), Float.parseFloat(p[5]), Float.parseFloat(p[6]), Base64.getDecoder().decode(p[7]),
+                        p.length > 8 ? Base64.getDecoder().decode(p[8]) : null); break;
                 case "M": magnetic(time(p[1]), aim(p), Double.parseDouble(p[5]), Double.parseDouble(p[6]), Float.parseFloat(p[7])); break;
                 case "D": device(p); break;
                 case "R": ranged(time(p[1]), Float.parseFloat(p[2])); break;
@@ -690,7 +693,7 @@ final class Mapper {
         return out;
     }
 
-    private void echo(long ms, float[] at, float quiet, float up, byte[] profile) {
+    private void echo(long ms, float[] at, float quiet, float up, byte[] profile, byte[] other) {
         if (profile.length != Sonar.BINS) return;
         knock(ms, at, quiet);
         pings++;
@@ -704,13 +707,26 @@ final class Mapper {
             return;
         }
         slide(ms, at, profile);
-        double[] far = echoes.pick(profile, moving(ms));
+        boolean moving = moving(ms);
+        double[] far = echoes.pick(profile, moving);
+        keep(ms, at, far, echoes.confirmed(far, other != null && other.length == Sonar.BINS ? other : null));
+        // held dead still, pings are also added up to reach walls too faint to pick out one at a time
+        if (!pocket && !moving && resting(ms)) {
+            double[] deep = echoes.held(profile);
+            keep(ms, at, deep, null);
+        } else echoes.moved();
+    }
+
+    private void keep(long ms, float[] at, double[] far, float[] trust) {
         if (far.length == 0) return;
         Echo e = new Echo();
         note(e, ms, at);
         e.far = new float[far.length / 2];
         e.loud = new float[e.far.length];
-        for (int i = 0; i < e.far.length; i++) { e.far[i] = (float) far[i * 2]; e.loud[i] = (float) far[i * 2 + 1]; }
+        for (int i = 0; i < e.far.length; i++) {
+            e.far[i] = (float) far[i * 2];
+            e.loud[i] = (float) far[i * 2 + 1] * (trust == null ? 1 : trust[i]);
+        }
         kept.add(e);
     }
 

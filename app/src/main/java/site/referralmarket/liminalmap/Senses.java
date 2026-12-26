@@ -87,7 +87,8 @@ final class Senses implements SensorEventListener {
         sensors = context.getSystemService(SensorManager.class);
         walker = new Walker((ms, heading, length) -> { steppedAt = walkedAt = ms; if (!waiting) listener.line(Mapper.step(ms - started, heading, length)); });
         ears = new Ears(context, chirps, new Ears.Listener() {
-            @Override public void ping(long ms, double quiet, double high, byte[] profile) { handler.post(() -> heard(ms, quiet, high, profile)); }
+            @Override public void ping(long ms, double quiet, double high, byte[] profile) { ping(ms, quiet, high, profile, null); }
+            @Override public void ping(long ms, double quiet, double high, byte[] profile, byte[] other) { handler.post(() -> heard(ms, quiet, high, profile, other)); }
             @Override public void deaf(boolean is) { handler.post(() -> { deaf = is; tell(); }); }
             @Override public void other(long ms, double after) {
                 Pairing p = Pairing.current;
@@ -270,10 +271,10 @@ final class Senses implements SensorEventListener {
 
     private long now() { return SystemClock.elapsedRealtime() - started; }
 
-    private void heard(long ms, double quiet, double high, byte[] profile) {
+    private void heard(long ms, double quiet, double high, byte[] profile, byte[] other) {
         if (!on || pocket || waiting) return;
         float[] best = aimAt(ms); // where it pointed when that chirp went out
-        if (best != null) listener.line(Mapper.ping(ms - started, best, quiet, high, profile));
+        if (best != null) listener.line(Mapper.ping(ms - started, best, quiet, high, profile, other));
     }
 
     @Override public void onSensorChanged(SensorEvent e) {

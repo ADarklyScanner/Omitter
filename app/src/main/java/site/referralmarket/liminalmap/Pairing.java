@@ -190,9 +190,9 @@ public final class Pairing {
     private static final double READS_LONG = 0.1;
     private long heardAt = -100000;
 
-    private synchronized double counted(double d) {
-        if (Double.isNaN(d)) return d;
-        d = Math.max(0, d - READS_LONG);
+    private synchronized double counted(double measured) {
+        if (Double.isNaN(measured)) return measured;
+        double d = Math.max(0, measured - READS_LONG);
         heardAt = SystemClock.elapsedRealtime();
         metres = d;
         measuredAt = SystemClock.elapsedRealtime();
