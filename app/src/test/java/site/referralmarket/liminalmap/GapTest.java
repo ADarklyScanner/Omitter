@@ -45,4 +45,19 @@ public class GapTest {
         laps.stride(0.8);
         assertEquals(0.8, laps.place(1)[0], 0.001);
     }
+
+    @Test public void goingBackToTheStartIsNotAWalk() {
+        Mapper m = new Mapper();
+        long ms = 1000;
+        for (int i = 0; i < 100; i++, ms += 100) m.line(Mapper.camera(ms, (float) (i * 0.1), 0, 0)); // ten metres
+        double one = m.picture(true).metres;
+        m.line("W");
+        ms = 1000;
+        for (int i = 0; i < 30; i++, ms += 100) m.line(Mapper.camera(ms, (float) (i * 0.1), 0, 0));
+        Mapper.Picture p = m.picture(true);
+        int leapt = 0;
+        for (boolean l : p.leapt) if (l) leapt++;
+        assertEquals(1, leapt);
+        assertEquals(one + 3, p.metres, 1.0); // not another ten for the way back nobody walked
+    }
 }

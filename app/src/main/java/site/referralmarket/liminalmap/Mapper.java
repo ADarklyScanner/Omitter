@@ -31,6 +31,7 @@ final class Mapper {
         float[] light = {};
         Map<String, float[]> signals = new HashMap<>(); // by kind: x, y, z, strength 0 to 1 or dBm, how solid
         float[] path = {};       // x, y, z for each step
+        boolean[] leapt = {};    // for each of those, true if it was got to without walking from the one before
         float[] me = {0, 0, 1.2f, 1, 0, 0}; // where the phone is and where it points
         List<Device> devices = new ArrayList<>();
         List<Named> names = new ArrayList<>();
@@ -107,6 +108,7 @@ final class Mapper {
 
     private final List<Noticed> noticed = new ArrayList<>();
     final Laps laps = new Laps();
+    private final java.util.Set<Integer> leaps = new java.util.HashSet<>(); // steps nobody took: back to a start, or over to another walk
     private Echoes echoes = new Echoes();
     private Glide glide = new Glide();
     private final List<Long> times = new ArrayList<>(); // of each step, the start first
@@ -316,6 +318,7 @@ final class Mapper {
         if (p.length > 2) for (double[] s : starts) if (Math.hypot(s[0] - Double.parseDouble(p[1]), s[1] - Double.parseDouble(p[2])) < 0.01) start = s;
         firstHeading = start[4];
         laps.again((int) start[3]);
+        leaps.add(laps.count());
         fresh();
         light = Float.NaN;
         starting = true;
@@ -324,6 +327,7 @@ final class Mapper {
     private void joined(double x, double y, double turn) {
         if (laps.count() == 0) return;
         laps.jump(x, y);
+        leaps.add(laps.count());
         fresh();
         twist = turn - laps.turned(laps.count());
         starts.add(new double[]{x, y, turn, laps.count(), Double.NaN});
@@ -865,10 +869,12 @@ final class Mapper {
         }
         out.echoes = kept.size() + chirps.size();
         out.path = new float[(laps.count() + 1) * 3];
+        out.leapt = new boolean[laps.count() + 1];
         for (int i = 0; i <= laps.count(); i++) {
             double[] p = laps.place(i);
             out.path[i * 3] = (float) p[0]; out.path[i * 3 + 1] = (float) p[1]; out.path[i * 3 + 2] = heights.get(i);
-            if (i > 0) out.metres += Math.hypot(p[0] - laps.place(i - 1)[0], p[1] - laps.place(i - 1)[1]);
+            out.leapt[i] = leaps.contains(i);
+            if (i > 0 && !out.leapt[i]) out.metres += Math.hypot(p[0] - laps.place(i - 1)[0], p[1] - laps.place(i - 1)[1]);
         }
         double[] me = new double[6];
         Spot here = new Spot();

@@ -464,7 +464,10 @@ final class MapView extends View {
         paint.setColor(0x40E9E1F7);
         path.rewind();
         path.moveTo(sx(p[0], p[1]), sy(p[0], p[1], p[2]));
-        for (int i = 3; i < p.length; i += 3) path.lineTo(sx(p[i], p[i + 1]), sy(p[i], p[i + 1], p[i + 2]));
+        for (int i = 3; i < p.length; i += 3) {
+            float x = sx(p[i], p[i + 1]), y = sy(p[i], p[i + 1], p[i + 2]);
+            if (i / 3 < picture.leapt.length && picture.leapt[i / 3]) path.moveTo(x, y); else path.lineTo(x, y);
+        }
         c.drawPath(path, paint);
     }
 
