@@ -5,12 +5,16 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 /** The map in 3D. Drag to spin, pinch to zoom, two fingers to slide, tap a spot to ask about it. */
@@ -26,6 +30,32 @@ final class MapView extends View {
     Asked asked = at -> { };
     interface Opened { void change(Mapper.Dot c); }
     Opened opened = c -> { };
+    interface Many { void changes(java.util.List<Mapper.Dot> all); }
+    Many many = all -> { };
+    Runnable explain = () -> { };
+
+    // what can be drawn on top of the colours; only a few are on to begin with, so the colours can be seen
+    static final String[] EXTRAS = {"Names", "Wall taps", "Changes noticed", "Walls as panels", "Echo dots", "Path walked", "Faint walls too"};
+    static final boolean[] TO_START = {true, true, true, false, false, false, false};
+    private static final int NAMES = 0, TAPS = 1, CHANGES = 2, PANELS = 3, ECHOES = 4, PATH = 5, FAINT = 6;
+    final boolean[] extra = TO_START.clone();
+
+    private View[] over = {}; // what lies on top of the map, which labels must stay clear of
+    void keepClear(View... views) { over = views; }
+
+    private MapView partner; // a second view of the same place, turned the same way
+    private MapView leader;
+    void share(MapView other) {
+        partner = other;
+        if (other != null) other.leader = this;
+    }
+
+    private static final class Tag { float x, y; String text; int color, rank; }
+    private final List<Tag> tags = new ArrayList<>();
+    private static final class Pile { float x, y; int taps; final List<Mapper.Dot> changes = new ArrayList<>(); }
+    private final List<Pile> piles = new ArrayList<>();
+    private final RectF key = new RectF(); // where the legend was drawn, to be tapped
+    private float[] real; // the lowest and highest really there, when the colours are stretched past them
     private float[] spot; // x, y, z of the one being asked about
     private double toYaw, toTilt;
     private boolean turning, moved;
@@ -111,6 +141,11 @@ final class MapView extends View {
         invalidate();
     }
 
+    @Override public void invalidate() {
+        super.invalidate();
+        if (partner != null) partner.invalidate();
+    }
+
     /** Keeps everything in view as it grows, until the person takes over. */
     private void fit() {
         float x1 = 1e9f, y1 = 1e9f, z1 = 1e9f, x2 = -1e9f, y2 = -1e9f, z2 = -1e9f;
@@ -143,6 +178,7 @@ final class MapView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (leader != null) return leader.onTouchEvent(e); // the two are the same size and move as one
         pinch.onTouchEvent(e);
         float x = 0, y = 0;
         int n = e.getPointerCount(), lifted = e.getActionMasked() == MotionEvent.ACTION_POINTER_UP ? e.getActionIndex() : -1, count = 0;
@@ -168,13 +204,18 @@ final class MapView extends View {
 
     /** The coloured spot closest to a finger. */
     private void tapped(float x, float y) {
-        Mapper.Dot dot = null; // the dots are small, so they win over the floor under them
+        if (key.contains(x, y)) { explain.run(); return; }
+        Pile pile = null; // the dots are small, so they win over the floor under them
         double close = Math.pow(Look.dp(getContext(), 24), 2);
-        for (Mapper.Dot k : picture.changes) {
-            double dx = sx(k.x, k.y) - x, dy = sy(k.x, k.y, k.z - 1.1) - y;
-            if (dx * dx + dy * dy <= close) { close = dx * dx + dy * dy; dot = k; } // the latest, when several lie together
+        for (Pile p : piles) {
+            double dx = p.x - x, dy = p.y - y;
+            if (!p.changes.isEmpty() && dx * dx + dy * dy <= close) { close = dx * dx + dy * dy; pile = p; }
         }
-        if (dot != null) { ask(null); opened.change(dot); return; }
+        if (pile != null) {
+            ask(null);
+            if (pile.changes.size() == 1) opened.change(pile.changes.get(0)); else many.changes(pile.changes);
+            return;
+        }
         float[] v = shown(chosen());
         if (v.length == 0) v = picture.magnetic;
         double least = Math.pow(Look.dp(getContext(), 36), 2);
@@ -214,6 +255,11 @@ final class MapView extends View {
 
     @Override protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
+        if (leader != null) {
+            yaw = leader.yaw; tilt = leader.tilt; zoom = leader.zoom; slideX = leader.slideX; slideY = leader.slideY;
+            cx = leader.cx; cy = leader.cy; cz = leader.cz; reach = leader.reach;
+        }
+        tags.clear();
         sinY = Math.sin(yaw); cosY = Math.cos(yaw); sinT = Math.sin(tilt); cosT = Math.cos(tilt);
         scale = Math.min(w, h) / 2.0 / reach * zoom;
         midX = w / 2.0 + slideX; midY = h / 2.0 + slideY;
@@ -221,25 +267,143 @@ final class MapView extends View {
         Mapper.Device chosen = chosen();
         float[] v = shown(chosen);
         ground(c);
-        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, picture.cell * 0.9, -9, LOW); // carpets and shoes must not hide the colours
-        float[] ends = floor(c, v, chosen != null ? 0.25f : v == picture.magnetic || v == picture.hum || v == picture.sound || v == picture.high ? 0.125f : 0.25f);
-        trail(c);
-        dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, picture.cell * 0.9, LOW, 9);
-        dots(c, picture.walls, 0xFF4A3685, 0xFFB9A8E6, 0.05, -9, 9);
+        // while walking, the echoes and path are how you see the map forming
+        boolean echoes = live || extra[ECHOES] || picture.room.lines.length == 0;
+        if (echoes) dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, picture.cell * 0.9, -9, LOW); // carpets and shoes must not hide the colours
+        float half = chosen != null ? 0.25f : v == picture.magnetic || v == picture.hum || v == picture.sound || v == picture.high ? 0.125f : 0.25f;
+        float[] ends = floor(c, v, half);
+        if (live || extra[PATH]) trail(c);
+        if (echoes) {
+            dots(c, picture.shape, 0xFF4A3685, 0xFF9A86D0, picture.cell * 0.9, LOW, 9);
+            dots(c, picture.walls, 0xFF4A3685, 0xFFB9A8E6, 0.05, -9, 9);
+        }
         walls(c);
-        taps(c);
-        names(c);
-        changes(c);
+        if (zoom > 4 && ends != null) figures(c, v);
+        piles(c);
+        if (ends != null) pins(v, ends, chosen);
         stayed(c);
-        if (ends != null) pins(c, v, ends, chosen);
+        if (extra[NAMES]) names();
         if (chosen != null && chosen.place != null) ring(c, chosen);
         if (spot != null) spot(c);
         if (live) phone(c);
+        key.setEmpty();
         if (ends != null) legend(c, ends);
         ruler(c);
+        place(c);
     }
 
-    /** The walls as see-through panels, up to about where they were heard. */
+    /** Close in, each tile says its own number. */
+    private void figures(Canvas c, float[] v) {
+        if (layer.equals(Signals.ALL) && device.isEmpty()) return;
+        float size = words.getTextSize();
+        words.setTextSize(Look.dp(getContext(), 10));
+        words.setTextAlign(Paint.Align.CENTER);
+        words.setColor(0xFFFFFFFF);
+        words.setShadowLayer(3, 0, 0, 0xFF000000);
+        String form = device.isEmpty() && layer.equals(Mapper.HUM) ? "%.1f" : "%.0f";
+        float gap = Look.dp(getContext(), 30);
+        List<float[]> done = new ArrayList<>();
+        next:
+        for (int i = 0; i + 4 < v.length; i += 5) {
+            float x = sx(v[i], v[i + 1]), y = sy(v[i], v[i + 1], v[i + 2] - 1.1);
+            if (x < 0 || x > getWidth() || y < 0 || y > getHeight()) continue;
+            for (float[] d : done) if (Math.abs(d[0] - x) < gap && Math.abs(d[1] - y) < gap / 2) continue next;
+            done.add(new float[]{x, y});
+            c.drawText(String.format(Locale.US, form, v[i + 3]), x, y + size / 3, words);
+        }
+        words.clearShadowLayer();
+        words.setTextSize(size);
+    }
+
+    /** Wall taps and changes, with those that would sit on each other gathered into one numbered dot. */
+    private void piles(Canvas c) {
+        piles.clear();
+        float[] t = picture.taps;
+        if (extra[TAPS]) for (int i = 0; i + 2 < t.length; i += 3) pile(sx(t[i], t[i + 1]), sy(t[i], t[i + 1], t[i + 2]), null);
+        if (extra[CHANGES]) for (Mapper.Dot k : picture.changes) pile(sx(k.x, k.y), sy(k.x, k.y, k.z - 1.1), k);
+        float size = words.getTextSize();
+        for (Pile p : piles) {
+            int n = p.taps + p.changes.size();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xE60B0714);
+            c.drawCircle(p.x, p.y, Look.dp(getContext(), n > 1 ? 9 : p.changes.isEmpty() ? 4 : 7), paint);
+            paint.setColor(p.changes.isEmpty() ? 0xFFFFC94A : 0xFF3FD9C0);
+            c.drawCircle(p.x, p.y, Look.dp(getContext(), n > 1 ? 8 : p.changes.isEmpty() ? 2.5f : 5), paint);
+            if (n < 2) continue;
+            words.setTextSize(Look.dp(getContext(), 10));
+            words.setTextAlign(Paint.Align.CENTER);
+            words.setColor(0xFF0B0714);
+            c.drawText(n > 99 ? "99+" : "" + n, p.x, p.y + Look.dp(getContext(), 3.5f), words);
+            words.setTextSize(size);
+        }
+    }
+
+    private void pile(float x, float y, Mapper.Dot change) {
+        float near = Look.dp(getContext(), 18);
+        Pile into = null;
+        for (Pile p : piles) {
+            if (p.changes.isEmpty() == (change == null) && Math.abs(p.x - x) < near && Math.abs(p.y - y) < near) { into = p; break; }
+        }
+        if (into == null) {
+            into = new Pile();
+            into.x = x; into.y = y;
+            piles.add(into);
+        }
+        if (change == null) into.taps++; else into.changes.add(change);
+    }
+
+    private void tag(float x, float y, String text, int color, int rank) {
+        Tag t = new Tag();
+        t.x = x; t.y = y; t.text = text; t.color = color; t.rank = rank;
+        tags.add(t);
+    }
+
+    /**
+     * Labels go on last, the most telling first, each only where it covers no other label and nothing lying over
+     * the map. Far out there are only a few; closer in, more. A name left off keeps a small dot.
+     */
+    private void place(Canvas c) {
+        Collections.sort(tags, (a, b) -> a.rank - b.rank);
+        List<RectF> taken = new ArrayList<>();
+        for (View v : over) if (v != null && v.getVisibility() == VISIBLE) taken.add(new RectF(v.getLeft(), v.getTop(), v.getRight(), v.getBottom()));
+        if (!key.isEmpty()) taken.add(key);
+        int most = zoom < 1.6 ? 3 : zoom < 3 ? 7 : 99, done = 0;
+        for (Tag t : tags) {
+            if (done < most && fitted(c, t, taken)) { done++; continue; }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(t.color);
+            c.drawCircle(t.x, t.y, Look.dp(getContext(), 3), paint);
+        }
+    }
+
+    /** Above the spot, else below it, else off to one side. */
+    private boolean fitted(Canvas c, Tag t, List<RectF> taken) {
+        float wide = words.measureText(t.text), tall = words.getTextSize(), pad = Look.dp(getContext(), 6), up = Look.dp(getContext(), 26);
+        float[][] tries = {{0, -up}, {0, up + tall}, {wide / 2 + up, -up / 3}, {-wide / 2 - up, -up / 3}, {0, -up * 2.3f}};
+        for (float[] by : tries) {
+            float x = Math.max(wide / 2 + pad, Math.min(getWidth() - wide / 2 - pad, t.x + by[0]));
+            float y = Math.max(tall + pad, Math.min(getHeight() - pad, t.y + by[1]));
+            RectF box = new RectF(x - wide / 2 - pad, y - tall - pad / 2, x + wide / 2 + pad, y + pad);
+            boolean free = true;
+            for (RectF other : taken) free &= !RectF.intersects(box, other);
+            if (!free) continue;
+            taken.add(box);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Look.dp(getContext(), 1.5f));
+            paint.setColor(t.color);
+            c.drawLine(t.x, t.y, Math.max(box.left, Math.min(box.right, t.x)), Math.max(box.top, Math.min(box.bottom, t.y)), paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xE60B0714);
+            c.drawRoundRect(box, pad, pad, paint);
+            words.setColor(t.color);
+            words.setTextAlign(Paint.Align.CENTER);
+            c.drawText(t.text, x, y, words);
+            return true;
+        }
+        return false;
+    }
+
+    /** The walls as thin outlines, or as see-through panels up to about where they were heard. */
     private void walls(Canvas c) {
         float[] v = picture.room.lines;
         for (int i = 0; i + 5 < v.length; i += 6) {
@@ -247,6 +411,23 @@ final class MapView extends View {
             float a1 = sy(v[i], v[i + 1], v[i + 4]), a2 = sy(v[i + 2], v[i + 3], v[i + 4]);
             float b1 = sy(v[i], v[i + 1], v[i + 4] + TALL), b2 = sy(v[i + 2], v[i + 3], v[i + 4] + TALL);
             float solid = Math.min(1, v[i + 5] * 1.3f);
+            if (v[i + 5] < 0.25f && !extra[FAINT] && !live) continue;
+            if (!extra[PANELS]) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeWidth(Look.dp(getContext(), 2));
+                paint.setColor(0xE9E1F7 | (int) (90 + 150 * solid) << 24);
+                c.drawLine(x1, a1, x2, a2, paint);
+                if (tilt < 1.35) { // seen at a slant, a faint top edge and ends say how the walls stand
+                    paint.setStrokeWidth(Look.dp(getContext(), 1));
+                    paint.setColor(0xE9E1F7 | (int) (25 + 45 * solid) << 24);
+                    c.drawLine(x1, b1, x2, b2, paint);
+                    c.drawLine(x1, a1, x1, b1, paint);
+                    c.drawLine(x2, a2, x2, b2, paint);
+                }
+                paint.setStrokeCap(Paint.Cap.BUTT);
+                continue;
+            }
             path.rewind();
             path.moveTo(x1, a1); path.lineTo(x2, a2); path.lineTo(x2, b2); path.lineTo(x1, b1); path.close();
             paint.setStyle(Paint.Style.FILL);
@@ -373,11 +554,11 @@ final class MapView extends View {
         }
         c.drawPath(path, paint);
         String far = Float.isNaN(picture.apart) ? "" : ", " + Ranging.feet(picture.apart);
-        label(c, sx(s[0], s[1]), sy(s[0], s[1], z), "Other phone" + far, 0xFF9BF1FF);
+        tag(sx(s[0], s[1]), sy(s[0], s[1], z), "Other phone" + far, 0xFF9BF1FF, 1);
     }
 
-    private void names(Canvas c) {
-        for (Mapper.Named n : picture.names) label(c, sx(n.x, n.y), sy(n.x, n.y, n.z - 1.1), n.text, Look.PALE);
+    private void names() {
+        for (Mapper.Named n : picture.names) tag(sx(n.x, n.y), sy(n.x, n.y, n.z - 1.1), n.text, Look.PALE, 4);
     }
 
     /** The place from straight above with only its floor, walls and names, filling the space. */
@@ -415,7 +596,10 @@ final class MapView extends View {
         paint.setColor(Look.PALE);
         for (int i = 0; i + 5 < v.length; i += 6) c.drawLine(sx(v[i], v[i + 1]), sy(v[i], v[i + 1], v[i + 4]), sx(v[i + 2], v[i + 3]), sy(v[i + 2], v[i + 3], v[i + 4]), paint);
         paint.setStrokeCap(Paint.Cap.BUTT);
-        names(c);
+        tags.clear();
+        names();
+        List<RectF> taken = new ArrayList<>();
+        for (Tag t : tags) if (!fitted(c, t, taken)) label(c, t.x, t.y, t.text, t.color); // every name is on the printed plan
         words.setColor(Look.PALE);
         words.setTextAlign(Paint.Align.LEFT);
         float pad = Look.dp(getContext(), 14);
@@ -433,6 +617,14 @@ final class MapView extends View {
         for (int i = 0; i < n; i++) sorted[i] = v[i * 5 + 3];
         Arrays.sort(sorted);
         float low = sorted[(int) ((n - 1) * 0.02)], high = sorted[(int) ((n - 1) * 0.98)];
+        float least = Here.span(device.isEmpty() ? layer : Signals.WIFI);
+        real = null;
+        if (high - low < least) { // nearly the same everywhere, so the colours should look nearly the same
+            real = new float[]{low, high};
+            float mid = (low + high) / 2;
+            low = mid - least / 2;
+            high = mid + least / 2;
+        }
         paint.setStyle(Paint.Style.FILL);
         lean();
         c.save();
@@ -513,8 +705,8 @@ final class MapView extends View {
         c.drawText(text, x, y - up, words);
     }
 
-    private void pins(Canvas c, float[] v, float[] ends, Mapper.Device chosen) {
-        if (pinned != v && chosen == null || chosen != null) pins = Signals.ends(Signals.smooth(v), layer.equals(Signals.ALL) && chosen == null ? 0.05 : layer.equals(Mapper.HUM) ? 0.15 : layer.equals(Mapper.LIGHT) ? 20 : 3);
+    private void pins(float[] v, float[] ends, Mapper.Device chosen) {
+        if (pinned != v && chosen == null || chosen != null) pins = Signals.ends(Signals.smooth(v), layer.equals(Signals.ALL) && chosen == null ? 0.05 : Here.span(chosen != null ? Signals.WIFI : layer) / 2);
         pinned = v;
         int[] at = pins;
         if (at == null) return;
@@ -525,7 +717,7 @@ final class MapView extends View {
                 : layer.equals(Mapper.HUM) ? new String[]{"Least", "Most"} : new String[]{"Quietest", "Busiest"};
         for (int i = 0; i < (chosen != null && chosen.place != null ? 1 : 2); i++) { // the ring already marks the strong end
             float x = v[at[i]], y = v[at[i] + 1], z = v[at[i] + 2] - 1.1f;
-            label(c, sx(x, y), sy(x, y, z), names[i], i == 0 ? 0xFFB7A6FF : 0xFFFBE58A);
+            tag(sx(x, y), sy(x, y, z), names[i], i == 0 ? 0xFFB7A6FF : 0xFFFBE58A, i == 0 ? 3 : 2);
         }
     }
 
@@ -540,32 +732,7 @@ final class MapView extends View {
             if (i == 0) path.moveTo(sx(x, y), sy(x, y, z)); else path.lineTo(sx(x, y), sy(x, y, z));
         }
         c.drawPath(path, paint);
-        label(c, sx(d.place[0], d.place[1]), sy(d.place[0], d.place[1], z), "About here, within " + Math.max(2, Math.round(r * 3.281)) + " ft", Look.PALE);
-    }
-
-    /** A dot wherever something changed. */
-    private void changes(Canvas c) {
-        paint.setStyle(Paint.Style.FILL);
-        for (Mapper.Dot k : picture.changes) {
-            float x = sx(k.x, k.y), y = sy(k.x, k.y, k.z - 1.1);
-            paint.setColor(0xE60B0714);
-            c.drawCircle(x, y, Look.dp(getContext(), 7), paint);
-            paint.setColor(0xFF3FD9C0);
-            c.drawCircle(x, y, Look.dp(getContext(), 5), paint);
-        }
-    }
-
-    /** Where the phone was tapped on a wall. */
-    private void taps(Canvas c) {
-        float[] v = picture.taps;
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i + 2 < v.length; i += 3) {
-            float x = sx(v[i], v[i + 1]), y = sy(v[i], v[i + 1], v[i + 2]);
-            paint.setColor(0xB30B0714);
-            c.drawCircle(x, y, Look.dp(getContext(), 4), paint);
-            paint.setColor(0xFFFFC94A);
-            c.drawCircle(x, y, Look.dp(getContext(), 2.5f), paint);
-        }
+        tag(sx(d.place[0], d.place[1]), sy(d.place[0], d.place[1], z), "About here, within " + Math.max(2, Math.round(r * 3.281)) + " ft", Look.PALE, 0);
     }
 
     private void phone(Canvas c) {
@@ -595,10 +762,33 @@ final class MapView extends View {
         words.setTextAlign(Paint.Align.LEFT);
         String low = order ? "Quiet" : String.format(Locale.US, form, ends[0]), high = order ? "Busy" : String.format(Locale.US, form, ends[1]) + unit;
         c.drawText(low, pad, y - Look.dp(getContext(), 6), words);
+        float top = y - Look.dp(getContext(), 24) - words.getTextSize();
+        // what the dots mean, and that a flat looking map really is flat
+        float line = top;
+        boolean taps = false, changed = false;
+        for (Pile p : piles) { taps |= p.taps > 0; changed |= !p.changes.isEmpty(); }
+        if (real != null) line = note(c, pad, line, 0, "Nearly even: " + String.format(Locale.US, form, real[1] - real[0]) + unit.replace("dBm", "dB") + " apart");
+        if (changed) line = note(c, pad, line, 0xFF3FD9C0, "something changed");
+        if (taps) line = note(c, pad, line, 0xFFFFC94A, "you tapped a wall");
+        key.set(0, line, pad * 2 + Math.max(wide, words.measureText(name)), getHeight());
         words.setColor(Look.PALE);
         c.drawText(name, pad, y - Look.dp(getContext(), 24), words);
         words.setColor(Look.DIM);
         words.setTextAlign(Paint.Align.RIGHT);
         c.drawText(high, pad + wide, y - Look.dp(getContext(), 6), words);
+    }
+
+    /** A line above the legend, with its dot; gives back where the next one goes. */
+    private float note(Canvas c, float x, float y, int dot, String text) {
+        float tall = words.getTextSize();
+        if (dot != 0) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(dot);
+            c.drawCircle(x + tall / 3, y - tall / 3, tall / 3.5f, paint);
+        }
+        words.setTextAlign(Paint.Align.LEFT);
+        words.setColor(Look.DIM);
+        c.drawText(text, dot == 0 ? x : x + tall, y, words);
+        return y - tall * 1.3f;
     }
 }

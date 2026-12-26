@@ -38,6 +38,8 @@ The app opens on the map. Five buttons sit under every screen:
 6. If you turned outputs on, they run while you stand still and pause while you walk. While they run, the map sends no chirps and ignores the compass, and what the phone caused itself isn't counted as a change.
 7. Tap **Stop**. Switch layers along the bottom, look from the top, an angle or the side, and tap any spot to see everything known about it. Paler squares were only passed once.
 
+The map starts with only the colours, thin wall outlines and a few labels. **Layers** adds the echo dots, the path walked, walls as panels and the fainter walls, or puts a second layer underneath to compare. Zoom in for more labels, and further for each tile's own number. Tap a tile to see what was heard there, and tap the colour scale to see how it is worked out. Yellow dots are where you tapped a wall and teal dots are where something changed.
+
 On a saved map, **Name this** puts a name on the spot (fridge, bed, router). Under **Options**:
 
 - **Chirps** can be silent only or allow ones you can hear. Each walk starts by trying them. **Test chirps at a wall** picks by the echo instead, from about 3 ft off a bare wall.
@@ -88,9 +90,9 @@ Point the charging port at one thing and hold still. It adds up a few seconds of
 
 ## Keeping your data
 
-On **More** there are two:
-
 While watching, the readings are also kept as one middle value a minute, and nearby devices are counted by the minute and listed once each. The phone keeps the newest 100 recordings whole, warns from 90, and cuts older ones down to their summaries.
+
+On **More** there are two ways to take it with you:
 
 - **Back up** saves everything to one file: sessions, summaries, readings, sound clips, finds, known devices, settings and maps. **Restore** puts it back after a reset or on another phone.
 - **Share everything** makes one zip to send when something needs looking at: the phone report, the log, sessions, readings and every map. Sound clips and the list of devices ever heard stay out.

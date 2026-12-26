@@ -58,7 +58,10 @@ public class MainActivity extends Activity {
     private static final String[] LAYERS = {Mapper.MAGNETIC, Mapper.HUM, Mapper.SOUND, Mapper.HIGH,
             Mapper.LIGHT, Signals.ALL, Signals.WIFI, Signals.BLUETOOTH, Signals.CELL};
     private static final String[] CALLED = {"Magnetic", "Hum", "Sound", "Too high to hear", "Light", "All signals", "Wi-Fi", "Bluetooth", "Cell", "One device"};
-    private static final int[] ORDER = {5, 0, 1, 2, 3, 4, 6, 7, 8, 9}; // the mix first
+    private static final int[] ORDER = {0, 1, 2, 3, 4, 6, 7, 8, 5, 9}; // one thing at a time first, the mix after them
+    private MapView other; // the second half of a side by side look
+    private String beside = ""; // the layer in it, "" when there is only the one view
+    private boolean folded; // the live readings card, tucked down to one line
     private static File showing, adding; // the saved map on screen, and the one a walk is being added to
     private static String example = "example.map"; // which made up place stands in when no saved map is on screen
 
@@ -120,10 +123,21 @@ public class MainActivity extends Activity {
         page.addView(top);
         map = new MapView(this);
         map.setContentDescription("Map");
+        for (int i = 0; i < map.extra.length; i++) map.extra[i] = saved.getBoolean("extra" + i, MapView.TO_START[i]);
+        LinearLayout halves = new LinearLayout(this);
+        halves.setOrientation(LinearLayout.VERTICAL);
+        halves.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
+        other = new MapView(this);
+        other.setContentDescription("Second map");
+        other.setVisibility(View.GONE);
+        halves.addView(other, new LinearLayout.LayoutParams(-1, 0, 1));
         FrameLayout middle = new FrameLayout(this);
-        middle.addView(map, new FrameLayout.LayoutParams(-1, -1));
+        middle.addView(halves, new FrameLayout.LayoutParams(-1, -1));
+        map.many = this::pick;
+        map.explain = () -> explain(layer, !device.isEmpty());
+        other.explain = () -> explain(beside, false);
         map.opened = c -> Saved.moment(this, c.moment, c.text);
-        map.asked = at -> { spotAt = at; spot = at == null ? null : Here.tell(Session.current.picture, at[0], at[1], at[2]); if (Session.current != null) refresh(); };
+        map.asked = at -> { spotAt = at; spot = at == null ? null : Here.tell(Session.current.picture, at[0], at[1], at[2], this::call); if (Session.current != null) refresh(); };
         LinearLayout list = card = new LinearLayout(this);
         int in = Look.dp(this, 12);
         list.setPadding(in, Look.dp(this, 10), in, Look.dp(this, 10));
@@ -131,7 +145,10 @@ public class MainActivity extends Activity {
         box.setColor(0xD90B0714);
         box.setCornerRadius(in);
         list.setBackground(box);
-        list.setOnClickListener(v -> map.forget());
+        list.setOnClickListener(v -> {
+            if (spot != null) map.forget();
+            else { folded = !folded; refresh(); }
+        });
         list.setOrientation(LinearLayout.VERTICAL);
         LinearLayout columns = new LinearLayout(this);
         for (int i = 0; i < 2; i++) {
@@ -158,6 +175,9 @@ public class MainActivity extends Activity {
             p.setMargins(0, 0, 0, Look.dp(this, 6));
             views.addView(b, p);
         }
+        Button shown = Look.chip(this, "Layers");
+        shown.setOnClickListener(v -> extras());
+        views.addView(shown, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         right.setMarginEnd(Look.dp(this, 8));
         middle.addView(views, right);
@@ -166,6 +186,7 @@ public class MainActivity extends Activity {
         low.setMarginEnd(Look.dp(this, 8));
         low.bottomMargin = Look.dp(this, 40); // clear of the ruler
         middle.addView(guide, low);
+        map.keepClear(list, views, guide);
         page.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout row = new LinearLayout(this);
         row.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), 0);
@@ -303,14 +324,28 @@ public class MainActivity extends Activity {
         Session s = Session.current;
         Mapper.Picture p = s.picture;
         map.show(p, layer, device, name(), s.walking);
+        boolean two = !beside.isEmpty() && !s.walking;
+        if ((other.getVisibility() == View.VISIBLE) != two) {
+            other.setVisibility(two ? View.VISIBLE : View.GONE);
+            map.share(two ? other : null);
+        }
+        if (two) {
+            System.arraycopy(map.extra, 0, other.extra, 0, map.extra.length);
+            other.show(p, beside, "", layerName(beside), false);
+        }
         say(title, s.walking ? (adding == null ? "New map" : Maps.name(this, adding)) : showing != null ? Maps.name(this, showing) : example.equals("store.map") ? "Example store (made up)" : "Example home (made up)");
         String line = s.walking ? s.status : !s.ready ? "Opening" : Math.round(p.metres * 3.281) + " ft walked"
                 + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet"
                 : p.room.size[0] > 0 ? ", about " + Math.round(p.room.size[0] * 3.281) + " × " + Math.round(p.room.size[1] * 3.281) + " ft" : "");
         if (s.ready && !s.walking && empty(p)) line = "Nothing on this map for " + name().toLowerCase(java.util.Locale.US)
                 + (layer.equals(Signals.WIFI) ? ". Turn Wi-Fi on before the next walk" : layer.equals(Signals.BLUETOOTH) ? ". Turn Bluetooth on before the next walk" : "");
+        if (s.ready && !s.walking && spot == null) {
+            String story = Here.story(p, layer, this::call);
+            if (device.isEmpty() && !story.isEmpty()) line += "\n" + story;
+        }
         say(status, line);
         String[] lines = spot != null ? spot : s.walking ? s.now() : new String[0];
+        if (spot == null && folded && lines.length > 1) lines = new String[]{lines[0], "Tap for more\t"};
         card.setVisibility(lines.length == 0 ? View.GONE : View.VISIBLE);
         nameButton.setVisibility(spot != null && !s.walking && showing != null ? View.VISIBLE : View.GONE);
         cover(s.walking && s.blind());
@@ -326,6 +361,53 @@ public class MainActivity extends Activity {
         mapsButton.setAlpha(s.walking ? 0.4f : 1);
         shareButton.setEnabled(!s.walking);
         shareButton.setAlpha(s.walking || showing == null ? 0.4f : 1);
+    }
+
+    private String layerName(String layer) {
+        for (int i = 0; i < LAYERS.length; i++) if (LAYERS[i].equals(layer)) return CALLED[i];
+        return name();
+    }
+
+    private void explain(String layer, boolean oneDevice) {
+        new AlertDialog.Builder(this).setTitle(oneDevice ? deviceName : layerName(layer))
+                .setMessage(Here.explain(layer, oneDevice)).setPositiveButton("OK", null).show();
+    }
+
+    /** What lies on top of the colours. */
+    private void extras() {
+        String[] rows = MapView.EXTRAS.clone();
+        boolean[] on = map.extra.clone();
+        new AlertDialog.Builder(this).setTitle("Show on the map")
+                .setMultiChoiceItems(rows, on, (d, i, yes) -> {
+                    map.extra[i] = yes;
+                    saved.edit().putBoolean("extra" + i, yes).apply();
+                    map.invalidate();
+                    refresh();
+                })
+                .setPositiveButton("Done", null)
+                .setNeutralButton(beside.isEmpty() ? "Compare two" : "One view", (d, w) -> {
+                    if (!beside.isEmpty()) { beside = ""; refresh(); }
+                    else if (walking()) toast("Stop the walk first");
+                    else compare();
+                }).show();
+    }
+
+    private void compare() {
+        String[] rows = new String[LAYERS.length];
+        for (int i = 0; i < rows.length; i++) rows[i] = CALLED[i];
+        new AlertDialog.Builder(this).setTitle("Show underneath").setItems(rows, (d, i) -> {
+            beside = LAYERS[i];
+            refresh();
+        }).show();
+    }
+
+    /** Several changes lay on one spot. */
+    private void pick(List<Mapper.Dot> all) {
+        String[] rows = new String[all.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = all.get(i).text;
+        new AlertDialog.Builder(this).setTitle(rows.length + " changes here")
+                .setItems(rows, (d, i) -> Saved.moment(this, all.get(i).moment, all.get(i).text))
+                .setNegativeButton("Close", null).show();
     }
 
     private static void say(TextView where, String what) { if (!what.contentEquals(where.getText())) where.setText(what); }
@@ -646,7 +728,10 @@ public class MainActivity extends Activity {
     private String call(Mapper.Device d) {
         String yours = Tags.label(this, d.kind, d.address, d.name);
         if (!yours.isEmpty()) return yours;
-        return d.name.isEmpty() ? "Unnamed " + d.address : d.name;
+        if (!d.name.isEmpty()) return d.name;
+        // only what can actually be told about it: no guessing at what sort of thing it is
+        String tail = d.address.length() > 5 ? d.address.substring(d.address.length() - 5) : d.address;
+        return "Unnamed " + d.kind + (d.best >= -55 ? ", strong" : d.best <= -80 ? ", faint" : "") + " (" + tail + ")";
     }
 
     /** Everything saved, in one list: the maps, and the timelines that went with no map. */

@@ -70,22 +70,34 @@ final class Signals {
         }
         Map<String, float[]> out = new HashMap<>();
         double[] mixed = new double[at.length];
+        int[] kinds = new int[at.length];
         for (Map.Entry<String, double[]> e : power.entrySet()) {
             double[] p = e.getValue();
-            float[] v = new float[at.length * 5];
-            for (int i = 0; i < p.length; i++) {
-                p[i] = 10 * Math.log10(p[i] + 1e-15);
-                put(v, i, at[i], (float) p[i]);
+            // spots this kind never reaches are left blank, not given a made up floor for the colours to start from
+            int n = 0;
+            for (double x : p) if (x > 0) n++;
+            float[] v = new float[n * 5];
+            double[] sorted = new double[n];
+            for (int i = 0, k = 0; i < p.length; i++) {
+                if (p[i] <= 0) continue;
+                p[i] = 10 * Math.log10(p[i]);
+                sorted[k] = p[i];
+                put(v, k++, at[i], (float) p[i]);
             }
             out.put(e.getKey(), v);
             // the three kinds are measured differently, so together only their order counts
-            double[] sorted = p.clone();
             Arrays.sort(sorted);
-            for (int i = 0; i < p.length; i++) mixed[i] += rank(sorted, p[i]) / power.size();
+            for (int i = 0; i < p.length; i++) {
+                if (p[i] == 0) continue; // a strength in dBm is never exactly nothing
+                mixed[i] += rank(sorted, p[i]);
+                kinds[i]++;
+            }
         }
-        if (!power.isEmpty()) {
-            float[] v = new float[at.length * 5];
-            for (int i = 0; i < mixed.length; i++) put(v, i, at[i], (float) mixed[i]);
+        int n = 0;
+        for (int k : kinds) if (k > 0) n++;
+        if (n > 0) {
+            float[] v = new float[n * 5];
+            for (int i = 0, k = 0; i < mixed.length; i++) if (kinds[i] > 0) put(v, k++, at[i], (float) (mixed[i] / kinds[i]));
             out.put(ALL, v);
         }
         return out;

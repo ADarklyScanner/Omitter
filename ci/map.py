@@ -7,7 +7,7 @@ import phone
 from phone import APK, APP, adb, back, crashes, launch, screen, sensor, shot, tap
 
 bad = []
-LAYERS = ['All signals', 'Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Light', 'Wi-Fi', 'Bluetooth', 'Cell', 'One device']
+LAYERS = ['Magnetic', 'Hum', 'Sound', 'Too high to hear', 'Light', 'Wi-Fi', 'Bluetooth', 'Cell', 'All signals', 'One device']  # as they sit in the row
 
 def check(what, ok):
     print('check:', what, 'ok' if ok else 'FAILED')
@@ -73,6 +73,10 @@ check('one device', tap('Home router', wait=4) and picked('One device')); shot('
 pick('All signals')
 for view in ('Top', 'Side', 'Angle'): check('view ' + view, tap(view, wait=3)); shot('5-' + view)
 adb('shell', 'input', 'swipe', '540', '1200', '850', '700', '500'); time.sleep(1); shot('5-turned')
+check('layers list', tap('Layers', wait=3) and says('Show on the map', 5)); tap('Echo dots', wait=1); tap('Walls as panels', wait=1); tap('Done'); shot('5-extras')
+tap('Layers', wait=3); tap('Compare two', wait=3); tap('Magnetic', wait=4); shot('5-two')
+tap('Layers', wait=3); check('back to one view', tap('One view', wait=3))
+tap('Layers', wait=3); tap('Echo dots', wait=1); tap('Walls as panels', wait=1); tap('Done')
 tap('Top', wait=3)
 for at in ((540, 900), (400, 1000), (640, 760), (540, 1200)):
     adb('shell', 'input', 'tap', *map(str, at)); time.sleep(2)
