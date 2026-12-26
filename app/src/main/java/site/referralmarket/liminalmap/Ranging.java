@@ -126,7 +126,7 @@ final class Ranging {
         for (int back = 1; back <= BEFORE / STEP; back++) {
             int i = best - back;
             if (i < 0) { if (!around) break; i += n; }
-            if (fresh[i] >= 0.35f * fresh[best] && fresh[i] >= fresh[(i + n - 1) % n] && fresh[i] >= fresh[(i + 1) % n]) pick = i;
+            if (fresh[i] >= 0.14f * fresh[best] && fresh[i] >= 6 * sorted[n / 2] && fresh[i] >= fresh[(i + n - 1) % n] && fresh[i] >= fresh[(i + 1) % n]) pick = i;
         }
         long at = from + pick * STEP, peak = at;
         double most = 0;

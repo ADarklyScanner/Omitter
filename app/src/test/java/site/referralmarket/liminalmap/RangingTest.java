@@ -38,6 +38,8 @@ public class RangingTest {
         return out;
     }
 
+    private static double straight = 1; // how much of the direct sound gets across; less when both speakers face a wall
+
     /** The middle distance both ends agree on, for two phones this far apart. fast: how much quicker the other clock runs. */
     private List<Double> measure(Chirp chirp, double metres, double fast, long seed, boolean together) {
         Random r = new Random(seed);
@@ -52,7 +54,7 @@ public class RangingTest {
             add(mine, t + self, Chirp.LENGTH, chirp.lowHz, chirp.highHz, own);
             add(mine, t + 2.0 / SOUND * 48000, Chirp.LENGTH, chirp.lowHz, chirp.highHz, own * 0.05);
             double there = (t + fly) * (1 + fast), echo = (t + wall) * (1 + fast);
-            add(theirs, there, Chirp.LENGTH, chirp.lowHz, chirp.highHz, loud);
+            add(theirs, there, Chirp.LENGTH, chirp.lowHz, chirp.highHz, loud * straight);
             add(theirs, echo, Chirp.LENGTH, chirp.lowHz, chirp.highHz, loud * 0.8);
         }
         boolean wide = chirp.highHz - chirp.lowHz > 10000;
@@ -60,7 +62,7 @@ public class RangingTest {
         for (double t = theirStart; t < theirs.length; t += Ranging.BEAT) { // theirs, on their clock
             add(theirs, t + self, Ranging.ANSWER, from, to, own);
             double sent = t / (1 + fast); // the same moment on my clock
-            add(mine, sent + fly, Ranging.ANSWER, from, to, loud);
+            add(mine, sent + fly, Ranging.ANSWER, from, to, loud * straight);
             add(mine, sent + wall, Ranging.ANSWER, from, to, loud * 0.8);
         }
         final List<double[]> atMine = new ArrayList<>(), atTheirs = new ArrayList<>(); // when, samples
@@ -105,6 +107,23 @@ public class RangingTest {
                 System.out.println(c.name + " " + metres + " m -> " + String.format("%.2f", mid) + " from " + got.size());
                 assertEquals(c.name + " " + metres, metres, mid, 0.08);
             }
+        }
+    }
+
+    /** Side by side on a counter, both facing a wall: what comes off the wall is far louder than what goes straight across. */
+    @Test public void aWallEchoLouderThanTheOtherPhoneIsNotTheOtherPhone() {
+        straight = 0.2;
+        try {
+            for (Chirp c : new Chirp[]{Chirp.audibleLow(), Chirp.silent()}) {
+                for (int seed = 0; seed < 4; seed++) {
+                    List<Double> got = measure(c, 0.45, 40e-6, seed, false);
+                    assertTrue(c.name + ": only " + got.size(), got.size() >= 3);
+                    System.out.println("weak straight " + c.name + " -> " + String.format("%.2f", middle(got)) + " from " + got.size());
+                    assertEquals(c.name, 0.45, middle(got), 0.1);
+                }
+            }
+        } finally {
+            straight = 1;
         }
     }
 
