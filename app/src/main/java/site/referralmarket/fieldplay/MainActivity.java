@@ -155,7 +155,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private void takeTurns() {
         long now = SystemClock.elapsedRealtime();
         if (Walks.stirring()) stirredAt = now;
-        boolean wait = now - stirredAt < 3000;
+        boolean wait = now - stirredAt < 3000 || watcher.motion.going(now); // a ride is not standing still
         if (wait != held) {
             held = wait;
             if (config.mask != 0) {
@@ -171,7 +171,7 @@ public class MainActivity extends Activity implements Walks.Home {
     }
 
     @Override public String walkBegan() {
-        if (finder.running() || sweep.running() || hunting != null || thrifting || seeking != null) stopAll(); // tests need the phone to themselves
+        if (finder.running() || sweep.running() || hunting != null || thrifting || seeking != null) stopTests(true); // tests need the phone to themselves
         held = true;
         quieted = false;
         stirredAt = SystemClock.elapsedRealtime();
@@ -234,7 +234,10 @@ public class MainActivity extends Activity implements Walks.Home {
     private void gather() {
         float[] values = new float[watcher.signals.size()];
         for (int i = 0; i < values.length; i++) values[i] = watcher.signals.get(i).seen ? watcher.signals.get(i).value : Float.NaN;
-        String did = Walks.walking() && Walks.moving() ? Tally.WALKING : handled() ? Tally.MOVED : Tally.STILL;
+        long now = SystemClock.elapsedRealtime();
+        String did = watcher.motion.riding(now) ? Tally.RIDING
+                : Walks.walking() && Walks.moving() || watcher.motion.walking(now) ? Tally.WALKING
+                : handled() ? Tally.MOVED : Tally.STILL;
         String line = tally.add(System.currentTimeMillis(), values, did);
         if (line != null) keepMinute(line);
     }
@@ -299,7 +302,7 @@ public class MainActivity extends Activity implements Walks.Home {
             if (hunting != null) huntSample();
             if (turn % 10 == 0) { paintExtras(); updateService(); }
             if (turn % 300 == 299) saveHistory();
-            if (turn % 10 == 0) autoNext();
+            if (turn % 10 == 0) { guardTests(); autoNext(); }
             if (Walks.walking()) takeTurns();
             if (turn % 10 == 0 && watcher.running() && Walks.walking() && !quieted) {
                 String said = readings();
@@ -337,6 +340,7 @@ public class MainActivity extends Activity implements Walks.Home {
             }
         }
         put(summary, watcher.running() ? changed + " changed, " + steady + " steady"
+                + (watcher.motion.going(now) ? "\nRiding. Tests wait until you stop" : "")
                 + (notAllowed.isEmpty() ? "" : "\nNot allowed: " + notAllowed) : "Not watching");
         put(devicesButton, "Devices heard: " + watcher.found.size());
     }
@@ -485,6 +489,7 @@ public class MainActivity extends Activity implements Walks.Home {
         });
         watcher = new Watcher(this, this::noticed);
         watcher.clips = clips;
+        watcher.buzzing = () -> engine.recent(500).has(Config.VIBRATE);
         watcher.news = text -> {
             timeline.add(Timeline.INFO, 0, text);
             save(LogStore.time() + "  " + text);
@@ -1064,29 +1069,59 @@ public class MainActivity extends Activity implements Walks.Home {
         keepScreenOn();
     }
 
-    private void stopAll() {
+    /** Ends whatever is testing or searching. The outputs you chose stay chosen. */
+    private void stopTests(boolean tryAgain) {
         finder.cancel();
         sweep.cancel();
-        handler.removeCallbacks(scanDone);
-        scanning = false;
         hunting = null;
         handler.removeCallbacks(huntTick);
-        shuffling = false;
-        handler.removeCallbacks(shuffleTick);
-        thrifting = false;
-        handler.removeCallbacks(thriftTick);
-        markButton.setText("It happened");
+        if (thrifting) { // what it was putting out was its own, not your choice
+            thrifting = false;
+            handler.removeCallbacks(thriftTick);
+            markButton.setText("It happened");
+            config.mask = 0;
+            for (int i = 0; i < buttons.length; i++) paint(i);
+        }
         seeking = null;
         handler.removeCallbacks(seekTick);
         if (beeper != null) { beeper.release(); beeper = null; }
+        engine.stop();
+        if (testing != null) {
+            testing.verdict = tryAgain && !manualStart ? null : atOnce(testing); // one that was cut off gets another go
+            testing = null;
+            renderLog();
+        }
+        showStatus("");
+    }
+
+    private void stopAll() {
+        handler.removeCallbacks(scanDone);
+        scanning = false;
+        shuffling = false;
+        handler.removeCallbacks(shuffleTick);
         handler.removeCallbacks(timeUp);
         if (config.mask != 0) lastOutputChange = SystemClock.elapsedRealtime();
         config.mask = 0;
-        engine.stop();
-        if (testing != null) { testing.verdict = atOnce(testing); testing = null; renderLog(); }
+        stopTests(false);
         for (int i = 0; i < buttons.length; i++) paint(i);
-        showStatus("");
         keepScreenOn();
+    }
+
+    /** A test that runs while the phone is being carried along tells nothing, so it waits for a stop. */
+    private void guardTests() {
+        if (!finder.running() && !sweep.running()) return;
+        long now = SystemClock.elapsedRealtime();
+        boolean auto = testing != null && !manualStart;
+        if (!(auto ? watcher.motion.busy(now) : watcher.motion.going(now))) return;
+        stopTests(true);
+        changedSettings(); // your own outputs go back on
+        if (!auto) toast("Test stopped, you're riding");
+    }
+
+    private boolean riding() {
+        if (!watcher.running() || !watcher.motion.going(SystemClock.elapsedRealtime())) return false;
+        toast("Tests wait until you stop");
+        return true;
     }
 
     private boolean active() {
@@ -1218,6 +1253,9 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void noticed(int signal, float from, float to) {
         if (Walks.moving()) return; // different because the phone moved, which the map already shows
+        long now = SystemClock.elapsedRealtime();
+        if (signal == Watcher.PRESSURE && watcher.motion.pocketed(now)) return; // a squeeze in a pocket, not the air
+        boolean riding = watcher.motion.going(now);
         finder.changed(signal);
         sweep.changed(signal);
         Config suspect = engine.recent(10000);
@@ -1231,10 +1269,11 @@ public class MainActivity extends Activity implements Walks.Home {
         boolean own = Rules.self(g.name, suspect.mask)
                 || (Walks.walking() && watcher.chirpsHeard() && signal == Watcher.SOUND);
         if (own) what += " " + Digest.OWN;
+        else if (riding) what += " " + Digest.RIDING;
         else if (moved) what += " " + Digest.MOVED;
         long moment = recorder.mark(g.name, own); // kept either way, so a wrong guess can be looked at
-        if (!own && !moved) clips.trigger(moment);
-        if (!own && !moved && !finder.running()) Walks.change(moment, what);
+        if (!own && !moved && !riding) clips.trigger(moment);
+        if (!own && !moved && !riding && !finder.running()) Walks.change(moment, what);
         if (finder.running()) { // on the record, but not one more thing to test
             what += "\nDuring a test: " + finder.step();
             timeline.add(Timeline.CHANGE, moment, what);
@@ -1246,7 +1285,7 @@ public class MainActivity extends Activity implements Walks.Home {
         Change change = new Change(signal, text, suspect);
         change.moment = moment;
         changes.add(0, change);
-        change.verdict = moved && !own ? "The phone was moved" : atOnce(change);
+        change.verdict = riding && !own ? "You were riding" : moved && !own ? "The phone was moved" : atOnce(change);
         if (changes.size() > 100) changes.remove(changes.size() - 1);
         renderLog();
         save(text.replace("\n", " | ") + " | running: " + suspect.describe());
@@ -1254,6 +1293,10 @@ public class MainActivity extends Activity implements Walks.Home {
 
     /** A change only the person can notice. */
     private void happened() {
+        if (watcher.running() && watcher.motion.covered()) { // in a pocket the screen gets brushed
+            toast("Not marked, the top of the phone is covered");
+            return;
+        }
         if (finder.manual()) { // this tap is the answer to a trial; do not give away what is running
             finder.changed(Finder.MANUAL);
             if (watcher.running()) timeline.add(Timeline.YOU, recorder.mark("", false), "it happened. During a test: " + finder.step());
@@ -1440,6 +1483,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private void autoNext() {
         if (SystemClock.elapsedRealtime() - lastTouch < 20000) return; // wait until hands are off
         if (Walks.walking()) return; // the walk comes first
+        if (watcher.motion.busy(SystemClock.elapsedRealtime())) return; // and so does getting somewhere
         if (!autoCheck || shuffling || thrifting || hunting != null || !watcher.running() || finder.running() || sweep.running() || config.mask == 0) return;
         if (!checkNext(false)) checkNext(true); // real suspects first, then what is probably the phone itself
     }
@@ -1497,6 +1541,7 @@ public class MainActivity extends Activity implements Walks.Home {
         if (Walks.walking()) { toast("Stop the walk first"); return; }
         if (!watcher.running()) { toast("Press Start first"); return; }
         if (config.mask == 0) { toast("Turn an output on first"); return; }
+        if (riding()) return;
         finder.cancel();
         handler.removeCallbacks(timeUp);
         sweep.start(config);
@@ -1611,6 +1656,7 @@ public class MainActivity extends Activity implements Walks.Home {
                         + "Leave the phone where it was.")
                 .setPositiveButton("Start", (d, w) -> {
                     if (Walks.walking()) { toast("Stop the walk first"); return; }
+                    if (riding()) return;
                     stopAll();
                     testing = change;
                     manualStart = true;

@@ -9,7 +9,7 @@ import java.util.Map;
 
 /** Readings taken once a second, kept as one middle value a minute. */
 final class Tally {
-    static final String STILL = "still", MOVED = "moved", WALKING = "walking";
+    static final String STILL = "still", MOVED = "moved", WALKING = "walking", RIDING = Motion.RIDING;
     private static final long MINUTE = 60_000;
 
     private final List<float[]> samples = new ArrayList<>();

@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 final class Digest {
     static final String LINKED = "Linked in this test", UNCLEAR = "Unclear", UNTESTED = "Not tested",
             NO_LINK = "No link found", ONCE = "Did not happen again";
-    static final String MOVED = "(the phone was moved)", OWN = "(probably the phone itself)";
+    static final String MOVED = "(the phone was moved)", OWN = "(probably the phone itself)", RIDING = "(while riding)";
     private static final int TOP = 5;
     private static final List<String> AIRWAVES = Arrays.asList("Bluetooth devices", "Wi-Fi networks", "Strongest Bluetooth",
             "Strongest Wi-Fi", "Cell signal", "GPS satellites");
@@ -29,9 +29,9 @@ final class Digest {
     /** One sudden change. */
     static final class Jump {
         final long at; final String reading; final float from, to;
-        boolean own, moved, testing;
+        boolean own, moved, riding, testing;
         Jump(long at, String reading, float from, float to) { this.at = at; this.reading = reading; this.from = from; this.to = to; }
-        boolean clean() { return !own && !moved && !testing; }
+        boolean clean() { return !own && !moved && !riding && !testing; }
         float size() { return Math.abs(to - from); }
     }
 
@@ -84,16 +84,33 @@ final class Digest {
             return -1;
         }
 
-        /** How much the reading usually moves from one minute to the next. NaN when there is too little to say. */
-        float wobble(int column) {
+        /** What the phone was doing at that moment, going by the minute it falls in. */
+        String doing(long when) {
+            String did = "";
+            for (int i = 0; i < at.size() && at.get(i) <= when; i++) did = activity.get(i);
+            return did;
+        }
+
+        /**
+         * How much the reading usually moves from one minute to the next, among minutes spent the same way when
+         * there are enough of them: a car's normal is not a table's. NaN when there is too little to say.
+         */
+        float wobble(int column, String doing) {
+            List<Float> alike = steps(column, doing);
+            if (alike.size() < 3) alike = steps(column, null);
+            if (alike.size() < 3) return Float.NaN;
+            Collections.sort(alike);
+            return alike.get(alike.size() / 2);
+        }
+
+        private List<Float> steps(int column, String doing) {
             List<Float> steps = new ArrayList<>();
             for (int i = 1; i < values.size(); i++) {
+                if (doing != null && !(doing.equals(activity.get(i)) && doing.equals(activity.get(i - 1)))) continue;
                 float a = values.get(i - 1)[column], b = values.get(i)[column];
                 if (!Float.isNaN(a) && !Float.isNaN(b)) steps.add(Math.abs(b - a));
             }
-            if (steps.size() < 3) return Float.NaN;
-            Collections.sort(steps);
-            return steps.get(steps.size() / 2);
+            return steps;
         }
     }
 
@@ -104,7 +121,7 @@ final class Digest {
     final List<Finding> findings = new ArrayList<>(); // every reading, best first
     final List<long[]> on = new ArrayList<>(); // stretches when something was being put out
     final List<String> missing = new ArrayList<>();
-    int marks, own, moved, duringTests, clean, bluetooth, wifi, named, testedSets;
+    int marks, own, moved, ridden, duringTests, clean, bluetooth, wifi, named, testedSets;
 
     private static final Pattern READING = Pattern.compile("^(.+?) (-?\\d+(?:\\.\\d+)?) to (-?\\d+(?:\\.\\d+)?)(?= |$)");
     private static final Pattern PASS = Pattern.compile("^(First|Second) pass: (\\d+)/(\\d+) with it, (\\d+)/(\\d+) without$");
@@ -186,10 +203,12 @@ final class Digest {
         Jump j = new Jump(at, m.group(1), Float.parseFloat(m.group(2)), Float.parseFloat(m.group(3)));
         j.own = text.contains(OWN);
         j.moved = text.contains(MOVED);
+        j.riding = text.contains(RIDING);
         j.testing = text.contains("\nDuring a test: ");
         jumps.add(j);
         if (j.testing) duringTests++;
         else if (j.own) own++;
+        else if (j.riding) ridden++;
         else if (j.moved) moved++;
         else clean++;
     }
@@ -309,7 +328,7 @@ final class Digest {
                 detail.append("Changed ").append(times(seen.size())).append(". Biggest: ")
                         .append(Rules.change(biggest.from, biggest.to)).append(" at ").append(clock(biggest.at));
                 int column = minutes.column(f.reading);
-                float usual = column < 0 ? Float.NaN : minutes.wobble(column);
+                float usual = column < 0 ? Float.NaN : minutes.wobble(column, minutes.doing(biggest.at));
                 if (usual > 0) size = Math.min(1, biggest.size() / usual / 10);
             }
             Tried best = null;
@@ -401,8 +420,9 @@ final class Digest {
         b.append('\n').append(count(jumps.size(), "change"));
         if (own > 0) b.append("\n  ").append(own).append(" probably the phone itself");
         if (moved > 0) b.append("\n  ").append(moved).append(" while the phone was being moved");
+        if (ridden > 0) b.append("\n  ").append(ridden).append(" while riding");
         if (duringTests > 0) b.append("\n  ").append(duringTests).append(" during tests");
-        if (own + moved + duringTests > 0) b.append("\n  ").append(clean).append(" others");
+        if (own + moved + ridden + duringTests > 0) b.append("\n  ").append(clean).append(" others");
         if (marks > 0) b.append('\n').append(count(marks, "mark")).append(" by you");
         if (bluetooth + wifi > 0) b.append("\nHeard ").append(count(bluetooth, "Bluetooth signal")).append(" and ")
                 .append(count(wifi, "Wi-Fi signal")).append(named > 0 ? ", " + named + " with names" : "");
@@ -429,7 +449,7 @@ final class Digest {
         b.append(CHANGES).append('\t').append(from).append('\t').append(to).append('\n');
         for (Jump j : jumps) {
             b.append(j.at).append('\t').append(j.reading).append('\t').append(j.from).append('\t').append(j.to).append('\t')
-                    .append(j.testing ? "test" : j.own ? "itself" : j.moved ? "moved" : "").append('\n');
+                    .append(j.testing ? "test" : j.own ? "itself" : j.riding ? "riding" : j.moved ? "moved" : "").append('\n');
         }
         return b.toString();
     }

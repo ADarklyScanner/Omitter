@@ -11,6 +11,7 @@ import android.bluetooth.le.ScanResult;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -42,6 +43,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /** Reads every sensor the app can reach and reports sudden changes. */
 final class Watcher implements SensorEventListener {
@@ -61,6 +63,15 @@ final class Watcher implements SensorEventListener {
         boolean seen;
         long first, last, quietUntil, changedAt;
         private float peak = Float.NaN; // the biggest jump since the recorder last looked
+        float normal; // how much it usually wavers while the phone is doing what it is doing now
+
+        /** What is usual has changed, as on getting into a car, so what it reads now is the new start. */
+        void rebase(long t) {
+            if (!seen) return;
+            mean = value;
+            spread = 0;
+            first = t;
+        }
 
         /** The most unusual value since last time, so a quick spike is not missed between looks. */
         float take() {
@@ -82,6 +93,7 @@ final class Watcher implements SensorEventListener {
             last = t;
             float off = Math.abs(x - mean);
             boolean ready = t - first > 4000 && off > threshold;
+            if (off <= threshold) normal += (off - normal) * Math.min(1f, dt / 300f); // learned over minutes
             if (spike && x > mean && ready) {
                 if (t <= quietUntil) return false; // a burst must not become the new normal
                 quietUntil = t + 2000;
@@ -138,13 +150,18 @@ final class Watcher implements SensorEventListener {
     Consumer<String> news = text -> { };
     private long startedAt;
     private int strongest = -200;
+    final Motion motion = new Motion();
+    BooleanSupplier buzzing = () -> false; // the phone's own motor is running, so its shaking is not steps
+    private String kind = Motion.STILL; // what the normal levels in use belong to
 
     private final GnssStatus.Callback satellites = new GnssStatus.Callback() {
         @Override public void onSatelliteStatusChanged(GnssStatus s) { feed(SATELLITES, s.getSatelliteCount()); }
     };
     // empty overrides keep older phones from crashing on these callbacks
     private final LocationListener location = new LocationListener() {
-        @Override public void onLocationChanged(Location l) { }
+        @Override public void onLocationChanged(Location l) {
+            if (l.hasSpeed()) motion.speed(SystemClock.elapsedRealtime(), l.getSpeed(), l.hasAccuracy() ? l.getAccuracy() : 0);
+        }
         @Override public void onProviderEnabled(String provider) { }
         @Override public void onProviderDisabled(String provider) { }
         @SuppressWarnings("deprecation")
@@ -221,7 +238,33 @@ final class Watcher implements SensorEventListener {
         // among hundreds, a few coming and going is nothing
         if (g.name.equals("Wi-Fi networks") || g.name.equals("Bluetooth devices")) floor = Math.max(floor, g.mean * 0.1f);
         if (i > VOLTAGE && i != camera && i != radio) floor = Math.max(floor, Math.abs(g.mean) * 0.15f);
-        return Rules.threshold(floor, g.spread, sensitivity);
+        return Rules.threshold(floor, Math.max(g.spread, g.normal * 2 / 3), sensitivity);
+    }
+
+    /** Sitting still, walking and riding each have their own idea of normal, kept from one day to the next. */
+    private SharedPreferences normals() { return context.getSharedPreferences("normal", Context.MODE_PRIVATE); }
+
+    private void saveNormals() {
+        SharedPreferences.Editor edit = normals().edit();
+        for (Signal g : signals) if (g.normal > 0) edit.putFloat(kind + "|" + g.name, g.normal);
+        edit.apply();
+    }
+
+    private void loadNormals() {
+        SharedPreferences kept = normals();
+        for (Signal g : signals) g.normal = kept.getFloat(kind + "|" + g.name, 0);
+    }
+
+    private void doing(long t) {
+        String now = motion.kind(t);
+        if (now.equals(kind)) return;
+        saveNormals();
+        boolean ride = now.equals(Motion.RIDING), rode = kind.equals(Motion.RIDING);
+        kind = now;
+        loadNormals();
+        for (Signal g : signals) g.rebase(t);
+        if (ride) news.accept("Riding now. Tests wait until you stop");
+        else if (rode) news.accept("No longer riding");
     }
 
     private final Air.Bluetooth scan = new Air.Bluetooth() {
@@ -304,6 +347,9 @@ final class Watcher implements SensorEventListener {
         startedAt = SystemClock.elapsedRealtime();
         for (Signal g : signals) { g.seen = false; g.changedAt = 0; }
         found.clear();
+        motion.reset();
+        kind = Motion.STILL;
+        loadNormals();
         lastDiscovery = 0;
         context.registerReceiver(classic, new IntentFilter(BluetoothDevice.ACTION_FOUND));
         SensorManager sensors = context.getSystemService(SensorManager.class);
@@ -331,6 +377,7 @@ final class Watcher implements SensorEventListener {
     void stop() {
         if (!running) return;
         running = false;
+        saveNormals();
         handler.removeCallbacks(poll);
         context.unregisterReceiver(classic);
         context.unregisterReceiver(screen);
@@ -446,6 +493,7 @@ final class Watcher implements SensorEventListener {
         @SuppressLint("MissingPermission")
         @Override public void run() {
             long t = SystemClock.elapsedRealtime();
+            doing(t);
             if (Air.scanning()) {
                 int lately = dark ? 30000 : 10000; // Android listens less often with the screen off
                 devices.values().removeIf(when -> t - when > lately);
@@ -501,7 +549,10 @@ final class Watcher implements SensorEventListener {
     private void feed(int i, float x) {
         if (!running || Float.isNaN(x) || Float.isInfinite(x)) return;
         Signal g = signals.get(i);
-        if (i == TURN && x > TURNING) turnedAt = SystemClock.elapsedRealtime();
+        if (i == TURN && x > TURNING) {
+            turnedAt = SystemClock.elapsedRealtime();
+            motion.turned(turnedAt);
+        }
         if (g.step(x, SystemClock.elapsedRealtime(), threshold(i), i == camera || i == radio)) {
             listener.changed(i, g.before, x);
         }
@@ -512,6 +563,8 @@ final class Watcher implements SensorEventListener {
         if (i == null || e.values.length == 0) return;
         float[] v = e.values;
         float length = v.length >= 3 ? (float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) : v[0];
+        if (running && i == MOVE) motion.pull(SystemClock.elapsedRealtime(), length, buzzing.getAsBoolean());
+        if (running && i == PROXIMITY) motion.cover(SystemClock.elapsedRealtime(), v[0] < Math.min(5, e.sensor.getMaximumRange()));
         feed(i, length);
     }
 
