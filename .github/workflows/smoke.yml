@@ -8,7 +8,9 @@ concurrency: { group: 'smoke-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     env:
+      PYTHONUNBUFFERED: 1
       FULL: ${{ github.ref == 'refs/heads/ready' || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false

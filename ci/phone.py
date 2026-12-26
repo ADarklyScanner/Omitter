@@ -60,6 +60,28 @@ def find(words):
         time.sleep(1)
     return False
 
+def wait_for(words, seconds):
+    """Waits for words to show up, and says how long that took."""
+    began = time.time()
+    while True:
+        seen = words in screen()
+        spent = time.time() - began
+        if seen or spent > seconds:
+            print(f'{words!r} {"showed" if seen else "did not show"} after {spent:.0f} s')
+            return seen
+        time.sleep(2)
+
+def evidence(stuck):
+    """What Android says about how the app opened, and where it is if it is stuck."""
+    log = adb('logcat', '-d', '-b', 'main,system,crash,events', out=True).decode(errors='ignore').splitlines()
+    wanted = re.compile(r'Displayed|am_anr|ANR in|not responding|Input dispatching|Skipped \d+ frames|lowmemorykiller|am_crash|am_proc_died|' + APP)
+    print('\n'.join([l for l in log if wanted.search(l)][-80 if stuck else -12:]))
+    if not stuck: return
+    print(adb('shell', 'dumpsys window | grep -E "mCurrentFocus|mFocusedApp"; top -b -n 1 | head -20', out=True).decode(errors='ignore'))
+    pid = adb('shell', 'pidof', APP, out=True).decode().strip()
+    adb('root'); adb('wait-for-device')
+    if pid: print(adb('shell', 'debuggerd', '-j', pid, out=True).decode(errors='ignore')[:12000])
+
 def refuse():
     """Says no to whatever Android is asking for."""
     for look in range(4):
