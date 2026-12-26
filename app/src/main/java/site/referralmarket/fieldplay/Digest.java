@@ -389,6 +389,12 @@ final class Digest {
         }
         if (weak && testedSets >= 5)
             b.append('\n').append(testedSets).append(" things were tested. With that many, a weak result can turn up by luck.\n");
+        StringBuilder once = new StringBuilder();
+        for (Finding f : findings) {
+            if (!f.label.equals(UNTESTED) || f.score > 0 || f.at.isEmpty() || f.reading.startsWith("Battery ") || AIRWAVES.contains(f.reading)) continue;
+            once.append(once.length() == 0 ? "" : ", ").append(f.reading);
+        }
+        if (once.length() > 0) b.append("\nAlso changed, not tested: ").append(once).append('\n');
         StringBuilder ruled = new StringBuilder();
         for (Finding f : findings) if (f.label.equals(NO_LINK) || f.label.equals(ONCE)) ruled.append(ruled.length() == 0 ? "" : ", ").append(f.reading);
         if (ruled.length() > 0) b.append("\nTested, no link found: ").append(ruled).append('\n');

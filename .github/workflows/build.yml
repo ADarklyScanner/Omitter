@@ -44,4 +44,6 @@ jobs:
       - env: { GH_TOKEN: '${{ github.token }}', TAG: '${{ github.event.release.tag_name }}' }
         run: |
           gh release upload "$TAG" Omitter.apk --clobber
-          if [ -f ".github/notes/$TAG.md" ]; then gh release edit "$TAG" --notes-file ".github/notes/$TAG.md"; fi
+          # the last line is the number the app's update check compares with its own
+          { cat ".github/notes/$TAG.md" 2>/dev/null || true; printf '\nBuild %s\n' "$(grep -oP 'versionCode \K\d+' app/build.gradle)"; } > notes.md
+          gh release edit "$TAG" --notes-file notes.md

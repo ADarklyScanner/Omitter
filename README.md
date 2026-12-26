@@ -6,7 +6,7 @@ An Android app that turns a phone into an instrument for things you can't see, h
 - While you walk it also watches for changes, and pins each one to the spot where you were.
 - When something changes, it can run a test to see whether your phone caused it.
 
-No accounts, no ads, no tracking, and it doesn't upload your readings.
+No accounts, no ads, no tracking, and it doesn't upload your readings. It goes online only when you tap **Check for updates**.
 
 | All signals | From the top | Electrical hum |
 |---|---|---|
@@ -26,7 +26,7 @@ The app opens on the map. Five buttons sit under every screen:
 - **Make**: what the phone puts out. Speaker, vibration, flashlight, screen flash, NFC, Bluetooth, Wi-Fi hotspot, a coil you make yourself, and presets.
 - **Watch**: what the phone notices, the changes so far, and tests on them.
 - **Devices**: what's nearby, a warmer/colder finder, a second phone and Close look.
-- **More**: settings, backup and sharing.
+- **More**: settings, backup, sharing and **Check for updates**.
 
 ## Walking
 
@@ -133,7 +133,8 @@ You can refuse any of these. That feature stops and the rest keeps working.
 | Camera | Noticing movement, or tracking your position on a map. No pictures are saved. |
 | Bluetooth, nearby devices | Listing devices, sending a beacon, and linking two phones. |
 | Notifications | Showing that it's still running. |
-| Internet | Talking to a USB radio driver app on the same phone. Nothing else uses it. |
+| Internet | Checking for a newer version when you tap the button, and talking to a USB radio driver app on the same phone. |
+| Install apps | Handing a downloaded update to Android, which asks you before installing it. |
 
 What **Share everything** makes has device names and addresses swapped for numbers. The shape of rooms and any names you gave spots are still in there. A **Back up** keeps the names, so that one is for you, not for posting.
 

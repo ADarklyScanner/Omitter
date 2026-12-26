@@ -125,6 +125,7 @@ before = where('Show every signal'); sensor('light', '700'); time.sleep(3); afte
 check('The page holds still', before and before == after); print('at', before, after); shot('k-watch-lower')
 tab('Watch'); press('It happened'); time.sleep(6)
 check('It happened is listed', find('It happened, marked by you'))
+tab('More'); press('Check for updates', 'Updates', wait=8); back()
 tab('More'); press('Play clips'); back() if 'Delete all' in words() or 'DELETE ALL' in words() else None
 tap('Share everything', wait=6); check('Share everything', 'text="More"' not in screen()); back()
 tab('More'); press('Clear log', 'Saved recordings stay'); shot('l-clear'); tap('Clear'); tab('Watch'); check('Clear', 'fridge' not in words())

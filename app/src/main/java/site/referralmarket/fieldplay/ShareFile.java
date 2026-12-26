@@ -12,7 +12,7 @@ import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
 
-/** Hands a file the person chose to share, everything or one summary, to the app they picked. */
+/** Hands one file to another app: what the person chose to share, or a downloaded update to the installer. */
 public class ShareFile extends ContentProvider {
     private static File folder(Context context) { return new File(context.getCacheDir(), "shared"); }
 
@@ -36,7 +36,9 @@ public class ShareFile extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     @Override public String getType(Uri uri) {
-        return String.valueOf(uri.getLastPathSegment()).endsWith(".txt") ? "text/plain" : "application/zip";
+        String name = String.valueOf(uri.getLastPathSegment());
+        if (name.endsWith(".apk")) return "application/vnd.android.package-archive";
+        return name.endsWith(".txt") ? "text/plain" : "application/zip";
     }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {

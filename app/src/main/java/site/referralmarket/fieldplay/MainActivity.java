@@ -815,6 +815,7 @@ public class MainActivity extends Activity implements Walks.Home {
         row = row(root);
         half(row, "Share everything", this::shareAll);
         half(row, "Clear log", this::confirmClear);
+        button(root, "Check for updates", () -> UpdateScreen.check(this));
         button(root, "Play clips", this::showClips);
         button(root, "Forget known devices", () -> new AlertDialog.Builder(this)
                 .setTitle("Forget known devices?")

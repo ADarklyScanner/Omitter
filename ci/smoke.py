@@ -96,6 +96,8 @@ for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'):
     adb('shell', 'pm', 'revoke', APP, 'android.permission.' + p)
 time.sleep(2)
 launch(); time.sleep(6)
+if adb('shell', 'pidof', APP) != 0:  # taking a permission away closes the app, and that can swallow the next start
+    print('check: started it a second time'); launch(); time.sleep(6)
 ok &= tap('Devices'); refuse(); ok &= tap('Watch'); time.sleep(4); shot('18-refused')
 text = screen()
 started = 'Stop watching' in text and 'Not allowed' in text
