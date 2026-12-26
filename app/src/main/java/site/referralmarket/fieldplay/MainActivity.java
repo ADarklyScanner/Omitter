@@ -78,6 +78,9 @@ public class MainActivity extends Activity implements Walks.Home {
     private Finder finder;
     private Sweep sweep;
     private int runSec, meter = Watcher.MAGNETIC;
+    private static final int CLOSE_BY = -55; // dBm
+    private final Tally tally = new Tally(); // one line of readings a minute
+    private int newBluetooth, newWifi;
     private Button watchButton, allButton, devicesButton, markButton, bandButton, radioButton;
     private Switch cameraSwitch, pictureSwitch;
     private LogStore log;
@@ -227,6 +230,62 @@ public class MainActivity extends Activity implements Walks.Home {
         return b.toString();
     }
 
+    /** Once a second: the readings, to be kept as one middle value a minute. */
+    private void gather() {
+        float[] values = new float[watcher.signals.size()];
+        for (int i = 0; i < values.length; i++) values[i] = watcher.signals.get(i).seen ? watcher.signals.get(i).value : Float.NaN;
+        String did = Walks.walking() && Walks.moving() ? Tally.WALKING : handled() ? Tally.MOVED : Tally.STILL;
+        String line = tally.add(System.currentTimeMillis(), values, did);
+        if (line != null) keepMinute(line);
+    }
+
+    /** Turned in the last few seconds, and not just its own motor shaking it. */
+    private boolean handled() {
+        return SystemClock.elapsedRealtime() - watcher.turnedAt < 3000 && !engine.recent(3000).has(Config.VIBRATE);
+    }
+
+    private void keepMinute(String line) {
+        String session = timeline.name();
+        if (session == null) return;
+        File file = Shelf.minutes(getFilesDir(), session);
+        if (!file.exists()) {
+            List<String> names = new ArrayList<>();
+            for (Watcher.Signal g : watcher.signals) names.add(g.unit.isEmpty() ? g.name : g.name + " (" + g.unit + ")");
+            Shelf.append(file, Tally.header(names));
+        }
+        Shelf.append(file, line);
+        if (newBluetooth + newWifi > 0) {
+            String many = "New in the last minute: " + newBluetooth + " Bluetooth and " + newWifi + " Wi-Fi";
+            timeline.add(Timeline.DEVICE, 0, many);
+            save(LogStore.time() + "  " + many);
+            newBluetooth = newWifi = 0;
+        }
+        keepDevices(session);
+    }
+
+    /** Each device once, with its strongest signal and when it was first and last heard. */
+    private void keepDevices(String session) {
+        if (watcher.found.isEmpty()) return;
+        long wall = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+        StringBuilder all = new StringBuilder();
+        for (Watcher.Device d : watcher.found.values()) {
+            all.append("Heard ").append(d.kind).append(": ")
+                    .append(d.name.isEmpty() ? "Unnamed" : d.name.replace('\t', ' ').replace('\n', ' '))
+                    .append(' ').append(d.address).append(" (").append(d.best).append(" dBm)\t")
+                    .append(wall + d.firstSeen).append('\t').append(wall + d.lastSeen).append('\t').append(d.times).append('\n');
+        }
+        Shelf.write(Shelf.devices(getFilesDir(), session), all.toString());
+    }
+
+    /** The newest recording boiled down, with the earlier ones a tap away. */
+    private void showStory() {
+        List<Saved.Record> records = Saved.all(this);
+        if (records.isEmpty()) { toast("Nothing recorded yet"); return; }
+        String last = tally.end(); // the part of a minute that hasn't been written yet
+        if (last != null) keepMinute(last);
+        Saved.open(this, records.get(0));
+    }
+
     private final Runnable refresh = new Runnable() {
         private int turn;
         @Override public void run() {
@@ -236,6 +295,7 @@ public class MainActivity extends Activity implements Walks.Home {
                 if (turn % 10 == 0) put(reading, g.name + ": " + Rules.number(g.value) + " " + g.unit);
             }
             if (watcher.running()) recorder.tick();
+            if (watcher.running() && turn % 10 == 0) gather();
             if (hunting != null) huntSample();
             if (turn % 10 == 0) { paintExtras(); updateService(); }
             if (turn % 300 == 299) saveHistory();
@@ -434,10 +494,12 @@ public class MainActivity extends Activity implements Walks.Home {
         watcher.arrival = d -> {
             history.heard(d);
             String note = history.note(d);
-            save(LogStore.time() + "  Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
-                    + " " + d.address + " (" + d.strength + " dBm) " + note);
-            timeline.add(Timeline.DEVICE, 0, "Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name)
-                    + " " + d.address + " (" + d.strength + " dBm), " + note);
+            if (d.kind.equals("Wi-Fi")) newWifi++; else newBluetooth++;
+            // in a busy place there are thousands, so only a named one close by gets a line of its own
+            if (d.name.isEmpty() || d.strength < CLOSE_BY) return;
+            String heard = "Heard " + d.kind + ": " + d.name + " " + d.address + " (" + d.strength + " dBm)";
+            save(LogStore.time() + "  " + heard + " " + note);
+            timeline.add(Timeline.DEVICE, 0, heard + ", " + note);
         };
         eye = new CameraEye(this, new CameraEye.Listener() {
             @Override public void seen(float change, Bitmap picture) {
@@ -535,6 +597,8 @@ public class MainActivity extends Activity implements Walks.Home {
         eye.stop();
         radio.stop();
         recorder.flush();
+        String last = tally.end();
+        if (last != null) keepMinute(last);
         timeline.end();
         watcher.stop();
         startedForWalk = false;
@@ -685,6 +749,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
         // lists that grow go last, so they never push a control out from under a finger
         root.addView(Look.heading(this, "Changes"));
+        button(root, "What stood out", this::showStory);
         row = row(root);
         half(row, "Test a change", this::showChanges);
         half(row, "Sweep", this::startSweep);
@@ -758,7 +823,7 @@ public class MainActivity extends Activity implements Walks.Home {
                 .show());
         button(root, "Forget device history", () -> new AlertDialog.Builder(this)
                 .setTitle("Forget every device ever heard?")
-                .setPositiveButton("Forget", (d, w) -> { history.clear(); toast("Forgotten"); })
+                .setPositiveButton("Forget", (d, w) -> { history.clear(); forgetDeviceLists(); toast("Forgotten"); })
                 .setNegativeButton("Cancel", null)
                 .show());
         root.addView(Look.heading(this, "This phone"));
@@ -1110,8 +1175,12 @@ public class MainActivity extends Activity implements Walks.Home {
                 + ", Omitter " + version() + ", sensitivity " + watcher.sensitivity + (notAllowed.isEmpty() ? "" : ". Not allowed: " + notAllowed));
         sessionChanges = 0;
         latest = "";
+        newBluetooth = newWifi = 0;
         watcher.start();
         watchStarted = SystemClock.elapsedRealtime();
+        int kept = timeline.list().length;
+        if (kept >= Shelf.WARN) watcher.news.accept(kept + " recordings kept. Past " + Shelf.FULL
+                + " the oldest is cut down to its summary. Back up first to keep them whole");
         paintStart();
         keepScreenOn();
     }
@@ -1154,14 +1223,17 @@ public class MainActivity extends Activity implements Walks.Home {
         Watcher.Signal g = watcher.signals.get(signal);
         String plain = Rules.plain(g.name, from, to);
         String what = plain + "\n" + g.name + " " + Rules.change(from, to) + " " + g.unit;
+        // turning the phone changes what its own sensors read, which says nothing about the room
+        boolean moved = handled() && Rules.self(g.name, 1 << Config.VIBRATE | 1 << Config.TORCH);
         sessionChanges++;
         latest = plain + ", " + LogStore.time();
         boolean own = Rules.self(g.name, suspect.mask)
                 || (Walks.walking() && watcher.chirpsHeard() && signal == Watcher.SOUND);
-        if (own) what += " (probably the phone itself)";
+        if (own) what += " " + Digest.OWN;
+        else if (moved) what += " " + Digest.MOVED;
         long moment = recorder.mark(g.name, own); // kept either way, so a wrong guess can be looked at
-        if (!own) clips.trigger(moment);
-        if (!own && !finder.running()) Walks.change(moment, what);
+        if (!own && !moved) clips.trigger(moment);
+        if (!own && !moved && !finder.running()) Walks.change(moment, what);
         if (finder.running()) { // on the record, but not one more thing to test
             what += "\nDuring a test: " + finder.step();
             timeline.add(Timeline.CHANGE, moment, what);
@@ -1173,7 +1245,7 @@ public class MainActivity extends Activity implements Walks.Home {
         Change change = new Change(signal, text, suspect);
         change.moment = moment;
         changes.add(0, change);
-        change.verdict = atOnce(change);
+        change.verdict = moved && !own ? "The phone was moved" : atOnce(change);
         if (changes.size() > 100) changes.remove(changes.size() - 1);
         renderLog();
         save(text.replace("\n", " | ") + " | running: " + suspect.describe());
@@ -1653,6 +1725,11 @@ public class MainActivity extends Activity implements Walks.Home {
                 if (why == null) recreate(); else replaced = false;
             });
         }).start();
+    }
+
+    private void forgetDeviceLists() {
+        File[] all = new File(getFilesDir(), "devices").listFiles();
+        if (all != null) for (File f : all) f.delete();
     }
 
     private void confirmClear() {

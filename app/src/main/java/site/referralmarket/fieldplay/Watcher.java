@@ -106,7 +106,7 @@ final class Watcher implements SensorEventListener {
     static final class Device {
         final String kind, address;
         String name = "", trait = "";
-        int strength;
+        int strength, best = -200, times;
         long firstSeen, lastSeen;
         Device(String kind, String address) { this.kind = kind; this.address = address; }
     }
@@ -124,6 +124,8 @@ final class Watcher implements SensorEventListener {
     float sensitivity = 1; // higher notices smaller changes
     final int camera, radio; // fed from outside, so they sit after the phone's own sensors
     Clips clips;
+    private static final float TURNING = 0.3f; // rad/s: a phone on a table reads far less, one in a hand more
+    long turnedAt = -60_000; // when the phone was last turning, so what its own movement did can be set aside
     volatile Consumer<float[]> spectrum; // set while the sound picture is showing
     private final Context context;
     private final Listener listener;
@@ -289,6 +291,8 @@ final class Watcher implements SensorEventListener {
         }
         if (name != null && !name.isEmpty()) d.name = name;
         d.strength = strength;
+        d.best = Math.max(d.best, strength);
+        d.times++;
         d.lastSeen = t;
         if (fresh) arrival.accept(d);
     }
@@ -497,6 +501,7 @@ final class Watcher implements SensorEventListener {
     private void feed(int i, float x) {
         if (!running || Float.isNaN(x) || Float.isInfinite(x)) return;
         Signal g = signals.get(i);
+        if (i == TURN && x > TURNING) turnedAt = SystemClock.elapsedRealtime();
         if (g.step(x, SystemClock.elapsedRealtime(), threshold(i), i == camera || i == radio)) {
             listener.changed(i, g.before, x);
         }

@@ -12,6 +12,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -25,11 +28,11 @@ import java.util.zip.ZipOutputStream;
 final class Backup {
     private static final String MARK = "liminal.txt", /* its first name, so older exports still open */ SETTINGS = "settings.tsv", INCOMING = "incoming";
     private static final String[] FILES = {"log.txt", "changes.tsv", "finds.tsv", "devices.tsv"};
-    private static final String[] FOLDERS = {"sessions", "moments", "moments-own", "clips"};
+    private static final String[] FOLDERS = {"sessions", "moments", "moments-own", "clips", "minutes", "devices", "summaries"};
     private static final String MAPS = "maps", RECORDS = "records/" /* which map each session went with */, NAMES = "names/"; // maps are added to the ones already here, never put in their place
     // only names the app itself would write, so a file from elsewhere cannot put anything anywhere else
     private static final Pattern FITS = Pattern.compile("(log\\.txt|(changes|finds|devices)\\.tsv"
-            + "|(sessions|moments|moments-own)/\\d{1,19}\\.tsv|maps/\\d{1,19}\\.gz|clips/[0-9 .-]{1,40}\\.wav)");
+            + "|(sessions|moments|moments-own|minutes|devices)/\\d{1,19}\\.tsv|summaries/\\d{1,19}\\.txt|maps/\\d{1,19}\\.gz|clips/[0-9 .-]{1,40}\\.wav)");
     private static final long MOST = 1L << 30;
     /** Each setting and its kind: b yes or no, i number, s a set of words. */
     private static final Map<String, Character> KINDS = new HashMap<>();
@@ -102,7 +105,9 @@ final class Backup {
             }
             put(zip, SETTINGS, lines.toString());
             for (String file : FILES) add(zip, new File(root, file), file);
-            for (String folder : new String[]{FOLDERS[0], FOLDERS[1], FOLDERS[2], FOLDERS[3], MAPS}) {
+            List<String> folders = new ArrayList<>(Arrays.asList(FOLDERS));
+            folders.add(MAPS);
+            for (String folder : folders) {
                 File[] all = new File(root, folder).listFiles();
                 if (all != null) for (File f : all) add(zip, f, folder + "/" + f.getName());
             }

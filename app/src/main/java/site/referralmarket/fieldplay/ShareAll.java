@@ -33,7 +33,7 @@ import java.util.zip.ZipOutputStream;
 public class ShareAll extends Activity {
     static final String PICTURE = "picture"; // a file with the map as it was on screen
     private static final String[] FILES = {"log.txt", "changes.tsv", "finds.tsv", "crash.txt", "closelook.txt"};
-    private static final String[] FOLDERS = {"sessions", "moments", "moments-own"};
+    private static final String[] FOLDERS = {"sessions", "minutes", "devices", "summaries", "moments", "moments-own"};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 

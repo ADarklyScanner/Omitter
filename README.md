@@ -53,6 +53,21 @@ On a saved map, **Name this** puts a name on the spot (fridge, bed, router). Und
 4. **Test a change** repeats it with the outputs on and off, in random order, and counts what happens. These timed tests wait until you're not walking.
 5. The result reads *Linked*, *No link found*, *Unclear* or *Seen once*, with the counts.
 
+## Reading a recording
+
+**What stood out**, on **Watch**, boils a recording down to a few findings. Tapping a recording under **Saved** opens the same screen.
+
+- At most five findings, best first. All the tests of one reading are counted together.
+- What the phone probably did to itself, and what changed while it was being moved, is set aside and counted.
+- A chart of one middle reading a minute, shaded where outputs were on, with a dot at each sudden change.
+- What was missing, such as a permission you refused or a hotspot that wouldn't start.
+- **Share summary** sends a small text file. The full record goes with **Share everything**.
+- **Compare phones** opens a summary another phone shared, and counts what both noticed at the same moment against what luck alone would give.
+
+A finding says what followed what, never what caused it. With many things tested, a weak result can turn up by luck.
+
+## Around you
+
 **Devices** has a full scan for nearby devices you haven't marked as known and a warmer/colder finder. On **Make**, thrift store mode cycles through sounds and lights to see what answers.
 
 ## Two phones
@@ -71,7 +86,9 @@ Point the charging port at one thing and hold still. It adds up a few seconds of
 
 On **More** there are two:
 
-- **Back up** saves everything to one file: sessions, readings, sound clips, finds, known devices, settings and maps. **Restore** puts it back after a reset or on another phone.
+While watching, the readings are also kept as one middle value a minute, and nearby devices are counted by the minute and listed once each. The phone keeps the newest 100 recordings whole, warns from 90, and cuts older ones down to their summaries.
+
+- **Back up** saves everything to one file: sessions, summaries, readings, sound clips, finds, known devices, settings and maps. **Restore** puts it back after a reset or on another phone.
 - **Share everything** makes one zip to send when something needs looking at: the phone report, the log, sessions, readings and every map. Sound clips and the list of devices ever heard stay out.
 
 ## What works so far

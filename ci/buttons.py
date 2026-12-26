@@ -96,6 +96,9 @@ sensor('light', '101')  # the first reading after starting can go missing
 tab('Make'); tap('Speaker'); time.sleep(6); sensor('light', '900'); time.sleep(8); tap('Stop all')
 time.sleep(12); sensor('light', '50'); time.sleep(6); tab('Watch'); shot('d-watch')
 press('Saved', 'change'); back(); tab('Watch')
+press('What stood out', 'Other recordings'); shot('d-story')
+press('Compare phones', 'Pick the summary'); back()
+tab('Watch'); press('What stood out', 'Other recordings'); press('Full timeline', 'devices and test steps'); back(); tab('Watch')
 switch('Sound picture'); shot('v-picture'); switch('Sound picture')
 switch('Camera watch'); time.sleep(3); shot('w-camera'); switch('Camera watch')
 

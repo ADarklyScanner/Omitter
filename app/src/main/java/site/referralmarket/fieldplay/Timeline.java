@@ -16,7 +16,6 @@ import java.util.List;
 final class Timeline {
     static final String INFO = "INFO", OUTPUT = "OUTPUT", TEST = "TEST", CHANGE = "CHANGE", YOU = "YOU",
             DEVICE = "DEVICE", RESULT = "RESULT";
-    private static final int KEEP = 100;
 
     static final class Event {
         final long at, moment; // moment is 0 when no readings were kept
@@ -57,8 +56,7 @@ final class Timeline {
         now = new File(folder, System.currentTimeMillis() + ".tsv");
         lastOutput = "";
         add(INFO, 0, about);
-        File[] all = list();
-        for (int i = KEEP; i < all.length; i++) all[i].delete();
+        Shelf.trim(folder.getParentFile(), Shelf.FULL);
     }
 
     void end() {
@@ -118,5 +116,10 @@ final class Timeline {
         return out;
     }
 
-    void clear() { for (File f : list()) if (!f.equals(now)) f.delete(); }
+    /** Every recording but the one being made, and the summaries of the ones already gone. */
+    void clear() {
+        for (File f : list()) if (!f.equals(now) && f.delete()) Shelf.forget(folder.getParentFile(), f);
+        File[] summaries = new File(folder.getParentFile(), "summaries").listFiles();
+        if (summaries != null) for (File f : summaries) f.delete();
+    }
 }

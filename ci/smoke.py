@@ -22,7 +22,8 @@ ok &= tap('More'); ok &= tap('Keep sound clips'); ok &= tap('Watch'); ok &= tap(
 sensor('magnetic-field', '90:40:10'); sensor('light', '900'); time.sleep(8)  # two things at once
 ok &= tap('It happened'); time.sleep(7)
 ok &= tap('Watch'); ok &= tap('Saved', wait=5); shot('8-saved')
-ok &= tap(' change', True); shot('9-timeline')
+ok &= tap(' change', True); shot('9-story')
+ok &= tap('Full timeline'); shot('9-timeline')
 text = screen()
 print('check: together', 'At the same moment' in text, '| you', 'You: it happened' in text)
 ok &= 'You: it happened' in text
@@ -54,11 +55,11 @@ for wait in range(20):
     time.sleep(3)
 shot('19-own'); print('check: likely itself gets tested', own); ok &= own
 ok &= tap('Stop all')
-ok &= tap('Watch'); ok &= tap('Saved', wait=5); ok &= tap(' change', True)
+ok &= tap('Watch'); ok &= tap('Saved', wait=5); ok &= tap(' change', True); ok &= tap('Full timeline')
 kept = find('During a test'); shot('17-kept')
 print('check: automatic test ran', testing, '| mark during a test kept', kept); ok &= testing and kept
 back(); ok &= tap('Watch')
-ok &= tap('Saved', wait=5); ok &= tap(' change', True)
+ok &= tap('Saved', wait=5); ok &= tap(' change', True); ok &= tap('Full timeline')
 opened = find('probably the phone itself') and tap('probably the phone itself', True); time.sleep(2)
 own = 'EVERY READING' in screen().upper(); shot('20-own-readings')
 print('check: readings kept for likely itself', own); ok &= opened and own
@@ -81,7 +82,7 @@ adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0'); time.sleep(4)
 adb('shell', 'input', 'keyevent', '223'); time.sleep(15)  # screen off
 adb('shell', 'input', 'keyevent', '224'); time.sleep(2); adb('shell', 'input', 'keyevent', '82'); time.sleep(10)
 ok &= tap('Watch'); lasted = 'Stop watching' in screen()
-ok &= tap('Saved', wait=5); ok &= tap(' change', True)
+ok &= tap('Saved', wait=5); ok &= tap(' change', True); ok &= tap('Full timeline')
 noted = find('Screen off') and find('Screen on'); shot('22-screen-off')
 print('check: watching survives the screen going off', lasted, '| noted', noted); ok &= lasted and noted
 for l in [l for l in re.findall(r'text="([^"]*)"', screen()) if 'Screen o' in l or 'Bluetooth would' in l]: print('check: said', l)

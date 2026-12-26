@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The half of a saved recording that is not the map: what was noticed, and when. The map's list of saved
@@ -30,6 +32,8 @@ public final class Saved {
         }
     }
 
+    private static final Pattern NEW = Pattern.compile("New in the last minute: (\\d+) Bluetooth and (\\d+) Wi-Fi");
+
     private Saved() { }
 
     private static SharedPreferences links(Context c) { return c.getSharedPreferences("records", Context.MODE_PRIVATE); }
@@ -47,12 +51,16 @@ public final class Saved {
         for (File f : new Timeline(c).list()) {
             List<Timeline.Event> events = Timeline.read(f);
             if (events.isEmpty()) continue;
-            int changes = 0, marks = 0, devices = 0;
+            int changes = 0, marks = 0, listed = 0, counted = 0;
             for (Timeline.Event e : events) {
                 if (e.kind.equals(Timeline.CHANGE)) changes++;
                 if (e.kind.equals(Timeline.YOU)) marks++;
-                if (e.kind.equals(Timeline.DEVICE)) devices++;
+                if (!e.kind.equals(Timeline.DEVICE)) continue;
+                listed++;
+                Matcher m = NEW.matcher(e.text);
+                if (m.matches()) counted += Integer.parseInt(m.group(1)) + Integer.parseInt(m.group(2));
             }
+            int devices = counted > 0 ? counted : listed; // older recordings listed every one
             long from = events.get(0).at, to = events.get(events.size() - 1).at;
             long minutes = Math.round((to - from) / 60000.0);
             out.add(new Record(f, from,
@@ -63,9 +71,11 @@ public final class Saved {
         return out;
     }
 
+    /** What stood out comes first; the full timeline is a tap further. */
     public static void open(Activity activity, Record record) {
         Clips clips = new Clips(activity);
-        new SessionScreens(activity, record.file, id -> MomentScreen.show(activity, null, clips, id), () -> delete(activity, record)).open();
+        StoryScreen.show(activity, record.file,
+                new SessionScreens(activity, record.file, id -> MomentScreen.show(activity, null, clips, id), () -> delete(activity, record))::open);
     }
 
     /** A dot on the map was tapped. */
@@ -84,12 +94,14 @@ public final class Saved {
     public static void forget(Context c, File map) {
         for (Record r : all(c)) {
             if (!map.getName().equals(r.map)) continue;
-            if (r.file.delete()) links(c).edit().remove(r.file.getName()).apply();
+            delete(c, r);
         }
     }
 
     public static void delete(Context c, Record record) {
-        if (record.file.delete()) links(c).edit().remove(record.file.getName()).apply();
+        if (!record.file.delete()) return;
+        Shelf.forget(c.getFilesDir(), record.file);
+        links(c).edit().remove(record.file.getName()).apply();
     }
 
     /** Every timeline and its readings, but not the maps. */

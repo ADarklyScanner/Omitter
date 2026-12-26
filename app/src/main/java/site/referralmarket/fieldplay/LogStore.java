@@ -10,7 +10,9 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 
@@ -26,6 +28,7 @@ final class LogStore {
     static String time() { return new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()); }
 
     boolean add(String line) {
+        if (file.length() > LIMIT) halve(file);
         try (FileOutputStream out = new FileOutputStream(file, true)) {
             out.write((new SimpleDateFormat("yyyy-MM-dd ", Locale.US).format(new Date()) + line + "\n")
                     .getBytes(StandardCharsets.UTF_8));
@@ -33,6 +36,18 @@ final class LogStore {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    private static final long LIMIT = 4_000_000;
+
+    /** The log is a running note, so when it gets long the older half goes. */
+    static void halve(File file) {
+        try {
+            byte[] all = Files.readAllBytes(file.toPath());
+            int from = all.length / 2;
+            while (from < all.length && all[from - 1] != '\n') from++;
+            Files.write(file.toPath(), Arrays.copyOfRange(all, from, all.length));
+        } catch (IOException ignored) { }
     }
 
     boolean clear() { return !file.exists() || file.delete(); }
