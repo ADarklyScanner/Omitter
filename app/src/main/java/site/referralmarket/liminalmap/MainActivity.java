@@ -351,6 +351,7 @@ public class MainActivity extends Activity {
             String story = Here.story(p, layer, this::call);
             if (device.isEmpty() && !story.isEmpty()) line += "\n" + story;
         }
+        if (s.ready && !s.walking && spot == null && !p.facts.isEmpty()) line += "\n" + (p.walks > 1 ? "Last walk: " : "") + p.facts;
         if (s.ready && !s.walking && p.newer) line += "\nFrom a newer version, update to see all of it";
         else if (s.ready && !s.walking && p.unread > 0) line += "\n" + p.unread + (p.unread == 1 ? " damaged line skipped" : " damaged lines skipped");
         say(status, line);

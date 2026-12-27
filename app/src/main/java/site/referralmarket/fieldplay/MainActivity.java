@@ -825,22 +825,24 @@ public class MainActivity extends Activity implements Walks.Home {
         row = row(root);
         half(row, "Presets", () -> PresetMenu.show(this, engine.plugged() != null, this::usePreset));
         half(row, "Shuffle", this::startShuffle);
-        row = row(root);
-        half(row, "Thrift store mode", this::startThrift);
-        half(row, "My finds", this::showFinds);
-        root.addView(Look.heading(this, "Timing and tone"));
-        onBar = slider(root, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On for " + config.onMs + " ms");
-        offBar = slider(root, 198, 48, p -> config.offMs = 20 + p * 10, () -> "Off for " + config.offMs + " ms");
-        hzBar = slider(root, 1000, 447, p -> config.hz = pitch(p), () -> "Pitch: " + Math.round(config.hz) + " Hz");
-        rightBar = slider(root, 1000, 506, p -> config.rightHz = pitch(p), () -> "Right coil pitch: " + Math.round(config.rightHz) + " Hz");
-        strengthBar = slider(root, 100, 40, p -> config.strength = p, () -> "Strength: " + config.strength + "%");
-        slider(root, 120, 0, p -> runSec = p, () -> runSec == 0 ? "Runs until stopped" : "Runs for " + runSec + " s");
-        stereoButton = button(root, Config.STEREO[0], () -> {
+        button(root, "Thrift store mode", this::startThrift);
+        LinearLayout advanced = new LinearLayout(this); // the fine adjustments, out of the way until wanted
+        advanced.setOrientation(LinearLayout.VERTICAL);
+        advanced.setVisibility(View.GONE);
+        button(root, "Advanced", () -> advanced.setVisibility(advanced.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+        root.addView(advanced, new LinearLayout.LayoutParams(-1, -2));
+        onBar = slider(advanced, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On for " + config.onMs + " ms");
+        offBar = slider(advanced, 198, 48, p -> config.offMs = 20 + p * 10, () -> "Off for " + config.offMs + " ms");
+        hzBar = slider(advanced, 1000, 447, p -> config.hz = pitch(p), () -> "Pitch: " + Math.round(config.hz) + " Hz");
+        rightBar = slider(advanced, 1000, 506, p -> config.rightHz = pitch(p), () -> "Right coil pitch: " + Math.round(config.rightHz) + " Hz");
+        strengthBar = slider(advanced, 100, 40, p -> config.strength = p, () -> "Strength: " + config.strength + "%");
+        slider(advanced, 120, 0, p -> runSec = p, () -> runSec == 0 ? "Runs until stopped" : "Runs for " + runSec + " s");
+        stereoButton = button(advanced, Config.STEREO[0], () -> {
             config.stereo = (config.stereo + 1) % Config.STEREO.length;
             stereoButton.setText(Config.STEREO[config.stereo]);
             changedSettings();
         });
-        colorButton = button(root, "Screen color: white", () -> {
+        colorButton = button(advanced, "Screen color: white", () -> {
             config.color = (config.color + 1) % Config.COLORS.length;
             colorButton.setText("Screen color: " + Config.COLORS[config.color]);
             changedSettings();
@@ -953,6 +955,7 @@ public class MainActivity extends Activity implements Walks.Home {
         root.addView(kept);
         button(root, "Check for updates", () -> UpdateScreen.check(this));
         button(root, "Play clips", this::showClips);
+        button(root, "My finds", this::showFinds);
         button(root, "Forget known devices", () -> new AlertDialog.Builder(this)
                 .setTitle("Forget known devices?")
                 .setPositiveButton("Forget", (d, w) -> { known.clear(); Tags.forget(this); toast("Forgotten"); })
@@ -1780,6 +1783,15 @@ public class MainActivity extends Activity implements Walks.Home {
         if (change.suspect.mask == 0) { toast("Nothing was running then"); return; }
         if (change.signal != Finder.MANUAL && !watcher.running()) { toast("Press Start first"); return; }
         if (change.suspect.has(Config.COIL) && engine.plugged() == null) { showHowTo(); return; }
+        if (Rules.measured.isEmpty() && !settings().getBoolean("askedCheck", false)) {
+            settings().edit().putBoolean("askedCheck", true).apply();
+            new AlertDialog.Builder(this).setTitle("Check this phone first?")
+                    .setMessage("It learns which readings each output moves by itself, so the test isn't fooled by them. About 4 minutes.")
+                    .setPositiveButton("Check it", (d, w) -> checkPhone())
+                    .setNegativeButton("Test anyway", (d, w) -> confirmFind(change))
+                    .show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Find what causes it")
                 .setMessage(change.text + "\n\nRunning then: " + change.suspect.describe()

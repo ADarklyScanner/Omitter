@@ -45,6 +45,7 @@ final class Mapper {
         float strengthNow, humNow, soundNow, highNow, cellNow; // for the list on screen while walking
         int wifiNow, bluetoothNow;
         double metres;
+        String facts = ""; // how the last walk went, in plain figures
 
         /** One coloured layer of floor: x, y, z, value, how solid. */
         float[] layer(String name) {
@@ -384,6 +385,8 @@ final class Mapper {
         if (p.length > 2) for (double[] s : starts) if (Math.hypot(s[0] - Double.parseDouble(p[1]), s[1] - Double.parseDouble(p[2])) < 0.01) start = s;
         firstHeading = start[4];
         laps.again((int) start[3]);
+        bySight = bySteps = 0;
+        laps.missed = 0;
         leaps.add(laps.count());
         fresh();
         light = Float.NaN;
@@ -492,6 +495,7 @@ final class Mapper {
     }
 
     private boolean camera;
+    private double bySight, bySteps; // metres of the last walk that the camera measured, and that it didn't
 
     private double[] eyeWas(long ms) {
         double[] best = null;
@@ -605,7 +609,8 @@ final class Mapper {
         }
         if (n > 0) field = new double[]{strength / n, up / n};
         lately.removeIf(f -> f[0] < ms);
-        if (camera) laps.sure(heading, length, field); else laps.step(heading, length, field, pocket);
+        if (camera) { bySight += length; laps.sure(heading, length, field); }
+        else { bySteps += length; laps.step(heading, length, field, pocket); }
         walked = true;
         heights.add((float) floor);
         times.add(Math.max(ms, times.get(times.size() - 1)));
@@ -988,6 +993,12 @@ final class Mapper {
         return out;
     }
 
+    static String facts(double bySight, double bySteps, double missed) {
+        if (bySight + bySteps == 0) return "";
+        return "Camera followed " + Math.round(100 * bySight / (bySight + bySteps)) + "% of it. "
+                + (missed > 0 ? "Came back to a spot " + Math.round(missed * 3.281) + " ft off, then lined up" : "No loop closed");
+    }
+
     Picture picture(boolean everything) {
         Picture out = new Picture();
         place();
@@ -1008,6 +1019,7 @@ final class Mapper {
             }
         }
         out.pings = pings;
+        out.facts = facts(bySight, bySteps, laps.missed);
         out.unread = unread;
         out.newer = newer;
         out.names = new ArrayList<>(names);

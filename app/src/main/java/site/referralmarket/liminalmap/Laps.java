@@ -34,6 +34,7 @@ final class Laps {
     private double along, nextMark;
     private double[] lastReading;
     final List<Match> matches = new ArrayList<>();
+    double missed; // the furthest apart two sightings of one spot were before lining them up
     boolean loosened; // the camera came back turned, so the next step it measures may be turned to suit
     private int[] hope; // a match that needs a second opinion
     private int quiet;
@@ -183,6 +184,8 @@ final class Laps {
         if (!agrees) { hope = new int[]{bestAt, bestBack ? 1 : 0, n}; return false; }
         if (n - hope[2] < 3 || quiet > 0) return false; // give it another metre
         quiet = 5;
+        double[] one = place((int) marks.get(bestAt)[2]), two = place((int) marks.get(n - 1)[2]);
+        missed = Math.max(missed, Math.hypot(one[0] - two[0], one[1] - two[1]));
         matches.add(new Match((int) marks.get(bestAt)[2], (int) marks.get(n - 1)[2], false));
         settle();
         return true;
