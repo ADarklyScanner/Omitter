@@ -338,8 +338,7 @@ public class MainActivity extends Activity {
         }
         say(title, s.walking ? (adding == null ? "New map" : Maps.name(this, adding)) : showing != null ? Maps.name(this, showing) : example.equals("store.map") ? "Example store (made up)" : "Example home (made up)");
         String line = s.walking ? s.status : !s.ready ? "Opening" : Math.round(p.metres * 3.281) + " ft walked"
-                + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet"
-                : p.room.size[0] > 0 ? ", about " + Math.round(p.room.size[0] * 3.281) + " × " + Math.round(p.room.size[1] * 3.281) + " ft" : "");
+                + (p.walks > 1 ? " in " + p.walks + " walks" : "") + (p.walls.length == 0 ? ", no walls yet" : "");
         if (s.ready && !s.walking && empty(p)) line = "Nothing on this map for " + name().toLowerCase(java.util.Locale.US)
                 + (layer.equals(Signals.WIFI) ? ". Turn Wi-Fi on before the next walk" : layer.equals(Signals.BLUETOOTH) ? ". Turn Bluetooth on before the next walk" : "");
         if (s.ready && !s.walking && spot == null) {

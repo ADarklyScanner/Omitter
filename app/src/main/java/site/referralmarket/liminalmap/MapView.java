@@ -55,6 +55,7 @@ final class MapView extends View {
     private static final class Pile { float x, y; int taps; final List<Mapper.Dot> changes = new ArrayList<>(); }
     private final List<Pile> piles = new ArrayList<>();
     private final RectF key = new RectF(); // where the legend was drawn, to be tapped
+    private final RectF corner = new RectF(); // the scale and the size
     private float[] real; // the lowest and highest really there, when the colours are stretched past them
     private float[] spot; // x, y, z of the one being asked about
     private double toYaw, toTilt;
@@ -288,7 +289,7 @@ final class MapView extends View {
         if (live) phone(c);
         key.setEmpty();
         legend(c, ends);
-        ruler(c);
+        overall(c, ruler(c));
         place(c);
     }
 
@@ -367,6 +368,7 @@ final class MapView extends View {
         List<RectF> taken = new ArrayList<>();
         for (View v : over) if (v != null && v.getVisibility() == VISIBLE) taken.add(new RectF(v.getLeft(), v.getTop(), v.getRight(), v.getBottom()));
         if (!key.isEmpty()) taken.add(key);
+        taken.add(corner);
         float dot = Look.dp(getContext(), 9);
         for (Pile p : piles) taken.add(new RectF(p.x - dot, p.y - dot, p.x + dot, p.y + dot));
         int most = zoom < 1.6 ? 3 : zoom < 3 ? 7 : 99, done = 0;
@@ -456,7 +458,8 @@ final class MapView extends View {
         c.drawCircle(x, y, Look.dp(getContext(), 11), paint);
     }
 
-    private void ruler(Canvas c) {
+    /** The scale, bottom right. Gives back where its left edge is. */
+    private float ruler(Canvas c) {
         double feet = 3, most = getWidth() * 0.3;
         for (double f : new double[]{1, 3, 10, 30, 100}) if (f / 3.281 * scale <= most) feet = f;
         float wide = (float) (feet / 3.281 * scale), pad = Look.dp(getContext(), 12), x = getWidth() - pad, y = getHeight() - pad, up = Look.dp(getContext(), 4);
@@ -468,7 +471,22 @@ final class MapView extends View {
         c.drawLine(x, y - up, x, y, paint);
         words.setColor(Look.DIM);
         words.setTextAlign(Paint.Align.RIGHT);
-        c.drawText(Math.round(feet) + " ft", x, y - up * 1.5f, words);
+        String text = Math.round(feet) + " ft";
+        c.drawText(text, x, y - up * 1.5f, words);
+        return x - Math.max(wide, words.measureText(text));
+    }
+
+    /** How big the whole place is, along its walls, beside the scale. Names keep clear of both. */
+    private void overall(Canvas c, float scaleLeft) {
+        float pad = Look.dp(getContext(), 12), right = scaleLeft - pad;
+        corner.set(scaleLeft, getHeight() - pad - words.getTextSize() * 2, getWidth(), getHeight());
+        long longer = Math.round(picture.room.size[0] * 3.281), shorter = Math.round(picture.room.size[1] * 3.281);
+        if (longer < 5 || shorter < 1) return;
+        String text = longer + " × " + shorter + " ft";
+        words.setColor(Look.PALE);
+        words.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(text, right, getHeight() - pad, words);
+        corner.left = right - words.measureText(text);
     }
 
     private void grid(Canvas c) {

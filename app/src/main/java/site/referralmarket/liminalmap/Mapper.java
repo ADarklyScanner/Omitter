@@ -279,7 +279,9 @@ final class Mapper {
                 case "A": shaken(p); break;
                 case "V": time(p[1]); values(p); break;
                 case "K": noticed(time(p[1]), Long.parseLong(p[2]), p[3].replace("\\n", "\n")); break;
-                case "B": break; // when Android changed its mind about the phone's own magnetism, for looking into later
+                case "B": // the camera being lost and found, or Android changing its mind about the phone's own magnetism
+                    if (p.length > 3 && p[2].equals("lost") && Math.abs(Double.parseDouble(p[3])) >= 8) laps.bend();
+                    break;
                 case "I": return; // which phone it was and how it did, for reading by eye
                 case "H": newer |= Integer.parseInt(p[1]) > FORMAT; return;
                 default: unread++; return;

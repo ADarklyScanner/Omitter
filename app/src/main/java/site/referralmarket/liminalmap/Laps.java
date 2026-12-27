@@ -13,6 +13,7 @@ final class Laps {
     private static final double TURN = Math.toRadians(2), STRETCH = 0.08, SAME = 0.35; // how wrong a step, and a match, may be
     private static final double ALIKE = 1.3, ELSEWHERE = 2.5; // fitting this nearly as well this far away means it could be either
     private static final double CLASH = 12, TELLS = 5; // dB of Wi-Fi and Bluetooth: too unlike to be one place, and enough to pick between two
+    private static final double CLOSE = Math.toRadians(0.1), LOST = Math.toRadians(10); // how far off a camera step's direction may be
 
     /** How unlike the Wi-Fi and Bluetooth around two steps were, in dB, or NaN when too little was heard to say. */
     interface Radio { double apart(int a, int b); }
@@ -33,6 +34,7 @@ final class Laps {
     private double along, nextMark;
     private double[] lastReading;
     final List<Match> matches = new ArrayList<>();
+    boolean loosened; // the camera came back turned, so the next step it measures may be turned to suit
     private int[] hope; // a match that needs a second opinion
     private int quiet;
 
@@ -54,7 +56,17 @@ final class Laps {
     }
 
     /** A step the camera measured, good to a centimetre or so. */
-    void sure(double heading, double length, double[] field) { step(heading, length, field, false, Math.toRadians(0.1), 0.01); }
+    void sure(double heading, double length, double[] field) {
+        double loose = loosened ? LOST : CLOSE;
+        loosened = false;
+        step(heading, length, field, false, loose, 0.01);
+    }
+
+    /**
+     * The camera lost its place and came back turned. Which way it faces from here is only as good as the compass,
+     * so a later lap may turn the path at this point to lay it over an earlier one.
+     */
+    void bend() { loosened = true; }
 
     /** Steps counted from shaking only guess at length. This one's came from shaking; the guess is kept, to be rescaled as more is learned. */
     void guessed(double guess) { steps.get(steps.size() - 1)[3] = guess; }
@@ -73,13 +85,14 @@ final class Laps {
         matches.add(new Match(start, from + 1, true));
         lastReading = null;
         hope = null;
+        loosened = false;
         solve();
     }
 
     /** Goes straight to a known spot, without having walked there. */
     void jump(double x, double y) {
         double[] at = place[place.length - 1];
-        sure(Math.atan2(y - at[1], x - at[0]) - turned(steps.size()), Math.hypot(x - at[0], y - at[1]), null);
+        step(Math.atan2(y - at[1], x - at[0]) - turned(steps.size()), Math.hypot(x - at[0], y - at[1]), null, false, CLOSE, 0.01);
         lastReading = null;
         hope = null;
     }
