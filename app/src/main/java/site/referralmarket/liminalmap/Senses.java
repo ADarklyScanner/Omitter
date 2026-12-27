@@ -68,7 +68,7 @@ final class Senses implements SensorEventListener {
     private final float[][] aims = new float[PAST][];
     private int next;
 
-    private double fieldSum, upSum, humSum;
+    private double fieldSum, upSum, eastSum, northSum, humSum;
     private int fields, hums, humCount;
     private final float[][] lately = new float[2][];
     private long magneticAt, humFrom;
@@ -360,7 +360,7 @@ final class Senses implements SensorEventListener {
 
     private void magnetic(long ms, float[] v) {
         if (busy) { // a coil or a flash bends the compass
-            fieldSum = upSum = humSum = 0;
+            fieldSum = upSum = eastSum = northSum = humSum = 0;
             fields = hums = 0;
             lately[0] = lately[1] = null;
             magneticAt = ms;
@@ -369,6 +369,9 @@ final class Senses implements SensorEventListener {
         if (humCount++ == 0) humFrom = magneticAt = ms;
         fieldSum += Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         upSum += turn[6] * v[0] + turn[7] * v[1] + turn[8] * v[2];
+        // the gyro says which way the phone faces, so where the compass needle points can be told apart from it: steel bends that
+        eastSum += turn[0] * v[0] + turn[1] * v[1] + turn[2] * v[2];
+        northSum += turn[3] * v[0] + turn[4] * v[1] + turn[5] * v[2];
         fields++;
         float[] one = lately[1], two = lately[0];
         if (two != null) { // turning the phone changes readings slowly; what flips from one to the next is current
@@ -378,8 +381,8 @@ final class Senses implements SensorEventListener {
         lately[0] = one;
         lately[1] = v.clone();
         if (ms - magneticAt < 250 || !turned || waiting) return;
-        listener.line(Mapper.magnet(ms - started, aim, fieldSum / fields, upSum / fields, hums == 0 ? 0 : Math.sqrt(humSum / hums)));
-        fieldSum = upSum = humSum = 0;
+        listener.line(Mapper.magnet(ms - started, aim, fieldSum / fields, upSum / fields, hums == 0 ? 0 : Math.sqrt(humSum / hums), Math.atan2(northSum, eastSum)));
+        fieldSum = upSum = eastSum = northSum = humSum = 0;
         fields = hums = 0;
         magneticAt = ms;
     }

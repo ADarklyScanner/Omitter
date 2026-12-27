@@ -206,6 +206,10 @@ final class Mapper {
     static String magnet(long ms, float[] aim, double strength, double up, double hum) {
         return String.format(Locale.US, "M\t%d\t%.3f\t%.3f\t%.3f\t%.2f\t%.2f\t%.3f", ms, aim[0], aim[1], aim[2], strength, up, hum);
     }
+    /** side is which way the level part of the field points, in the same directions as aim. Kept, and not yet drawn from. */
+    static String magnet(long ms, float[] aim, double strength, double up, double hum, double side) {
+        return magnet(ms, aim, strength, up, hum) + String.format(Locale.US, "\t%.3f", side);
+    }
     static String device(long ms, String kind, String address, int strength, String name) {
         return "D\t" + ms + "\t" + kind + "\t" + address + "\t" + strength + "\t" + (name == null ? "" : name.replaceAll("[\\t\\r\\n]", " "));
     }

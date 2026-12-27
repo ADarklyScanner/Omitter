@@ -42,4 +42,12 @@ public class FormatTest {
         m.line("H\t" + (Mapper.FORMAT + 1) + "\t99.0");
         assertTrue(m.picture(false).newer);
     }
+
+    @Test public void aFieldReadingWithItsDirectionReads() {
+        Mapper m = new Mapper();
+        String line = Mapper.magnet(100, new float[]{1, 0, 0}, 48.5, -40, 0.1, 1.25);
+        assertTrue(line.endsWith("\t1.250"));
+        m.line(line);
+        assertEquals(0, m.unread());
+    }
 }
