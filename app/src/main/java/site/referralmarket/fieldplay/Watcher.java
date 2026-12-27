@@ -338,11 +338,16 @@ final class Watcher implements SensorEventListener {
     };
 
     private void heard(String kind, String address, String name, int strength) {
+        heard(kind, address, name, strength, SystemClock.elapsedRealtime());
+    }
+
+    /** t is when it was really heard. Android hands the same Wi-Fi answer out again for a while, and that is not hearing it again. */
+    private void heard(String kind, String address, String name, int strength, long t) {
         if (!running) return;
         if (strength == 127) strength = -100;
-        long t = SystemClock.elapsedRealtime();
         Device d = found.get(kind + address);
         boolean fresh = d == null;
+        if (!fresh && t <= d.lastSeen) return;
         if (fresh) {
             d = new Device(kind, address);
             d.firstSeen = t;
@@ -576,7 +581,7 @@ final class Watcher implements SensorEventListener {
             for (android.net.wifi.ScanResult r : wifi.getScanResults()) {
                 if (micros - r.timestamp > WIFI_OLD_MS * 1000) continue;
                 best = Math.max(best, r.level);
-                heard("Wi-Fi", r.BSSID, r.SSID, r.level);
+                heard("Wi-Fi", r.BSSID, r.SSID, r.level, r.timestamp / 1000);
                 Device d = found.get("Wi-Fi" + r.BSSID);
                 if (d != null) d.mhz = r.frequency;
             }

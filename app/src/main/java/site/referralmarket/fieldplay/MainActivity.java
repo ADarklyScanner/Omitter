@@ -948,6 +948,9 @@ public class MainActivity extends Activity implements Walks.Home {
         row = row(root);
         half(row, "Share everything", this::shareAll);
         half(row, "Clear log", this::confirmClear);
+        TextView kept = Look.text(this, "A backup is a full copy, sound clips and device names too, so keep it to yourself. "
+                + "Share everything leaves the sound out and numbers the devices. Names you typed stay in.", 13, Look.DIM);
+        root.addView(kept);
         button(root, "Check for updates", () -> UpdateScreen.check(this));
         button(root, "Play clips", this::showClips);
         button(root, "Forget known devices", () -> new AlertDialog.Builder(this)
