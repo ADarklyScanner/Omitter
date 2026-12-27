@@ -123,8 +123,28 @@ final class Room {
                 (float) (best[3] * c - best[1] * s), (float) (best[3] * s + best[1] * c), 0, (float) best[4]};
     }
 
+    /** How far the place goes along its walls and the other way: where was walked, the floor seen and the walls drawn. */
     private void measure(float[] ground, float[] path) {
-        float[] v = ground.length > 300 ? ground : path;
+        double[] span = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
+        widen(span, ground); // the camera may have seen the floor for only a part of the walk
+        widen(span, path);
+        double c = Math.cos(along), s = Math.sin(along);
+        for (int i = 0; i + 5 < lines.length; i += 6) {
+            if (lines[i + 5] < 0.25f) continue; // too faint to be drawn
+            for (int end = 0; end < 4; end += 2) {
+                double a = lines[i + end] * c + lines[i + end + 1] * s, b = lines[i + end + 1] * c - lines[i + end] * s;
+                span[0] = Math.min(span[0], a); span[1] = Math.max(span[1], a);
+                span[2] = Math.min(span[2], b); span[3] = Math.max(span[3], b);
+            }
+        }
+        if (span[1] < span[0]) return;
+        double x = span[1] - span[0], y = span[3] - span[2];
+        longAcross = y > x;
+        size = new float[]{(float) Math.max(x, y), (float) Math.min(x, y)};
+    }
+
+    /** Takes in these spots, apart from the odd one far out. */
+    private void widen(double[] span, float[] v) {
         int n = v.length / 3;
         if (n < 3) return;
         double[] a = new double[n], b = new double[n];
@@ -133,9 +153,8 @@ final class Room {
         Arrays.sort(a);
         Arrays.sort(b);
         int cut = n / 100;
-        double x = a[n - 1 - cut] - a[cut], y = b[n - 1 - cut] - b[cut];
-        longAcross = y > x;
-        size = new float[]{(float) Math.max(x, y), (float) Math.min(x, y)};
+        span[0] = Math.min(span[0], a[cut]); span[1] = Math.max(span[1], a[n - 1 - cut]);
+        span[2] = Math.min(span[2], b[cut]); span[3] = Math.max(span[3], b[n - 1 - cut]);
     }
 
     /** The same dots, with the ones that have hardly any company made fainter. */

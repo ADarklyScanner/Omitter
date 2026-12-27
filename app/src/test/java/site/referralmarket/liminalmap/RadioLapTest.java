@@ -50,6 +50,15 @@ public class RadioLapTest {
         assertTrue("camera steps with nothing lost keep their shape", lapsApart(20, false) > 1);
     }
 
+    @Test public void theSizeTakesInTheWholeWalkAndNotOnlyTheFloorTheCameraSaw() {
+        float[] floor = new float[600 * 3], path = new float[100 * 3];
+        for (int i = 0; i < 600; i++) { floor[i * 3] = i % 20 * 0.1f; floor[i * 3 + 1] = i / 20 * 0.07f; }
+        for (int i = 0; i < 100; i++) path[i * 3] = i * 0.4f;
+        Room room = Room.of(new float[0], new float[0], floor, path);
+        assertTrue("long " + room.size[0], room.size[0] > 38 && room.size[0] < 41);
+        assertTrue("short " + room.size[1], room.size[1] > 1.8 && room.size[1] < 2.3);
+    }
+
     @Test public void theMapHearsThatTheCameraCameBackTurned() {
         Mapper map = new Mapper();
         map.line("B\t100\tlost\t2\t0.10\t0.00\t0.00");
