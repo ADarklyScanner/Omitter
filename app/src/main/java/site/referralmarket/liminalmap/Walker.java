@@ -13,6 +13,14 @@ final class Walker {
     private int streak;
     private final long[] heldAt = new long[4];
     private final double[] heldLength = new double[4];
+    // A footfall carries the phone up and down a couple of centimetres. A jerk that only shakes it can be just as
+    // sharp, but is over too soon to take it anywhere, so each step waits half a second for its height to be seen.
+    private static final int BINS = 64, BIN = 40, AROUND = 500;
+    private static final double LEAST = 0.009; // metres
+    private final double[] sum = new double[BINS];
+    private final int[] count = new int[BINS];
+    private final long[] bin = new long[BINS];
+    private final java.util.ArrayDeque<double[]> waiting = new java.util.ArrayDeque<>(); // time, heading, length
     // the last second or so of directions, so arm and leg swing average out
     private static final int HISTORY = 128;
     private final long[] when = new long[HISTORY];
@@ -82,6 +90,15 @@ final class Walker {
     void accel(long ms, double up) {
         double dt = lastAccel == 0 ? 0.02 : Math.min(0.1, (ms - lastAccel) / 1000.0);
         lastAccel = ms;
+        long b = ms / BIN;
+        int slot = (int) (b % BINS);
+        if (bin[slot] != b) { bin[slot] = b; sum[slot] = 0; count[slot] = 0; }
+        sum[slot] += up;
+        count[slot]++;
+        while (!waiting.isEmpty() && ms - waiting.peek()[0] >= AROUND) {
+            double[] s = waiting.poll();
+            if (height((long) s[0]) >= LEAST) listener.step((long) s[0], s[1], s[2]);
+        }
         gravity += (up - gravity) * Math.min(1, dt / 4);
         smooth += (up - gravity - smooth) * Math.min(1, dt / 0.05);
         if (smooth > high) high = smooth;
@@ -107,9 +124,43 @@ final class Walker {
         if (streak < 2) { // a single bump is not walking; two in a row are, so a move of a few feet counts
             heldAt[streak] = ms;
             heldLength[streak++] = length;
-            if (streak == 2) for (int i = 0; i < 2; i++) listener.step(heldAt[i], heading, heldLength[i]);
+            if (streak == 2) for (int i = 0; i < 2; i++) waiting.add(new double[]{heldAt[i], heading, heldLength[i]});
             return;
         }
-        listener.step(ms, heading, length);
+        waiting.add(new double[]{ms, heading, length});
+    }
+
+    /** How far up and down the phone went in the half second either side. */
+    private double height(long ms) {
+        double[] up = new double[2 * AROUND / BIN + 1];
+        int n = 0;
+        for (long b = (ms - AROUND) / BIN; b <= (ms + AROUND) / BIN && n < up.length; b++) {
+            int slot = (int) (Math.max(0, b) % BINS);
+            if (bin[slot] == b && count[slot] > 0) up[n++] = sum[slot] / count[slot];
+        }
+        if (n < 8) return LEAST; // too little to judge by
+        // shaking to speed to height, each time taking out the steady slide that adding up leaves behind
+        double[] speed = level(added(level(up, n, false), n), n, true);
+        double[] rise = level(added(speed, n), n, true);
+        double low = rise[0], high = rise[0];
+        for (int i = 1; i < n; i++) { low = Math.min(low, rise[i]); high = Math.max(high, rise[i]); }
+        return high - low;
+    }
+
+    private static double[] added(double[] v, int n) {
+        double[] out = new double[n];
+        double total = 0;
+        for (int i = 0; i < n; i++) out[i] = total += v[i] * BIN / 1000.0;
+        return out;
+    }
+
+    /** Takes off the average, or the straight line that fits best. */
+    private static double[] level(double[] v, int n, boolean slope) {
+        double mean = 0, across = 0, both = 0, middle = (n - 1) / 2.0;
+        for (int i = 0; i < n; i++) mean += v[i] / n;
+        if (slope) for (int i = 0; i < n; i++) { across += (i - middle) * (i - middle); both += (i - middle) * (v[i] - mean); }
+        double[] out = new double[n];
+        for (int i = 0; i < n; i++) out[i] = v[i] - mean - (slope ? both / across * (i - middle) : 0);
+        return out;
     }
 }

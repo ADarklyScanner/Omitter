@@ -132,6 +132,18 @@ public class SensingTest {
         assertTrue(steps[0] + " steps while standing", steps[0] < 3);
     }
 
+    @Test public void aSharpShakeThatGoesNowhereIsNotAStep() {
+        int[] steps = {0};
+        Walker w = new Walker((ms, heading, length) -> steps[0]++);
+        for (int i = 0; i < 2000; i++) {
+            long ms = 5000 + i * 10;
+            w.rotation(ms, turned(0, 0.2, 0));
+            // as hard as a footfall and as often, but over in a fifth of the time
+            w.accel(ms, 9.81 + (i % 50 < 20 ? 2 * Math.cos(2 * Math.PI * i / 20.0) : 0));
+        }
+        assertEquals(0, steps[0]);
+    }
+
     @Test public void findsADevice() {
         Random r = new Random(4);
         for (int go = 0; go < 6; go++) {
