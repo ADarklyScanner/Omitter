@@ -70,7 +70,7 @@ tap('Presets'); tap('Toys'); press('Whistle', '★', hold=True, name='Hold to fa
 press('Presets', 'Favorites', name='Favorites group'); back()
 press('Shuffle', 'Shuffle: '); tap('Stop all')
 press('Thrift store mode', 'Thrift store: '); press('That did it'); tap('Stop all')
-press('My finds', 'Speaker'); back()
+tab('More'); press('My finds', 'Speaker'); back(); tab('Make')
 def slide(start):
     """Taps the bar under a label, once it is well clear of the buttons at the bottom."""
     for look in range(8):
@@ -85,6 +85,7 @@ def slide(start):
         if after != line[0]: break
     check('Slider ' + start, after and after != line[0])
 
+tap('Advanced')
 for start in ('On for', 'Off for', 'Pitch', 'Strength', 'Runs'): slide(start)
 shot('c-make-lower')
 press('Screen color', 'Screen color: red')
@@ -117,7 +118,7 @@ for _ in range(3): # a new change can push the list down under the finger
     back(); change()
 adb('shell', 'input', 'text', 'fridge'); time.sleep(2); press('Save', 'You said: fridge')
 change(); press('Repeat it', 'Repeating Speaker'); shot('g-repeat'); press('Stop all', 'Start all')
-change(); press('Find what causes it', 'This runs it again'); shot('h-ask')
+change(); press('Find what causes it', 'Check this phone first'); press('Test anyway', 'This runs it again'); shot('h-ask')
 press('Start', 'trial 1 of 12', name='Start the search'); shot('i-search'); press('Stop all', 'Start all', name='Stop the search')
 tab('Make'); tap('Speaker'); tab('Watch'); press('Sweep', 'Sweep, step'); shot('j-sweep'); press('Stop all', 'Start all', name='Stop the sweep')
 tab('Watch'); find('Show every signal'); switch('Show every signal'); shot('e-watch-all')

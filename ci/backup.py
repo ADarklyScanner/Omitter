@@ -74,7 +74,7 @@ check('and still there next time', all(again.get(n) == h for n, h in before.item
 known, kept = inside('cat shared_prefs/known.xml').decode(), inside('cat shared_prefs/app.xml').decode()
 check('known devices', 'N|Bluetooth|Car keys' in known)
 check('settings and favorites', 'name="auto" value="false"' in kept and 'name="sensitivity" value="13"' in kept and 'Toys: whistle' in kept)
-tap('Make'); tap('My finds'); check('finds', 'whistle' in screen()); back()
+tap('More'); tap('My finds'); check('finds', 'whistle' in screen()); back()
 tap('Watch'); tap('Saved', wait=5); check('sessions', '1 change' in screen()); shot('x6-saved'); back()
 
 # something that is not an export must leave everything alone
