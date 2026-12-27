@@ -77,6 +77,7 @@ public class ShareAll extends Activity {
         File root = context.getFilesDir();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
             text(zip, "report.txt", PhoneReport.build(context));
+            text(zip, "tests.txt", site.referralmarket.liminalmap.Checks.report(context));
             for (String file : FILES) add(zip, new File(root, file), file);
             for (String folder : FOLDERS) {
                 File[] all = new File(root, folder).listFiles();

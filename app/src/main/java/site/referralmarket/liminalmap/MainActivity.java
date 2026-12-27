@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
     private Guide guide;
     private AlertDialog covered; // open while the camera sees nothing
     private boolean saidCovered, goAnyway;
-    private Button walkButton, shareButton, mapsButton;
+    private Button walkButton, shareButton, mapsButton, testsButton;
     private String layer = Mapper.MAGNETIC, device = "", deviceName = "";
     private boolean front;
     private File afterAsking, afterInstall;
@@ -222,6 +222,11 @@ public class MainActivity extends Activity {
         second.addView(shareButton, Look.cell(this, 1));
         second.addView(mapsButton, Look.cell(this, 1));
         second.setPadding(Look.dp(this, 4), 0, Look.dp(this, 4), Look.dp(this, 4));
+        testsButton = Look.chip(this, "");
+        testsButton.setOnClickListener(v -> Checks.show(this, this::tests));
+        LinearLayout.LayoutParams t = new LinearLayout.LayoutParams(-2, -2);
+        t.setMargins(Look.dp(this, 8), Look.dp(this, 4), Look.dp(this, 8), 0);
+        page.addView(testsButton, t);
         page.addView(bar);
         page.addView(second);
         page.addView(tabs());
@@ -289,6 +294,7 @@ public class MainActivity extends Activity {
         front = true;
         if (Session.current != null) Session.current.hide(false);
         if (installing) { installing = false; begin(afterInstall); }
+        tests();
         draw.run();
     }
 
@@ -361,6 +367,7 @@ public class MainActivity extends Activity {
         }
         for (int i = 0; i < chips.length; i++) Look.pick(chips[i], i == LAYERS.length ? !device.isEmpty() : device.isEmpty() && layer.equals(LAYERS[i]));
         say(walkButton, s.walking ? "Stop" : "Start");
+        tests();
         mapsButton.setEnabled(!s.walking);
         mapsButton.setAlpha(s.walking ? 0.4f : 1);
         shareButton.setEnabled(!s.walking);
@@ -974,12 +981,20 @@ public class MainActivity extends Activity {
         return name.isEmpty() ? "Map" : name.length() > 60 ? name.substring(0, 60) : name;
     }
 
+    /** Out of the way while walking, and gone once every test is ticked. They stay under Options. */
+    private void tests() {
+        int left = Checks.left(this);
+        say(testsButton, "Tests · " + left + " left");
+        testsButton.setVisibility(left == 0 || walking() ? View.GONE : View.VISIBLE);
+    }
+
     private void more() {
         String[] kinds = {"automatic", "silent only", "audible allowed"};
         new AlertDialog.Builder(this).setTitle("Options").setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
                 "Permissions", "Share floor plan or 3D model", "Test chirps at a wall",
-                "Flashlight when dark: " + (saved.getBoolean("torch", true) ? "on" : "off")}, (d, i) -> {
+                "Flashlight when dark: " + (saved.getBoolean("torch", true) ? "on" : "off"), "Tests"}, (d, i) -> {
+            if (i == 7) Checks.show(this, this::tests);
             if (i == 5) { if (walking()) toast("Stop the walk first"); else testChirps(); }
             if (i == 4) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
             if (i == 0) howTo(null);
