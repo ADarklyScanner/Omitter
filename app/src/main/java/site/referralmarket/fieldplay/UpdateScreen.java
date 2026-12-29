@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
@@ -20,17 +21,30 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
-/** Looks for a newer Omitter, only when asked, and hands it to Android to install over this one. */
-final class UpdateScreen {
+/** Looks for a newer Omitter, on opening and when asked, and hands it to Android to install over this one. */
+public final class UpdateScreen {
     private static final String APK = "Omitter.apk";
+    private static final long AGAIN_MS = 60 * 60 * 1000; // coming back within the hour doesn't ask GitHub twice
     private static boolean busy;
+    private static long looked = -AGAIN_MS;
 
     private UpdateScreen() { }
 
     static void check(Activity activity) {
         if (busy) return;
-        busy = true;
         say(activity, "Checking");
+        look(activity, true);
+    }
+
+    /** On opening: says nothing at all unless there is a newer one ready to install. */
+    public static void checkQuietly(Activity activity) {
+        if (busy || SystemClock.elapsedRealtime() - looked < AGAIN_MS) return;
+        look(activity, false);
+    }
+
+    private static void look(Activity activity, boolean asked) {
+        busy = true;
+        looked = SystemClock.elapsedRealtime();
         Handler handler = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             Updates.Release found = null;
@@ -47,25 +61,23 @@ final class UpdateScreen {
             Updates.Release release = found;
             handler.post(() -> {
                 busy = false;
-                if (!activity.isDestroyed()) answer(activity, release);
+                if (!activity.isDestroyed() && !activity.isFinishing()) answer(activity, release, asked);
             });
         }).start();
     }
 
-    private static void answer(Activity activity, Updates.Release release) {
+    private static void answer(Activity activity, Updates.Release release, boolean asked) {
+        if (!asked && (release == null || release.apk.isEmpty() || !Updates.newer(release, build(activity)))) return;
         AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle("Updates");
         if (release == null) {
             b.setMessage("Couldn't reach GitHub. Check the connection and try again.").setPositiveButton("OK", null).show();
             return;
         }
         String mine = "";
-        long build = 0;
         try {
-            PackageInfo info = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
-            mine = info.versionName;
-            build = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+            mine = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
         } catch (PackageManager.NameNotFoundException ignored) { }
-        if (!Updates.newer(release, build)) {
+        if (!Updates.newer(release, build(activity))) {
             b.setMessage("You have the newest, " + mine + ".").setPositiveButton("OK", null).show();
         } else if (release.apk.isEmpty()) {
             b.setMessage(release.tag + " is out, but its download is still being made. Try again in a few minutes.")
@@ -74,6 +86,15 @@ final class UpdateScreen {
             b.setTitle(release.tag + " is out").setMessage(release.notes)
                     .setPositiveButton("Update", (d, w) -> fetch(activity, release))
                     .setNegativeButton("Not now", null).show();
+        }
+    }
+
+    private static long build(Activity activity) {
+        try {
+            PackageInfo info = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (PackageManager.NameNotFoundException e) {
+            return Long.MAX_VALUE; // can't tell, so offer nothing
         }
     }
 

@@ -291,6 +291,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        site.referralmarket.fieldplay.UpdateScreen.checkQuietly(this); // the map is what opens first
         front = true;
         if (Session.current != null) Session.current.hide(false);
         if (installing) { installing = false; begin(afterInstall); }
