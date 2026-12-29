@@ -768,7 +768,13 @@ public class MainActivity extends Activity implements Walks.Home {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(Look.dp(this, 6), Look.dp(this, 10), Look.dp(this, 2), Look.dp(this, 8));
-        TextView title = Look.text(this, "Omitter", 22, Look.GOLD);
+        TextView title = new TitleView(this);
+        title.setTextSize(22);
+        title.setTextColor(Look.GOLD);
+        title.setSingleLine(true);
+        top.setClipChildren(false); // room for the title's ring
+        top.setClipToPadding(false);
+        page.setClipChildren(false);
         title.setTypeface(Typeface.SERIF);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         for (int i = 0; i < tells.length; i++) {
