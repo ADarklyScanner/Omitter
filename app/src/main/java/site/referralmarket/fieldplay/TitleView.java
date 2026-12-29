@@ -43,7 +43,7 @@ final class TitleView extends TextView {
     }
 
     @Override
-    protected void onVisibilityAggregated(boolean visible) {
+    public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
         removeCallbacks(blip);
         removeCallbacks(back);
