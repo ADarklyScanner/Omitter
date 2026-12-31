@@ -85,7 +85,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private static final int CLOSE_BY = -55; // dBm
     private final Tally tally = new Tally(); // one line of readings a minute
     private int newBluetooth, newWifi;
-    private Button watchButton, allButton, devicesButton, suggestButton, watchedButton, markButton, bandButton, radioButton;
+    private Button watchButton, allButton, devicesButton, suggestButton, watchedButton, doubtButton, markButton, bandButton, radioButton;
     private Switch cameraSwitch, pictureSwitch;
     private LogStore log;
     private History history;
@@ -460,6 +460,9 @@ public class MainActivity extends Activity implements Walks.Home {
         for (Tail.Watched w : history.tail().watched.values()) if (history.tail().concerning(w)) worth++;
         watchedButton.setVisibility(followed > 0 ? View.VISIBLE : View.GONE);
         if (followed > 0) put(watchedButton, "Watched closely: " + followed + (worth > 0 ? ", " + worth + " worth a look" : ""));
+        int wrong = devices.doubtful().size();
+        doubtButton.setVisibility(wrong > 0 ? View.VISIBLE : View.GONE);
+        if (wrong > 0) put(doubtButton, wrong == 1 ? "1 mark may be wrong" : wrong + " marks may be wrong");
         if (yours > 0) put(suggestButton, yours == 1 ? "1 goes where you go. Yours?" : yours + " go where you go. Yours?");
     }
 
@@ -928,6 +931,8 @@ public class MainActivity extends Activity implements Walks.Home {
         devicesButton = button(root, "Devices heard: 0", () -> devices.showAll());
         suggestButton = button(root, "", () -> devices.suggest()); // there only when there is something to suggest
         watchedButton = button(root, "", () -> devices.showWatched());
+        doubtButton = button(root, "", () -> devices.showDoubts());
+        doubtButton.setVisibility(View.GONE);
         suggestButton.setVisibility(View.GONE);
         watchedButton.setVisibility(View.GONE);
         button(root, "Warmer / colder finder", () -> devices.chooseSeek());
