@@ -30,6 +30,9 @@ tail += w('Bluetooth|[TV] Room 214', '[TV] Room 214', 41 * H, 0, 9, '0:9:%d:%d' 
 tail += w('Bluetooth|C3:91:0A:7E:22:B4', 'Unnamed Bluetooth C3:91:0A:7E:22:B4', 12 * M, 0, 3, '0:2:%d:%d,3:1:%d:%d' % (8*M, now-30*H, 4*M, now-3*H))
 seed('tail.tsv', tail)
 launch(); time.sleep(8); go('Devices'); time.sleep(20); pic('04-devices')
+go('Devices heard'); go('Mark all known'); time.sleep(3); pic('04b-marked')
+if go('may be wrong', '04c-doubts', anywhere=True):
+    go('AndroidWifi', '04d-settle', anywhere=True); go('Unmark it', '04e-unmarked')
 if go('1 goes where', '05-suggest'):
     go('AndroidWifi', '06-suggest-ticked', anywhere=True); go('Watch closer', '07-after-watch')
 go('Watched closely', '08-watched-list')
