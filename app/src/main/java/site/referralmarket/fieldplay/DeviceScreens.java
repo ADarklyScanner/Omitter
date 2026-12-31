@@ -2,6 +2,15 @@ package site.referralmarket.fieldplay;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.widget.TextView;
+import android.view.View;
+import android.text.style.ClickableSpan;
+import android.text.method.LinkMovementMethod;
+import android.text.Spanned;
+import android.text.SpannableStringBuilder;
+import android.net.Uri;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -94,6 +103,12 @@ final class DeviceScreens {
         toast(list.size() + " added to known");
     }
 
+    private List<Watcher.Device> unwatched(List<Watcher.Device> list) {
+        List<Watcher.Device> out = new ArrayList<>();
+        for (Watcher.Device d : list) if (!history.watching(d)) out.add(d);
+        return out;
+    }
+
     /** Updates while open. Type to narrow it; tap one to find it or mark it. */
     void showAll() {
         if (watcher.found.isEmpty()) { toast("Nothing heard yet"); return; }
@@ -143,7 +158,7 @@ final class DeviceScreens {
 
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Devices heard")
                 .setView(box)
-                .setNeutralButton("Mark all known", (d, w) -> markKnown(new ArrayList<>(shown)))
+                .setNeutralButton("Mark all known", (d, w) -> markKnown(unwatched(shown)))
                 .setNegativeButton("Close", null)
                 .create();
         view.setOnItemClickListener((parent, v, position, id) -> {
@@ -172,19 +187,21 @@ final class DeviceScreens {
 
     void showNew() {
         List<Watcher.Device> fresh = new ArrayList<>();
-        int unnamed = 0, familiar = 0;
+        int unnamed = 0, familiar = 0, watched = 0;
         for (Watcher.Device d : heard()) {
             if (known.has(d)) { familiar++; continue; }
+            if (history.watching(d)) { watched++; continue; } // already picked out, so not news
             fresh.add(d);
             if (d.name.isEmpty()) unnamed++;
         }
-        if (fresh.isEmpty()) { toast("Nothing new, " + familiar + " known"); return; }
+        String rest = familiar + " known" + (watched > 0 ? ", " + watched + " watched" : "");
+        if (fresh.isEmpty()) { toast("Nothing new, " + rest); return; }
         fresh.sort((x, y) -> history.goesWithYou(x) != history.goesWithYou(y) ? history.goesWithYou(x) ? -1 : 1
                 : x.name.isEmpty() == y.name.isEmpty() ? y.strength - x.strength : x.name.isEmpty() ? 1 : -1);
         String[] rows = new String[fresh.size()];
         for (int i = 0; i < rows.length; i++) rows[i] = row(fresh.get(i));
         new AlertDialog.Builder(activity)
-                .setTitle(rows.length + " new" + (unnamed > 0 ? " (" + unnamed + " unnamed), " : ", ") + familiar + " known")
+                .setTitle(rows.length + " new" + (unnamed > 0 ? " (" + unnamed + " unnamed), " : ", ") + rest)
                 .setItems(rows, (d, i) -> find.accept(fresh.get(i)))
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Mark all known", (d, w) -> markKnown(fresh))
@@ -215,9 +232,9 @@ final class DeviceScreens {
             if (yes.isEmpty()) toast("Nothing was ticked");
             else use.accept(yes);
         };
-        new AlertDialog.Builder(activity).setTitle("These go where you go")
+        new AlertDialog.Builder(activity).setTitle("Yours? These go where you go")
                 .setMultiChoiceItems(rows, ticked, (d, i, on) -> ticked[i] = on)
-                .setPositiveButton("Mine", (d, w) -> withTicked.accept(this::markKnown))
+                .setPositiveButton("Mark known", (d, w) -> withTicked.accept(this::markKnown))
                 .setNeutralButton("Watch closer", (d, w) -> withTicked.accept(yes -> {
                     for (Watcher.Device one : yes) watch(one);
                     toast("Watching " + yes.size());
@@ -269,7 +286,7 @@ final class DeviceScreens {
         Tail tail = history.tail();
         Tail.Watched w = tail.watched.get(key);
         if (w == null) return;
-        StringBuilder said = new StringBuilder(tail.verdict(w)).append("\n\nWatching since ").append(when(w.since))
+        SpannableStringBuilder said = new SpannableStringBuilder(tail.verdict(w)).append("\n\nWatching since ").append(when(w.since))
                 .append("\n").append(times(w.times)).append(", ").append(lasting(w.ms)).append(" in all");
         if (w.road > 0) said.append(", ").append(lasting(w.road)).append(" of it on the move");
         if (w.last > 0) said.append("\nLast heard ").append(when(w.last));
@@ -284,6 +301,12 @@ final class DeviceScreens {
                 said.append(String.format(Locale.US, " (%.4f, %.4f)", spot.lat, spot.lon));
                 if (first != null) said.append(", ").append(far(Tail.metres(first.lat, first.lon, spot.lat, spot.lon))).append(" from the first");
                 else first = spot;
+                said.append("\n");
+                int from = said.length(), number = n;
+                said.append("Open in maps");
+                said.setSpan(new ClickableSpan() {
+                    @Override public void onClick(View v) { openMap(spot, number); }
+                }, from, said.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else said.append(" (told by its Wi-Fi)");
             said.append("\n").append(times(e.getValue().times)).append(", ").append(lasting(e.getValue().ms))
                     .append(", last ").append(when(e.getValue().last));
@@ -294,14 +317,27 @@ final class DeviceScreens {
         for (Watcher.Device d : heard()) {
             if (!history.isKey(d, key)) continue;
             b.setNeutralButton("Find or mark", (dialog, x) -> new AlertDialog.Builder(activity).setTitle(w.name)
-                    .setItems(new String[]{"Find it", "It's mine"}, (two, which) -> {
+                    .setItems(new String[]{"Find it", "Mark as known"}, (two, which) -> {
                         if (which == 0) find.accept(d);
                         else markKnown(java.util.Collections.singletonList(d));
                     })
                     .show());
             break;
         }
-        b.show();
+        TextView message = b.show().findViewById(android.R.id.message);
+        if (message != null) {
+            message.setMovementMethod(LinkMovementMethod.getInstance()); // or the links can't be tapped
+            message.setLinkTextColor(Look.GOLD);
+        }
+    }
+
+    private void openMap(Tail.Spot spot, int number) {
+        String at = String.format(Locale.US, "%.6f,%.6f", spot.lat, spot.lon);
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + at + "?q=" + at + "(Place " + number + ")")));
+        } catch (ActivityNotFoundException e) {
+            toast("No maps app on this phone");
+        }
     }
 
     void chooseSeek() {
