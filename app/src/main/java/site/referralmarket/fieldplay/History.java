@@ -136,6 +136,8 @@ final class History {
 
     void unwatch(Watcher.Device d) { unwatch(with(d)); }
 
+    int places(Watcher.Device d) { return company.places(with(d)); }
+
     boolean goesWithYou(Watcher.Device d) { return company.goesWithYou(with(d)); }
 
     void save() {

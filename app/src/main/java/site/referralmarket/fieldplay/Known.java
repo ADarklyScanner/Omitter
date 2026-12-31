@@ -32,7 +32,43 @@ final class Known {
                 || (!d.trait.isEmpty() && keys.contains("T|" + d.trait));
     }
 
+    private static String which(Watcher.Device d) { return d.kind + "|" + d.address; }
+
+    /** Marked along with a whole list, having been at this many places. */
+    void inBulk(Watcher.Device d, int places) {
+        forgetHow(d);
+        keys.add("B|" + which(d) + "|" + places);
+    }
+
+    /** How many places it had been at when marked with a list, or -1 if it was picked by itself. */
+    int placesThen(Watcher.Device d) {
+        String start = "B|" + which(d) + "|";
+        for (String key : keys) if (key.startsWith(start)) return Integer.parseInt(key.substring(start.length()));
+        return -1;
+    }
+
+    /** The person looked and says the mark is right, so it isn't questioned again. */
+    void confirm(Watcher.Device d) {
+        forgetHow(d);
+        keys.add("R|" + which(d));
+        keys.add(byAddress(d));
+    }
+
+    boolean confirmed(Watcher.Device d) { return keys.contains("R|" + which(d)); }
+
+    /** Whether only its name, not its address, says it is one that was marked. */
+    boolean onlyByName(Watcher.Device d) {
+        String name = byName(d);
+        return !keys.contains(byAddress(d)) && name != null && keys.contains(name);
+    }
+
+    private void forgetHow(Watcher.Device d) {
+        String start = "B|" + which(d) + "|";
+        keys.removeIf(key -> key.startsWith(start) || key.equals("R|" + which(d)));
+    }
+
     void set(Watcher.Device d, boolean known) {
+        forgetHow(d);
         String name = byName(d);
         if (known) {
             keys.add(byAddress(d));

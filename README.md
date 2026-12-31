@@ -70,7 +70,7 @@ A finding says what followed what, never what caused it. With many things tested
 
 ## Around you
 
-**Devices** has a full scan for nearby devices you haven't marked as known and a warmer/colder finder. **Name it** puts your own name on a device, and after a while Omitter lists the ones that turn up wherever you go, so you can mark them as yours or tap **Watch closer**. **Watched closely** then counts how many times each shows up, for how long and at which places, and only calls one worth a look once it has been with you for a while in places well apart. It counts only while Omitter is watching. On **Make**, thrift store mode cycles through sounds and lights to see what answers.
+**Devices** has a full scan for nearby devices you haven't marked as known and a warmer/colder finder. **Name it** puts your own name on a device, and after a while Omitter lists the ones that turn up wherever you go, so you can mark them as yours or tap **Watch closer**. **Watched closely** then counts how many times each shows up, for how long and at which places, and only calls one worth a look once it has been with you for a while in places well apart. It counts only while Omitter is watching. It also says when something marked known looks wrongly marked. On **Make**, thrift store mode cycles through sounds and lights to see what answers.
 
 ## Two phones
 

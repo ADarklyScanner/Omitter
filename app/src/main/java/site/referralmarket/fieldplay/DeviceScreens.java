@@ -109,6 +109,65 @@ final class DeviceScreens {
         return out;
     }
 
+    private void markAll(List<Watcher.Device> list) {
+        markKnown(list);
+        for (Watcher.Device d : list) known.inBulk(d, history.places(d));
+        known.save();
+    }
+
+    private String doubt(Watcher.Device d) {
+        if (!known.has(d) || known.confirmed(d)) return null;
+        boolean twins = false;
+        // Bluetooth only: one Wi-Fi name on many boxes is ordinary. Both must have been around a minute,
+        // or a device changing its address would look like two.
+        if (d.kind.equals("Bluetooth") && Tags.distinctive(d.name) && steady(d)) {
+            for (Watcher.Device other : watcher.found.values()) {
+                if (other != d && other.kind.equals(d.kind) && other.name.equals(d.name) && steady(other)
+                        && (known.onlyByName(d) || known.onlyByName(other))) twins = true;
+            }
+        }
+        return Doubt.about(known.placesThen(d), history.places(d), twins);
+    }
+
+    private static boolean steady(Watcher.Device d) {
+        long now = SystemClock.elapsedRealtime();
+        return now - d.lastSeen < 20_000 && now - d.firstSeen > 60_000;
+    }
+
+    /** Heard now, marked known, and showing a sign the mark may be wrong. */
+    List<Watcher.Device> doubtful() {
+        List<Watcher.Device> list = new ArrayList<>();
+        for (Watcher.Device d : heard()) if (doubt(d) != null) list.add(d);
+        return list;
+    }
+
+    void showDoubts() {
+        List<Watcher.Device> list = doubtful();
+        if (list.isEmpty()) { toast("Nothing looks wrong now"); return; }
+        String[] rows = new String[list.size()];
+        for (int i = 0; i < rows.length; i++) {
+            Watcher.Device d = list.get(i);
+            String name = called(d);
+            rows[i] = (name.isEmpty() ? "Unnamed " + d.address : name) + " (" + d.kind + ")\n" + doubt(d) + "\n";
+        }
+        new AlertDialog.Builder(activity).setTitle("Marked wrong?")
+                .setItems(rows, (d, i) -> settle(list.get(i)))
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    private void settle(Watcher.Device device) {
+        new AlertDialog.Builder(activity).setTitle(called(device).isEmpty() ? device.address : called(device))
+                .setItems(new String[]{"The mark is right", "Unmark it", "Unmark and watch it closely", "Find it"}, (d, which) -> {
+                    if (which == 3) { find.accept(device); return; }
+                    if (which == 0) known.confirm(device);
+                    else known.set(device, false);
+                    known.save();
+                    if (which == 2) watch(device);
+                })
+                .show();
+    }
+
     /** Updates while open. Type to narrow it; tap one to find it or mark it. */
     void showAll() {
         if (watcher.found.isEmpty()) { toast("Nothing heard yet"); return; }
@@ -158,7 +217,7 @@ final class DeviceScreens {
 
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Devices heard")
                 .setView(box)
-                .setNeutralButton("Mark all known", (d, w) -> markKnown(unwatched(shown)))
+                .setNeutralButton("Mark all known", (d, w) -> markAll(unwatched(shown)))
                 .setNegativeButton("Close", null)
                 .create();
         view.setOnItemClickListener((parent, v, position, id) -> {
@@ -204,7 +263,7 @@ final class DeviceScreens {
                 .setTitle(rows.length + " new" + (unnamed > 0 ? " (" + unnamed + " unnamed), " : ", ") + rest)
                 .setItems(rows, (d, i) -> find.accept(fresh.get(i)))
                 .setPositiveButton("Close", null)
-                .setNeutralButton("Mark all known", (d, w) -> markKnown(fresh))
+                .setNeutralButton("Mark all known", (d, w) -> markAll(fresh))
                 .setNegativeButton("Full list", (d, w) -> showAll())
                 .show();
     }

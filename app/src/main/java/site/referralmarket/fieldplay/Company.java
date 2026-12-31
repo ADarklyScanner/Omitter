@@ -58,6 +58,11 @@ final class Company {
         else s.places.add(place);
     }
 
+    int places(String device) {
+        Seen s = devices.get(device);
+        return s == null ? 0 : s.places.size();
+    }
+
     boolean goesWithYou(String device) {
         Seen s = devices.get(device);
         return s != null && (s.places.size() >= 3 || s.rode && s.places.size() >= 1);
