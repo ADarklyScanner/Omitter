@@ -48,6 +48,7 @@ public final class UpdateScreen {
         Handler handler = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             Updates.Release found = null;
+            String wrong = null;
             try {
                 HttpURLConnection to = open(Updates.LATEST);
                 try (InputStream in = to.getInputStream()) {
@@ -57,20 +58,21 @@ public final class UpdateScreen {
                 } finally {
                     to.disconnect();
                 }
-            } catch (IOException | RuntimeException ignored) { }
+            } catch (IOException | RuntimeException e) { wrong = Why.of(e); }
             Updates.Release release = found;
+            String why = wrong;
             handler.post(() -> {
                 busy = false;
-                if (!activity.isDestroyed() && !activity.isFinishing()) answer(activity, release, asked);
+                if (!activity.isDestroyed() && !activity.isFinishing()) answer(activity, release, asked, why);
             });
         }).start();
     }
 
-    private static void answer(Activity activity, Updates.Release release, boolean asked) {
+    private static void answer(Activity activity, Updates.Release release, boolean asked, String why) {
         if (!asked && (release == null || release.apk.isEmpty() || !Updates.newer(release, build(activity)))) return;
-        AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle("Updates");
+        AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(R.string.s_updates);
         if (release == null) {
-            b.setMessage("Couldn't reach GitHub. Check the connection and try again.").setPositiveButton("OK", null).show();
+            b.setMessage("Couldn't check for updates: " + (why == null ? "GitHub gave no release" : why) + ".").setPositiveButton(R.string.s_ok, null).show();
             return;
         }
         String mine = "";
@@ -78,14 +80,14 @@ public final class UpdateScreen {
             mine = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
         } catch (PackageManager.NameNotFoundException ignored) { }
         if (!Updates.newer(release, build(activity))) {
-            b.setMessage("You have the newest, " + mine + ".").setPositiveButton("OK", null).show();
+            b.setMessage("You have the newest, " + mine + ".").setPositiveButton(R.string.s_ok, null).show();
         } else if (release.apk.isEmpty()) {
             b.setMessage(release.tag + " is out, but its download is still being made. Try again in a few minutes.")
-                    .setPositiveButton("OK", null).show();
+                    .setPositiveButton(R.string.s_ok, null).show();
         } else {
             b.setTitle(release.tag + " is out").setMessage(release.notes)
-                    .setPositiveButton("Update", (d, w) -> fetch(activity, release))
-                    .setNegativeButton("Not now", null).show();
+                    .setPositiveButton(R.string.s_update, (d, w) -> fetch(activity, release))
+                    .setNegativeButton(R.string.s_not_now, null).show();
         }
     }
 
@@ -101,11 +103,12 @@ public final class UpdateScreen {
     private static void fetch(Activity activity, Updates.Release release) {
         if (busy) return;
         busy = true;
-        AlertDialog waiting = new AlertDialog.Builder(activity).setMessage("Downloading").setCancelable(false).show();
+        AlertDialog waiting = new AlertDialog.Builder(activity).setMessage(R.string.s_downloading).setCancelable(false).show();
         Handler handler = new Handler(Looper.getMainLooper());
         File file = ShareFile.place(activity, APK);
         new Thread(() -> {
             boolean whole = false;
+            String wrong = "it stopped part way";
             try {
                 HttpURLConnection from = open(release.apk);
                 try (InputStream in = from.getInputStream(); OutputStream out = new FileOutputStream(file)) {
@@ -115,14 +118,15 @@ public final class UpdateScreen {
                 } finally {
                     from.disconnect();
                 }
-            } catch (IOException | RuntimeException ignored) { }
+            } catch (IOException | RuntimeException e) { wrong = Why.of(e); }
             boolean done = whole;
+            String why = wrong;
             handler.post(() -> {
                 busy = false;
                 if (activity.isDestroyed()) return;
                 waiting.dismiss();
                 if (done) install(activity);
-                else say(activity, "The download didn't finish. Try again");
+                else say(activity, "The download didn't finish: " + why);
             });
         }).start();
     }

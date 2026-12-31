@@ -72,6 +72,7 @@ final class Look {
     static TextView heading(Context c, String value) {
         TextView t = text(c, value, 15, GOLD);
         t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (android.os.Build.VERSION.SDK_INT >= 28) t.setAccessibilityHeading(true);
         t.setPadding(dp(c, 6), dp(c, 20), 0, dp(c, 6));
         return t;
     }

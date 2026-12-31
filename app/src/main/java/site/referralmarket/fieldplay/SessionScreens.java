@@ -73,11 +73,11 @@ final class SessionScreens {
         });
         new AlertDialog.Builder(activity).setTitle(title(events))
                 .setView(box)
-                .setPositiveButton("Close", null)
-                .setNeutralButton("Delete", (d, w) -> new AlertDialog.Builder(activity)
-                        .setTitle("Delete this timeline?")
-                        .setPositiveButton("Delete", (x, y) -> delete.run())
-                        .setNegativeButton("Cancel", null)
+                .setPositiveButton(R.string.s_close, null)
+                .setNeutralButton(R.string.s_delete, (d, w) -> new AlertDialog.Builder(activity)
+                        .setTitle(R.string.s_delete_this_timeline)
+                        .setPositiveButton(R.string.s_delete, (x, y) -> delete.run())
+                        .setNegativeButton(R.string.s_cancel, null)
                         .show())
                 .show();
     }

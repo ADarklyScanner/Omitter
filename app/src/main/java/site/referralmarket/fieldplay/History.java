@@ -140,14 +140,16 @@ final class History {
 
     boolean goesWithYou(Watcher.Device d) { return company.goesWithYou(with(d)); }
 
-    void save() {
-        if (!dirty) return;
+    /** Null when all was written, or else why not. */
+    String save() {
+        if (!dirty) return null;
+        String wrong = null;
         try (PrintWriter out = new PrintWriter(companyFile)) {
             for (String line : company.lines()) out.println(line);
-        } catch (IOException ignored) { }
+        } catch (IOException e) { wrong = Why.of(e); }
         try (PrintWriter out = new PrintWriter(tailFile)) {
             for (String line : tail.lines()) out.println(line);
-        } catch (IOException ignored) { }
+        } catch (IOException e) { wrong = Why.of(e); }
         List<Map.Entry<String, Entry>> all = new ArrayList<>(entries.entrySet());
         all.sort((a, b) -> b.getValue().last.compareTo(a.getValue().last));
         try (PrintWriter out = new PrintWriter(file)) {
@@ -156,8 +158,9 @@ final class History {
                 out.println(all.get(i).getKey() + "\t" + e.first + "\t" + e.last + "\t" + e.days + "\t"
                         + e.name.replace('\t', ' ').replace('\n', ' '));
             }
-            dirty = false;
-        } catch (IOException ignored) { }
+            dirty = wrong != null; // try again if anything was missed
+        } catch (IOException e) { wrong = Why.of(e); }
+        return wrong;
     }
 
     void clear() {

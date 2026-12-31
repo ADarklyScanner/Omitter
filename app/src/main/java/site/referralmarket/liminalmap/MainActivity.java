@@ -1,5 +1,6 @@
 package site.referralmarket.liminalmap;
 
+import site.referralmarket.fieldplay.R;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -118,7 +119,7 @@ public class MainActivity extends Activity {
         heads.addView(title);
         heads.addView(status);
         top.addView(heads, new LinearLayout.LayoutParams(0, -2, 1));
-        Button more = Look.button(this, "Options", false);
+        Button more = Look.button(this, getString(R.string.s_options), false);
         more.setOnClickListener(v -> more());
         LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(-2, -2);
         m.setMargins(Look.dp(this, 8), 0, Look.dp(this, 8), 0);
@@ -160,7 +161,7 @@ public class MainActivity extends Activity {
             columns.addView(now[i]);
         }
         list.addView(columns);
-        nameButton = Look.chip(this, "Name this");
+        nameButton = Look.chip(this, getString(R.string.s_name_this));
         nameButton.setOnClickListener(v -> nameSpot());
         LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-2, -2);
         under.topMargin = Look.dp(this, 8);
@@ -178,13 +179,14 @@ public class MainActivity extends Activity {
             p.setMargins(0, 0, 0, Look.dp(this, 6));
             views.addView(b, p);
         }
-        Button shown = Look.chip(this, "Layers");
+        Button shown = Look.chip(this, getString(R.string.s_layers));
         shown.setOnClickListener(v -> extras());
         views.addView(shown, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         right.setMarginEnd(Look.dp(this, 8));
         middle.addView(views, right);
         guide = new Guide(this);
+        guide.setContentDescription("Walking guide");
         FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(Look.dp(this, 108), Look.dp(this, 108), Gravity.BOTTOM | Gravity.END);
         low.setMarginEnd(Look.dp(this, 8));
         low.bottomMargin = Look.dp(this, 40); // clear of the ruler
@@ -200,11 +202,11 @@ public class MainActivity extends Activity {
             p.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 2));
             row.addView(chips[i], p);
         }
-        Button soon = Look.chip(this, "Blips · soon");
+        Button soon = Look.chip(this, getString(R.string.s_blips_soon));
         soon.setTextColor(0xFFFBE58A);
-        soon.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Blips are coming")
-                .setMessage("Brief changes in the magnetic field, sound, light and more, marked on the map where they happen.")
-                .setPositiveButton("OK", null).show());
+        soon.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(R.string.s_blips_are_coming)
+                .setMessage(R.string.s_brief_changes_in_the_magnetic_field)
+                .setPositiveButton(R.string.s_ok, null).show());
         LinearLayout.LayoutParams last = new LinearLayout.LayoutParams(-2, -2);
         last.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 2));
         row.addView(soon, last);
@@ -213,9 +215,9 @@ public class MainActivity extends Activity {
         bar.addView(row);
         walkButton = Look.button(this, "", true);
         walkButton.setOnClickListener(v -> { if (walking()) stop(); else askWhere(); });
-        shareButton = Look.button(this, "Share", false);
+        shareButton = Look.button(this, getString(R.string.s_share), false);
         shareButton.setOnClickListener(v -> share());
-        mapsButton = Look.button(this, "Saved", false);
+        mapsButton = Look.button(this, getString(R.string.s_saved), false);
         mapsButton.setOnClickListener(v -> maps());
         LinearLayout second = new LinearLayout(this);
         second.addView(walkButton, Look.cell(this, 2));
@@ -233,7 +235,7 @@ public class MainActivity extends Activity {
         setContentView(page);
         if (Session.current == null) {
             File rescued = Maps.rescue(this);
-            if (rescued != null) toast("Kept the walk that got cut off");
+            if (rescued != null) toast(getString(R.string.s_kept_the_walk_that_got_cut));
             List<File> all = Maps.all(this);
             open(all.isEmpty() ? null : all.get(0));
         } else if (walking()) hold(true);
@@ -284,7 +286,7 @@ public class MainActivity extends Activity {
         intent.removeExtra("saved");
         if (start && !walking()) askWhere();
         if (list) {
-            if (walking()) toast("Stop the walk first");
+            if (walking()) toast(getString(R.string.s_stop_the_walk_first));
             else maps();
         }
     }
@@ -383,24 +385,24 @@ public class MainActivity extends Activity {
 
     private void explain(String layer, boolean oneDevice) {
         new AlertDialog.Builder(this).setTitle(oneDevice ? deviceName : layerName(layer))
-                .setMessage(Here.explain(layer, oneDevice)).setPositiveButton("OK", null).show();
+                .setMessage(Here.explain(layer, oneDevice)).setPositiveButton(R.string.s_ok, null).show();
     }
 
     /** What lies on top of the colours. */
     private void extras() {
         String[] rows = MapView.EXTRAS.clone();
         boolean[] on = map.extra.clone();
-        new AlertDialog.Builder(this).setTitle("Show on the map")
+        new AlertDialog.Builder(this).setTitle(R.string.s_show_on_the_map)
                 .setMultiChoiceItems(rows, on, (d, i, yes) -> {
                     map.extra[i] = yes;
                     saved.edit().putBoolean("extra" + i, yes).apply();
                     map.invalidate();
                     refresh();
                 })
-                .setPositiveButton("Done", null)
+                .setPositiveButton(R.string.s_done, null)
                 .setNeutralButton(beside.isEmpty() ? "Compare two" : "One view", (d, w) -> {
                     if (!beside.isEmpty()) { beside = ""; refresh(); }
-                    else if (walking()) toast("Stop the walk first");
+                    else if (walking()) toast(getString(R.string.s_stop_the_walk_first));
                     else compare();
                 }).show();
     }
@@ -408,7 +410,7 @@ public class MainActivity extends Activity {
     private void compare() {
         String[] rows = new String[LAYERS.length];
         for (int i = 0; i < rows.length; i++) rows[i] = CALLED[i];
-        new AlertDialog.Builder(this).setTitle("Show underneath").setItems(rows, (d, i) -> {
+        new AlertDialog.Builder(this).setTitle(R.string.s_show_underneath).setItems(rows, (d, i) -> {
             beside = LAYERS[i];
             refresh();
         }).show();
@@ -420,7 +422,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < rows.length; i++) rows[i] = all.get(i).text;
         new AlertDialog.Builder(this).setTitle(rows.length + " changes here")
                 .setItems(rows, (d, i) -> Saved.moment(this, all.get(i).moment, all.get(i).text))
-                .setNegativeButton("Close", null).show();
+                .setNegativeButton(R.string.s_close, null).show();
     }
 
     private static void say(TextView where, String what) { if (!what.contentEquals(where.getText())) where.setText(what); }
@@ -440,17 +442,17 @@ public class MainActivity extends Activity {
         EditText text = new EditText(this);
         text.setText(old);
         text.setSingleLine(true);
-        text.setHint("Fridge, bed, router");
+        text.setHint(R.string.s_fridge_bed_router);
         text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
         text.selectAll();
         LinearLayout box = new LinearLayout(this);
         int pad = Look.dp(this, 20);
         box.setPadding(pad, pad / 2, pad, 0);
         box.addView(text, new LinearLayout.LayoutParams(-1, -2));
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Name this spot").setView(box)
-                .setPositiveButton("Save", (d, w) -> { if (text.getText().toString().trim().length() > 0) put(f, at, text.getText().toString()); })
-                .setNegativeButton("Cancel", null);
-        if (!old.isEmpty()) b.setNeutralButton("Remove", (d, w) -> put(f, at, ""));
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(R.string.s_name_this_spot).setView(box)
+                .setPositiveButton(R.string.s_save, (d, w) -> { if (text.getText().toString().trim().length() > 0) put(f, at, text.getText().toString()); })
+                .setNegativeButton(R.string.s_cancel, null);
+        if (!old.isEmpty()) b.setNeutralButton(R.string.s_remove, (d, w) -> put(f, at, ""));
         b.show();
     }
 
@@ -461,16 +463,16 @@ public class MainActivity extends Activity {
 
     /** The plan as a picture to look at, or as a file another program can open and measure. */
     private void sharePlan() {
-        if (showing == null) { toast("This one is only the example. Walk a map first"); return; }
-        if (Session.current.picture.room.lines.length == 0) { toast("No walls on this map yet"); return; }
-        new AlertDialog.Builder(this).setTitle("Share the floor plan as").setItems(new String[]{
+        if (showing == null) { toast(getString(R.string.s_this_one_is_only_the_example)); return; }
+        if (Session.current.picture.room.lines.length == 0) { toast(getString(R.string.s_no_walls_on_this_map_yet)); return; }
+        new AlertDialog.Builder(this).setTitle(R.string.s_share_the_floor_plan_as).setItems(new String[]{
                 "Picture", "Drawing to scale (SVG)", "3D model (OBJ)"}, (d, i) -> {
             if (i == 0) sharePicture();
             else try {
                 String name = planName() + (i == 1 ? ".svg" : ".obj");
                 byte[] file = (i == 1 ? drawing() : Plans.obj(Session.current.picture.room)).getBytes(StandardCharsets.UTF_8);
                 send(ShareFile.write(getApplicationContext(), name, file), ShareFile.type(name), "Share the floor plan");
-            } catch (IOException e) { toast("Couldn't make the floor plan"); }
+            } catch (IOException e) { toast("Couldn't make the floor plan: " + site.referralmarket.fieldplay.Why.of(e)); }
         }).show();
     }
 
@@ -495,7 +497,7 @@ public class MainActivity extends Activity {
         b.compress(Bitmap.CompressFormat.PNG, 100, png);
         String name = planName() + ".png";
         try { send(ShareFile.write(getApplicationContext(), name, png.toByteArray()), "image/png", "Share the floor plan"); }
-        catch (IOException e) { toast("Couldn't make the floor plan"); }
+        catch (IOException e) { toast("Couldn't make the floor plan: " + site.referralmarket.fieldplay.Why.of(e)); }
     }
 
     private void send(Uri file, String type, String title) {
@@ -522,7 +524,7 @@ public class MainActivity extends Activity {
             s.open(in);
         } catch (IOException e) {
             s.ready = true;
-            toast("That map won't open");
+            toast(getString(R.string.s_that_map_won_t_open));
         }
         map.again();
         if (front) draw.run();
@@ -533,10 +535,10 @@ public class MainActivity extends Activity {
     private void askWhere() {
         if (showing == null) { begin(null); return; }
         new AlertDialog.Builder(this)
-                .setTitle("Where does this walk go?")
-                .setMessage("To add to this map, stand where its first walk began and face the same way.")
-                .setPositiveButton("Add to this map", (d, w) -> begin(showing))
-                .setNegativeButton("New map", (d, w) -> begin(null))
+                .setTitle(R.string.s_where_does_this_walk_go)
+                .setMessage(R.string.s_to_add_to_this_map_stand)
+                .setPositiveButton(R.string.s_add_to_this_map, (d, w) -> begin(showing))
+                .setNegativeButton(R.string.s_new_map, (d, w) -> begin(null))
                 .show();
     }
 
@@ -581,7 +583,7 @@ public class MainActivity extends Activity {
         cameraAsked = false;
         if (!goAnyway && askToTurnOn(old)) return;
         goAnyway = saidCovered = false;
-        if (!Phone.granted(this, Manifest.permission.RECORD_AUDIO)) toast("Without the microphone there are no walls, only the floor");
+        if (!Phone.granted(this, Manifest.permission.RECORD_AUDIO)) toast(getString(R.string.s_without_the_microphone_there_are_no));
         adding = old;
         device = "";
         Session.current.close();
@@ -618,10 +620,10 @@ public class MainActivity extends Activity {
         if (off.isEmpty()) return false;
         String there = where;
         new AlertDialog.Builder(this).setTitle(String.join(" and ", off) + (off.size() == 1 ? " is off" : " are off"))
-                .setPositiveButton("Turn on", (d, w) -> {
+                .setPositiveButton(R.string.s_turn_on, (d, w) -> {
                     try { startActivity(new Intent(there)); } catch (ActivityNotFoundException e) { settings(); }
                 })
-                .setNegativeButton("Start anyway", (d, w) -> { goAnyway = true; begin(old); })
+                .setNegativeButton(R.string.s_start_anyway, (d, w) -> { goAnyway = true; begin(old); })
                 .show();
         return true;
     }
@@ -631,18 +633,16 @@ public class MainActivity extends Activity {
         if (!blind && covered != null) { covered.dismiss(); covered = null; }
         if (!blind || saidCovered || !front) return;
         saidCovered = true;
-        covered = new AlertDialog.Builder(this).setTitle("The camera can't see")
-                .setMessage("Is a cover still on it, or is it too dark?")
-                .setPositiveButton("OK", null).show();
+        covered = new AlertDialog.Builder(this).setTitle(R.string.s_the_camera_can_t_see)
+                .setMessage(R.string.s_is_a_cover_still_on_it)
+                .setPositiveButton(R.string.s_ok, null).show();
     }
 
     private void askCamera(Runnable then) {
-        new AlertDialog.Builder(this).setTitle("Follow along by camera?")
-                .setMessage("This makes the map far more accurate, and the camera adds the shape of the room. No pictures are kept. "
-                        + "It uses more battery, and turns the flashlight on in a dim room. In a pocket, or where it still can't see, steps and echoes take over.\n\n"
-                        + "This application runs on Google Play Services for AR (ARCore), which is provided by Google and governed by the Google Privacy Policy.")
-                .setPositiveButton("Use the camera", (d, w) -> { saved.edit().putBoolean("camera", true).apply(); then.run(); })
-                .setNegativeButton("Without it", (d, w) -> { saved.edit().putBoolean("camera", false).apply(); then.run(); })
+        new AlertDialog.Builder(this).setTitle(R.string.s_follow_along_by_camera)
+                .setMessage(R.string.s_this_makes_the_map_far_more)
+                .setPositiveButton(R.string.s_use_the_camera, (d, w) -> { saved.edit().putBoolean("camera", true).apply(); then.run(); })
+                .setNegativeButton(R.string.s_without_it, (d, w) -> { saved.edit().putBoolean("camera", false).apply(); then.run(); })
                 .show();
     }
 
@@ -727,10 +727,10 @@ public class MainActivity extends Activity {
     private void chooseDevice() {
         List<Mapper.Device> list = new ArrayList<>();
         for (Mapper.Device d : Session.current.picture.devices) if (!d.kind.equals(Signals.CELL)) list.add(d);
-        if (list.isEmpty()) { toast("No devices on this map"); return; }
+        if (list.isEmpty()) { toast(getString(R.string.s_no_devices_on_this_map)); return; }
         String[] rows = new String[list.size()];
         for (int i = 0; i < rows.length; i++) rows[i] = call(list.get(i)) + "\n" + list.get(i).kind + ", " + list.get(i).best + " dBm at its strongest";
-        new AlertDialog.Builder(this).setTitle("Device").setItems(rows, (d, i) -> {
+        new AlertDialog.Builder(this).setTitle(R.string.s_device).setItems(rows, (d, i) -> {
             device = list.get(i).kind + list.get(i).address;
             deviceName = call(list.get(i));
             Session.current.choose(device);
@@ -789,14 +789,14 @@ public class MainActivity extends Activity {
         if (all.size() > 1) { names.add("Merge maps"); does.add(() -> merge(all)); }
         if (!records.isEmpty()) {
             names.add("Delete all timelines");
-            does.add(() -> new AlertDialog.Builder(this).setTitle("Delete every timeline and its readings? The maps stay.")
-                    .setPositiveButton("Delete", (d, w) -> Saved.deleteAll(this))
-                    .setNegativeButton("Cancel", null).show());
+            does.add(() -> new AlertDialog.Builder(this).setTitle(R.string.s_delete_every_timeline_and_its_readings)
+                    .setPositiveButton(R.string.s_delete, (d, w) -> Saved.deleteAll(this))
+                    .setNegativeButton(R.string.s_cancel, null).show());
         }
         ListView list = new ListView(this);
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Saved").setView(list)
-                .setPositiveButton("Delete", null).setNegativeButton("Close", null);
-        if (showing != null) b.setNeutralButton("Change this one", null);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(R.string.s_saved).setView(list)
+                .setPositiveButton(R.string.s_delete, null).setNegativeButton(R.string.s_close, null);
+        if (showing != null) b.setNeutralButton(R.string.s_change_this_one, null);
         list.setAdapter(new ArrayAdapter<>(b.getContext(), android.R.layout.simple_list_item_1, names));
         AlertDialog dialog = b.show();
         Button delete = dialog.getButton(AlertDialog.BUTTON_POSITIVE), other = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
@@ -828,8 +828,8 @@ public class MainActivity extends Activity {
             List<Runnable> chosen = new ArrayList<>();
             for (int i = 0; i < removes.size(); i++) if (ticked.get(i)) chosen.add(removes.get(i));
             new AlertDialog.Builder(this).setTitle("Delete " + chosen.size() + "?")
-                    .setMessage("Maps go with their timelines. This can't be undone.")
-                    .setPositiveButton("Delete", (d, w) -> {
+                    .setMessage(R.string.s_maps_go_with_their_timelines_this)
+                    .setPositiveButton(R.string.s_delete, (d, w) -> {
                         for (Runnable one : chosen) one.run();
                         dialog.dismiss();
                         if (showing != null && !showing.exists()) {
@@ -838,7 +838,7 @@ public class MainActivity extends Activity {
                         }
                         maps();
                     })
-                    .setNegativeButton("Cancel", null).show();
+                    .setNegativeButton(R.string.s_cancel, null).show();
         });
     }
 
@@ -851,27 +851,27 @@ public class MainActivity extends Activity {
     private void timelines(File map) {
         List<Saved.Record> mine = new ArrayList<>();
         for (Saved.Record r : Saved.all(this)) if (map.getName().equals(r.map)) mine.add(r);
-        if (mine.isEmpty()) { toast("No timeline was kept for this map"); return; }
+        if (mine.isEmpty()) { toast(getString(R.string.s_no_timeline_was_kept_for_this)); return; }
         if (mine.size() == 1) { Saved.open(this, mine.get(0)); return; }
         String[] names = new String[mine.size()];
         for (int i = 0; i < names.length; i++) names[i] = mine.get(i).title + "\n" + mine.get(i).detail;
-        new AlertDialog.Builder(this).setTitle("Which walk?")
+        new AlertDialog.Builder(this).setTitle(R.string.s_which_walk)
                 .setItems(names, (d, i) -> Saved.open(this, mine.get(i)))
-                .setNegativeButton("Close", null).show();
+                .setNegativeButton(R.string.s_close, null).show();
     }
 
     private void merge(List<File> all) {
         String[] names = new String[all.size()];
         boolean[] on = new boolean[names.length];
         for (int i = 0; i < names.length; i++) names[i] = Maps.name(this, all.get(i));
-        new AlertDialog.Builder(this).setTitle("Merge which maps?")
+        new AlertDialog.Builder(this).setTitle(R.string.s_merge_which_maps)
                 .setMultiChoiceItems(names, on, (d, i, yes) -> on[i] = yes)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Merge", (d, w) -> {
+                .setNegativeButton(R.string.s_cancel, null)
+                .setPositiveButton(R.string.s_merge, (d, w) -> {
                     List<File> chosen = new ArrayList<>();
                     for (int i = 0; i < on.length; i++) if (on[i]) chosen.add(all.get(i));
-                    if (chosen.size() < 2) { toast("Pick at least two"); return; }
-                    AlertDialog busy = new AlertDialog.Builder(this).setMessage("Comparing the walls").setCancelable(false).show();
+                    if (chosen.size() < 2) { toast(getString(R.string.s_pick_at_least_two)); return; }
+                    AlertDialog busy = new AlertDialog.Builder(this).setMessage(R.string.s_comparing_the_walls).setCancelable(false).show();
                     new Thread(() -> {
                         int[] why = new int[chosen.size()];
                         java.util.Arrays.fill(why, Merge.NO_MATCH);
@@ -892,11 +892,11 @@ public class MainActivity extends Activity {
             names.append("\n").append(Maps.name(this, chosen.get(i))).append(": ").append(Merge.said(why[i]));
         }
         if (made != null && !walking()) open(made);
-        if (made != null && names.length() == 0) { toast("Merged. The separate maps are still in Saved"); return; }
+        if (made != null && names.length() == 0) { toast(getString(R.string.s_merged_the_separate_maps_are_still)); return; }
         new AlertDialog.Builder(this).setTitle(made == null ? "Not merged" : "Left some out")
                 .setMessage((made == null ? "Nothing to add to the cleanest one:" : "Merged the rest. The separate maps are still in Saved.")
                         + names + (walls ? "\n\nIt goes by the walls, so it needs the camera on and about 100 ft of walking in each map." : ""))
-                .setPositiveButton("Close", null).show();
+                .setPositiveButton(R.string.s_close, null).show();
     }
 
     /** Offers to take a walk apart where the camera lost its place. */
@@ -905,14 +905,14 @@ public class MainActivity extends Activity {
             int n = Maps.pieces(f).size();
             handler.post(() -> {
                 if (isDestroyed() || isFinishing()) return;
-                if (n == 0) { if (asked) toast("No place to split this one"); return; }
-                new AlertDialog.Builder(this).setTitle("The camera lost its place")
+                if (n == 0) { if (asked) toast(getString(R.string.s_no_place_to_split_this_one)); return; }
+                new AlertDialog.Builder(this).setTitle(R.string.s_the_camera_lost_its_place)
                         .setMessage((n == 1 ? "Only one part of this walk is good enough to be a map." : n + " parts of this walk don't line up with each other, but each makes a map of its own.")
                                 + " The whole walk stays in Saved too.")
-                        .setNegativeButton("Leave it", null)
+                        .setNegativeButton(R.string.s_leave_it, null)
                         .setPositiveButton(n == 1 ? "Keep the good part" : "Split into " + n, (d, w) -> new Thread(() -> {
                             List<File> made = Maps.split(getApplicationContext(), f);
-                            handler.post(() -> { if (made.isEmpty()) toast("Couldn't split it"); else if (!walking() && !isDestroyed()) open(made.get(0)); });
+                            handler.post(() -> { if (made.isEmpty()) toast(getString(R.string.s_couldn_t_split_it)); else if (!walking() && !isDestroyed()) open(made.get(0)); });
                         }).start()).show();
             });
         }).start();
@@ -926,13 +926,13 @@ public class MainActivity extends Activity {
                     if (i == 2) broken(f, true);
                     if (i == 0) rename(f);
                     if (i == 1) new AlertDialog.Builder(this).setTitle("Delete " + Maps.name(this, f) + "?")
-                            .setPositiveButton("Delete", (x, w) -> {
+                            .setPositiveButton(R.string.s_delete, (x, w) -> {
                                 Saved.forget(this, f);
                                 Maps.delete(this, f);
                                 List<File> left = Maps.all(this);
                                 open(left.isEmpty() ? null : left.get(0));
                             })
-                            .setNegativeButton("Cancel", null).show();
+                            .setNegativeButton(R.string.s_cancel, null).show();
                 }).show();
     }
 
@@ -945,13 +945,13 @@ public class MainActivity extends Activity {
         int pad = Look.dp(this, 20);
         box.setPadding(pad, pad / 2, pad, 0);
         box.addView(text, new LinearLayout.LayoutParams(-1, -2));
-        new AlertDialog.Builder(this).setTitle("Rename").setView(box)
-                .setPositiveButton("Save", (d, w) -> { if (text.length() > 0) { Maps.rename(this, f, text.getText().toString()); refresh(); } })
-                .setNegativeButton("Cancel", null).show();
+        new AlertDialog.Builder(this).setTitle(R.string.s_rename).setView(box)
+                .setPositiveButton(R.string.s_save, (d, w) -> { if (text.length() > 0) { Maps.rename(this, f, text.getText().toString()); refresh(); } })
+                .setNegativeButton(R.string.s_cancel, null).show();
     }
 
     private void pick(Intent intent, int request) {
-        try { startActivityForResult(intent, request); } catch (ActivityNotFoundException e) { toast("This phone has no file picker"); }
+        try { startActivityForResult(intent, request); } catch (ActivityNotFoundException e) { toast(getString(R.string.s_this_phone_has_no_file_picker)); }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -959,14 +959,14 @@ public class MainActivity extends Activity {
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (request == 4) {
-            toast("Opening the map");
+            toast(getString(R.string.s_opening_the_map));
             new Thread(() -> {
                 File map = null;
                 try { map = Maps.bring(getApplicationContext(), getContentResolver().openInputStream(uri), called(uri)); }
                 catch (IOException | RuntimeException ignored) { }
                 File got = map;
                 handler.post(() -> {
-                    if (got == null) toast("There's no map in that file");
+                    if (got == null) toast(getString(R.string.s_there_s_no_map_in_that));
                     else if (!walking() && !isDestroyed()) open(got);
                 });
             }).start();
@@ -992,16 +992,16 @@ public class MainActivity extends Activity {
 
     private void more() {
         String[] kinds = {"automatic", "silent only", "audible allowed"};
-        new AlertDialog.Builder(this).setTitle("Options").setItems(new String[]{"How to walk a map",
+        new AlertDialog.Builder(this).setTitle(R.string.s_options).setItems(new String[]{"How to walk a map",
                 "Chirps: " + kinds[saved.getInt("chirps", Ears.AUTO)], "Camera: " + (saved.getBoolean("camera", false) ? "on" : "off"),
                 "Permissions", "Share floor plan or 3D model", "Test chirps at a wall",
                 "Flashlight when dark: " + (saved.getBoolean("torch", true) ? "on" : "off"), "Tests"}, (d, i) -> {
             if (i == 7) Checks.show(this, this::tests);
-            if (i == 5) { if (walking()) toast("Stop the walk first"); else testChirps(); }
-            if (i == 4) { if (walking()) toast("Stop the walk first"); else sharePlan(); }
+            if (i == 5) { if (walking()) toast(getString(R.string.s_stop_the_walk_first)); else testChirps(); }
+            if (i == 4) { if (walking()) toast(getString(R.string.s_stop_the_walk_first)); else sharePlan(); }
             if (i == 0) howTo(null);
             if (i == 1) chirps();
-            if (i == 2) askCamera(() -> { if (walking()) toast("Starts with the next walk"); });
+            if (i == 2) askCamera(() -> { if (walking()) toast(getString(R.string.s_starts_with_the_next_walk)); });
             if (i == 3) settings();
             if (i == 6) {
                 boolean on = !saved.getBoolean("torch", true);
@@ -1012,11 +1012,11 @@ public class MainActivity extends Activity {
     }
 
     private void chirps() {
-        new AlertDialog.Builder(this).setTitle("Chirps").setSingleChoiceItems(new String[]{"Automatic: silent unless none works well",
+        new AlertDialog.Builder(this).setTitle(R.string.s_chirps).setSingleChoiceItems(new String[]{"Automatic: silent unless none works well",
                 "Silent only: too high for most adults, but pets may hear it", "Audible allowed: takes whichever works best"}, saved.getInt("chirps", Ears.AUTO), (d, i) -> {
             saved.edit().putInt("chirps", i).remove(Ears.PICKED).apply(); // a new choice starts over
             d.dismiss();
-            if (walking()) toast("Starts with the next walk");
+            if (walking()) toast(getString(R.string.s_starts_with_the_next_walk));
         }).show();
     }
 
@@ -1024,15 +1024,15 @@ public class MainActivity extends Activity {
 
     private void testChirps() {
         if (!Phone.granted(this, Manifest.permission.RECORD_AUDIO)) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2); return; }
-        new AlertDialog.Builder(this).setTitle("Test chirps")
-                .setMessage("Point the charging end at a bare wall, about 3 ft away, and hold still for 20 seconds.")
-                .setPositiveButton("Start", (d, w) -> runTest())
-                .setNegativeButton("Cancel", null).show();
+        new AlertDialog.Builder(this).setTitle(R.string.s_test_chirps)
+                .setMessage(R.string.s_point_the_charging_end_at_a)
+                .setPositiveButton(R.string.s_start, (d, w) -> runTest())
+                .setNegativeButton(R.string.s_cancel, null).show();
     }
 
     private void runTest() {
-        AlertDialog shown = new AlertDialog.Builder(this).setTitle("Test chirps").setMessage("Starting")
-                .setNegativeButton("Cancel", null).create();
+        AlertDialog shown = new AlertDialog.Builder(this).setTitle(R.string.s_test_chirps).setMessage(R.string.s_starting)
+                .setNegativeButton(R.string.s_cancel, null).create();
         Ears ears = testing = new Ears(getApplicationContext(), saved.getInt("chirps", Ears.AUTO), null);
         shown.setOnDismissListener(d -> { if (testing == ears) stopTest(); });
         shown.setCanceledOnTouchOutside(false);
@@ -1062,16 +1062,8 @@ public class MainActivity extends Activity {
     }
 
     private void howTo(Runnable then) {
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("How to walk a map")
-                .setMessage("For walls: turn the phone around so the charging port points away from you. The screen flips to match. "
-                        + "The bottom edge works like a flashlight for sound. Point it where you're going while you walk. Every few steps, stop and "
-                        + "turn it slowly all the way around. Turning while you walk smears the walls. "
-                        + "With the camera on, roll it about halfway onto its side, so the camera sees the walls and not just the floor. "
-                        + "The little phone in the corner turns green when you're holding it well.\n\n"
-                        + "To mark a wall for certain, tap the charging port end on it. Taps show as gold pins.\n\n"
-                        + "For everything else: put it in your pocket and walk laps. It sees no walls in there, but each lap over the same ground "
-                        + "makes the floor map cleaner.\n\n"
-                        + "Electric hum only shows where current is flowing. It can't tell you whether wiring or an appliance is safe.")
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(R.string.s_how_to_walk_a_map)
+                .setMessage(R.string.s_for_walls_turn_the_phone_around)
                 .setPositiveButton(then == null ? "Close" : "Start", (d, w) -> { if (then != null) then.run(); });
         b.show();
     }

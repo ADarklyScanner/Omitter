@@ -104,9 +104,9 @@ public final class Saved {
         AlertDialog.Builder b = new AlertDialog.Builder(activity)
                 .setTitle(new SimpleDateFormat("MMM d, HH:mm:ss", Locale.US).format(new Date(moment)))
                 .setMessage(text)
-                .setPositiveButton("Close", null);
+                .setPositiveButton(R.string.s_close, null);
         if (Recorder.load(activity, moment) != null) {
-            b.setNeutralButton("See the readings", (d, w) -> MomentScreen.show(activity, null, new Clips(activity), moment));
+            b.setNeutralButton(R.string.s_see_the_readings, (d, w) -> MomentScreen.show(activity, null, new Clips(activity), moment));
         }
         b.show();
     }

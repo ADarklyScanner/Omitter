@@ -40,10 +40,10 @@ public class Compare extends Activity {
 
     private void ask(String words, String yes, Runnable then) {
         AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Compare phones").setMessage(words)
+                .setTitle(R.string.s_compare_phones).setMessage(words)
                 .setOnCancelListener(d -> finish());
         if (then == null) b.setPositiveButton(yes, (d, w) -> finish());
-        else b.setPositiveButton(yes, (d, w) -> then.run()).setNegativeButton("Cancel", (d, w) -> finish());
+        else b.setPositiveButton(yes, (d, w) -> then.run()).setNegativeButton(R.string.s_cancel, (d, w) -> finish());
         b.show();
     }
 

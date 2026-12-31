@@ -1,5 +1,6 @@
 package site.referralmarket.liminalmap;
 
+import site.referralmarket.fieldplay.R;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -51,15 +52,15 @@ public final class Checks {
             String got = p.getString(ALL[i][0], "");
             rows[i] = (got.startsWith("worked") ? "✓  " : got.startsWith("failed") ? "✗  " : "○  ") + ALL[i][1];
         }
-        new AlertDialog.Builder(context).setTitle("Tests").setItems(rows, (d, i) -> one(context, i, changed))
-                .setNegativeButton("Close", null).show();
+        new AlertDialog.Builder(context).setTitle(R.string.s_tests).setItems(rows, (d, i) -> one(context, i, changed))
+                .setNegativeButton(R.string.s_close, null).show();
     }
 
     private static void one(Context context, int i, Runnable changed) {
         new AlertDialog.Builder(context).setTitle(ALL[i][1]).setMessage(ALL[i][2])
-                .setPositiveButton("Worked", (d, w) -> mark(context, i, "worked", changed))
-                .setNegativeButton("Didn't work", (d, w) -> mark(context, i, "failed", changed))
-                .setNeutralButton("Not done", (d, w) -> mark(context, i, null, changed))
+                .setPositiveButton(R.string.s_worked, (d, w) -> mark(context, i, "worked", changed))
+                .setNegativeButton(R.string.s_didn_t_work, (d, w) -> mark(context, i, "failed", changed))
+                .setNeutralButton(R.string.s_not_done, (d, w) -> mark(context, i, null, changed))
                 .show();
     }
 

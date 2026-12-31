@@ -33,6 +33,7 @@ final class StoryScreen {
         card.setTextSize(15);
         box.addView(card);
         StoryChart chart = new StoryChart(activity, story);
+        chart.setContentDescription("Chart of the recording over time");
         if (!chart.empty()) {
             TextView label = new TextView(activity);
             label.setText(chart.label());
@@ -42,17 +43,17 @@ final class StoryScreen {
             box.addView(chart, new LinearLayout.LayoutParams(-1, Look.dp(activity, 150)));
             chart.setOnClickListener(v -> { chart.next(); label.setText(chart.label()); });
         }
-        Button earlier = Look.button(activity, "Other recordings");
+        Button earlier = Look.button(activity, activity.getString(R.string.s_other_recordings));
         LinearLayout.LayoutParams room = new LinearLayout.LayoutParams(-1, -2);
         room.topMargin = Look.dp(activity, 14);
         box.addView(earlier, room);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(box);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("What stood out")
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(R.string.s_what_stood_out)
                 .setView(scroll)
-                .setPositiveButton("Full timeline", (d, w) -> timeline.run())
-                .setNeutralButton("Share summary", (d, w) -> share(activity, story))
-                .setNegativeButton("Compare phones", (d, w) -> activity.startActivity(
+                .setPositiveButton(R.string.s_full_timeline, (d, w) -> timeline.run())
+                .setNeutralButton(R.string.s_share_summary, (d, w) -> share(activity, story))
+                .setNegativeButton(R.string.s_compare_phones, (d, w) -> activity.startActivity(
                         new Intent(activity, Compare.class).putExtra(Compare.SESSION, session.getName())))
                 .show();
         earlier.setOnClickListener(v -> {
@@ -65,7 +66,7 @@ final class StoryScreen {
         List<Saved.Record> records = Saved.all(activity);
         String[] rows = new String[records.size()];
         for (int i = 0; i < rows.length; i++) rows[i] = records.get(i).title + "\n" + records.get(i).detail;
-        new AlertDialog.Builder(activity).setTitle("Recordings")
+        new AlertDialog.Builder(activity).setTitle(R.string.s_recordings)
                 .setItems(rows, (d, which) -> Saved.open(activity, records.get(which)))
                 .show();
     }

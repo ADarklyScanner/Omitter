@@ -29,6 +29,7 @@ final class MomentScreen {
 
         Strip(Context context, float[] seconds, float[] values, boolean changed) {
             super(context);
+            setContentDescription("Graph of one reading over this moment");
             this.seconds = seconds;
             this.values = values;
             for (float v : values) if (!Float.isNaN(v)) { low = Math.min(low, v); high = Math.max(high, v); }
@@ -75,14 +76,14 @@ final class MomentScreen {
         LinearLayout graphs = new LinearLayout(activity);
         graphs.setOrientation(LinearLayout.VERTICAL);
         if (clips.of(id).exists()) {
-            Button play = Look.button(activity, "Play the sound");
+            Button play = Look.button(activity, activity.getString(R.string.s_play_the_sound));
             play.setOnClickListener(v -> clips.play(clips.of(id)));
             box.addView(play);
             SoundPicture picture = SoundPicture.of(activity, clips.of(id));
             if (picture != null) box.addView(picture, new LinearLayout.LayoutParams(-1, Look.dp(activity, 170)));
         }
         boolean[] all = {m.changed.isEmpty()}; // your own marks have no one reading to point at
-        Button more = Look.button(activity, "Every reading");
+        Button more = Look.button(activity, activity.getString(R.string.s_every_reading));
         more.setOnClickListener(v -> {
             all[0] = !all[0];
             more.setText(all[0] ? "Only what changed" : "Every reading");
@@ -97,7 +98,7 @@ final class MomentScreen {
         new AlertDialog.Builder(activity)
                 .setTitle(new SimpleDateFormat("MMM d, HH:mm:ss", Locale.US).format(new Date(id)))
                 .setView(scroll)
-                .setPositiveButton("Close", null)
+                .setPositiveButton(R.string.s_close, null)
                 .show();
     }
 

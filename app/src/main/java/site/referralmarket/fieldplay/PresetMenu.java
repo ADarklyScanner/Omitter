@@ -26,7 +26,7 @@ final class PresetMenu {
             if (g.equals("Favorites") && favorites.isEmpty()) continue;
             groups.add(g);
         }
-        new AlertDialog.Builder(activity).setTitle("Presets")
+        new AlertDialog.Builder(activity).setTitle(R.string.s_presets)
                 .setItems(groups.toArray(new String[0]), (d, i) -> list(activity, groups.get(i), coil, use))
                 .show();
     }
@@ -43,7 +43,7 @@ final class PresetMenu {
                 + (favorites.contains(choices.get(i).name) ? "  ★" : "");
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(group + " (hold to favorite)")
                 .setItems(names, (d, i) -> use.accept(choices.get(i)))
-                .setNegativeButton("Back", (d, w) -> show(activity, coil, use))
+                .setNegativeButton(R.string.s_back, (d, w) -> show(activity, coil, use))
                 .create();
         dialog.show();
         dialog.getListView().setOnItemLongClickListener((parent, view, i, id) -> {

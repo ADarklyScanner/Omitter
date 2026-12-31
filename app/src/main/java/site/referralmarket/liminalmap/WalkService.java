@@ -1,5 +1,7 @@
 package site.referralmarket.liminalmap;
 
+import site.referralmarket.fieldplay.Awake;
+
 import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -10,14 +12,13 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
-import android.os.PowerManager;
 
 import site.referralmarket.fieldplay.R;
 
 /** Keeps the phone awake for as long as a walk lasts. */
 public class WalkService extends Service {
     static final String STOP = Walks.STOP;
-    private PowerManager.WakeLock awake;
+    private Awake awake;
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("walk", "Mapping", NotificationManager.IMPORTANCE_LOW));
@@ -44,14 +45,14 @@ public class WalkService extends Service {
             return START_NOT_STICKY;
         }
         if (awake == null) {
-            awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "liminalmap:walk");
-            awake.acquire(4 * 60 * 60 * 1000L); // never forever
+            awake = new Awake(this, "liminalmap:walk");
+            awake.hold(); // renewed for as long as this runs
         }
         return START_NOT_STICKY;
     }
 
     @Override public void onDestroy() {
-        if (awake != null && awake.isHeld()) awake.release();
+        if (awake != null) awake.release();
         awake = null;
     }
 

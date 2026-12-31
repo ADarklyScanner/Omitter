@@ -1,5 +1,6 @@
 package site.referralmarket.liminalmap;
 
+import site.referralmarket.fieldplay.R;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
@@ -65,11 +66,12 @@ public class CloseLook extends Activity implements SensorEventListener {
         list.setPadding(side, 0, side, side);
         list.setLineSpacing(Look.dp(this, 4), 1);
         chart = new Chart(this);
+        chart.setContentDescription("Chart of what was heard");
         page.addView(head);
         page.addView(chart, new LinearLayout.LayoutParams(-1, 0, 2));
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 3));
         LinearLayout row = new LinearLayout(this);
-        hold = Look.button(this, "Keep this", true);
+        hold = Look.button(this, getString(R.string.s_keep_this), true);
         hold.setOnClickListener(v -> { held = !held; if (held) rest(); else begin(); paint(); });
         pitch = Look.button(this, "", false);
         pitch.setOnClickListener(v -> {

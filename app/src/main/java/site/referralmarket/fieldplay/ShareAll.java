@@ -46,17 +46,16 @@ public class ShareAll extends Activity {
         String picture = getIntent().getStringExtra(PICTURE), drawing = getIntent().getStringExtra(DRAWING), model = getIntent().getStringExtra(MODEL);
         String name = "Omitter everything " + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date()) + ".zip";
         new Thread(() -> {
-            boolean done = false;
+            String wrong = null;
             try (OutputStream out = new FileOutputStream(ShareFile.place(context, name))) {
                 pack(context, picture == null ? null : new File(picture), drawing == null ? null : new File(drawing),
                         model == null ? null : new File(model), out);
-                done = true;
-            } catch (IOException | RuntimeException ignored) { }
-            boolean packed = done;
+            } catch (IOException | RuntimeException e) { wrong = Why.of(e); }
+            String why = wrong;
             handler.post(() -> {
                 if (isDestroyed()) return;
-                if (packed) send(ShareFile.address(this, name));
-                else Toast.makeText(this, "Couldn't pack it all", Toast.LENGTH_LONG).show();
+                if (why == null) send(ShareFile.address(this, name));
+                else Toast.makeText(this, "Couldn't pack it all: " + why, Toast.LENGTH_LONG).show();
                 finish();
             });
         }).start();

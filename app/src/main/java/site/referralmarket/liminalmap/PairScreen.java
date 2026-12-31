@@ -1,5 +1,6 @@
 package site.referralmarket.liminalmap;
 
+import site.referralmarket.fieldplay.R;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -65,6 +66,7 @@ public class PairScreen extends Activity {
         head.setPadding(side, side, side, 0);
         page.addView(head);
         picture = new Picture(this);
+        picture.setContentDescription("Picture of the two phones");
         page.addView(picture, new LinearLayout.LayoutParams(-1, 0, 1));
         state = Look.text(this, "", 24, Look.PALE);
         state.setGravity(Gravity.CENTER);
@@ -261,8 +263,8 @@ public class PairScreen extends Activity {
             shownResults = true;
             Turns mine = turns;
             handler.postDelayed(() -> { // the last lines from the other phone are still on their way
-                if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(this).setTitle("Taking turns")
-                        .setMessage(mine.say()).setPositiveButton("OK", null).show();
+                if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(this).setTitle(R.string.s_taking_turns)
+                        .setMessage(mine.say()).setPositiveButton(R.string.s_ok, null).show();
             }, 2000);
         }
         if (p != null) swap.setChecked(Exchange.on(this));

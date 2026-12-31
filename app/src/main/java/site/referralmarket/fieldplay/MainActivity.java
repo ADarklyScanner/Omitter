@@ -125,10 +125,6 @@ public class MainActivity extends Activity implements Walks.Home {
     private Button stereoButton, colorButton;
     private boolean shuffling;
     private Watcher.Device seeking;
-    private ToneGenerator beeper;
-    private double seekSmooth, seekThen;
-    private long seekHeard, seekCompared;
-    private String seekTrend = "";
     private final Random random = new Random();
     private Change testing;
     private final Map<Integer, Config> confirmed = new HashMap<>();
@@ -144,8 +140,9 @@ public class MainActivity extends Activity implements Walks.Home {
     private long lastOutputChange, watchStarted;
     private TextView status, reading;
     private Graph graph;
-    private Dialog flash;
-    private View flashView;
+    private ScreenFlash flash;
+    private boolean toldUnsaved;
+    private Seeker seeker;
 
     private final Runnable timeUp = this::stopAll;
 
@@ -181,7 +178,7 @@ public class MainActivity extends Activity implements Walks.Home {
         stirredAt = SystemClock.elapsedRealtime();
         if (config.mask != 0) {
             engine.stop();
-            toast("Your outputs come on when you stand still");
+            toast(getString(R.string.s_your_outputs_come_on_when_you));
         }
         eye.stop(); // and it has the camera
         mapped.clear();
@@ -267,34 +264,13 @@ public class MainActivity extends Activity implements Walks.Home {
             save(LogStore.time() + "  " + many);
             newBluetooth = newWifi = 0;
         }
-        keepDevices(session);
-    }
-
-    /** What else is worth knowing of a device: its channel, and your name for it. */
-    private String about(Watcher.Device d) {
-        String channel = Rules.channel(d.mhz), label = Tags.label(this, d.kind, d.address, d.name);
-        return (channel.isEmpty() ? "" : ", " + channel)
-                + (label.isEmpty() ? "" : ", yours: " + label.replace('\t', ' ').replace('\n', ' '));
-    }
-
-    /** Each device once, with its strongest signal and when it was first and last heard. */
-    private void keepDevices(String session) {
-        if (watcher.found.isEmpty()) return;
-        long wall = System.currentTimeMillis() - SystemClock.elapsedRealtime();
-        StringBuilder all = new StringBuilder();
-        for (Watcher.Device d : watcher.found.values()) {
-            all.append("Heard ").append(d.kind).append(": ")
-                    .append(d.name.isEmpty() ? "Unnamed" : d.name.replace('\t', ' ').replace('\n', ' '))
-                    .append(' ').append(d.address).append(" (").append(d.best).append(" dBm)").append(about(d)).append('\t')
-                    .append(wall + d.firstSeen).append('\t').append(wall + d.lastSeen).append('\t').append(d.times).append('\n');
-        }
-        Shelf.write(Shelf.devices(getFilesDir(), session), all.toString());
+        DeviceNotes.keep(this, watcher.found.values(), session);
     }
 
     /** The newest recording boiled down, with the earlier ones a tap away. */
     private void showStory() {
         List<Saved.Record> records = Saved.all(this);
-        if (records.isEmpty()) { toast("Nothing recorded yet"); return; }
+        if (records.isEmpty()) { toast(getString(R.string.s_nothing_recorded_yet)); return; }
         String last = tally.end(); // the part of a minute that hasn't been written yet
         if (last != null) keepMinute(last);
         if (watcher.running()) keepBeats(true);
@@ -362,12 +338,11 @@ public class MainActivity extends Activity implements Walks.Home {
 
     /** Each output alone, to learn which of this phone's own readings it moves. */
     private void checkPhone() {
-        if (Walks.walking()) { toast("Stop the walk first"); return; }
+        if (Walks.walking()) { toast(getString(R.string.s_stop_the_walk_first)); return; }
         new AlertDialog.Builder(this)
-                .setTitle("Check this phone")
-                .setMessage("Runs each output alone and notes which of the phone's own readings it moves, so they are not "
-                        + "taken for something in the room. Put the phone on a table and leave it. About 4 minutes.")
-                .setPositiveButton("Start", (d, w) -> {
+                .setTitle(R.string.s_check_this_phone)
+                .setMessage(R.string.s_runs_each_output_alone_and_notes)
+                .setPositiveButton(R.string.s_start, (d, w) -> {
                     if (!watcher.running()) startWatching();
                     if (riding()) return;
                     stopAll();
@@ -382,7 +357,7 @@ public class MainActivity extends Activity implements Walks.Home {
                     }, this::checked);
                     keepScreenOn();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.s_cancel, null)
                 .show();
     }
 
@@ -413,8 +388,8 @@ public class MainActivity extends Activity implements Walks.Home {
         save("Checked this phone\n" + said);
         timeline.add(Timeline.INFO, 0, "Checked this phone. " + said.replace("\n", "; "));
         keepScreenOn();
-        new AlertDialog.Builder(this).setTitle("This phone").setMessage(said.isEmpty() ? "Nothing could be tried." : said)
-                .setPositiveButton("OK", null).show();
+        new AlertDialog.Builder(this).setTitle(R.string.s_this_phone).setMessage(said.isEmpty() ? "Nothing could be tried." : said)
+                .setPositiveButton(R.string.s_ok, null).show();
     }
 
     private static void put(TextView view, String text) {
@@ -500,7 +475,9 @@ public class MainActivity extends Activity implements Walks.Home {
     private void saveHistory() {
         if (replaced) return;
         for (Watcher.Device d : watcher.found.values()) history.heard(d);
-        history.save();
+        String wrong = history.save();
+        if (wrong != null && !toldUnsaved) toast("Couldn't save the device history: " + wrong);
+        toldUnsaved = wrong != null;
     }
 
     /** Listens afresh, then lists whatever is not known. */
@@ -533,8 +510,8 @@ public class MainActivity extends Activity implements Walks.Home {
         new AlertDialog.Builder(this)
                 .setTitle(effect + " reacts")
                 .setMessage(answer)
-                .setPositiveButton("Close", null)
-                .setNeutralButton("Stop telling me", (d, w) -> { known.addEffect(effect); known.save(); })
+                .setPositiveButton(R.string.s_close, null)
+                .setNeutralButton(R.string.s_stop_telling_me, (d, w) -> { known.addEffect(effect); known.save(); })
                 .show();
     }
 
@@ -597,6 +574,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void tell(int i, String text, int color) {
         put(tells[i], text);
+        if (i == 0) tells[0].setContentDescription("Phone temperature " + text);
         if (Integer.valueOf(color).equals(tells[i].getTag())) return;
         tells[i].setTag(color);
         tells[i].setBackground(Look.box(this, (color & 0x00FFFFFF) | 0x66000000, 0, 0));
@@ -616,7 +594,10 @@ public class MainActivity extends Activity implements Walks.Home {
         timeline = new Timeline(this);
         keep = settings().getBoolean("keep", false);
         autoCheck = settings().getBoolean("auto", true);
-        engine = new Engine(this, this::showFlash, text -> {
+        // tap to stop; while you are the sensor, a tap marks it instead (Back still stops)
+        seeker = new Seeker(handler, d -> devices.called(d), this::say);
+        flash = new ScreenFlash(this, () -> { if (finder.manual() || thrifting) happened(); else stopAll(); }, this::stopAll);
+        engine = new Engine(this, flash::show, text -> {
             save(LogStore.time() + "  Problem: " + text);
             timeline.add(Timeline.INFO, 0, "Problem: " + text);
             toast(text);
@@ -642,7 +623,7 @@ public class MainActivity extends Activity implements Walks.Home {
             boolean yours = !Tags.label(this, d.kind, d.address, d.name).isEmpty();
             if (!yours && (d.name.isEmpty() || d.strength < CLOSE_BY)) return;
             String heard = "Heard " + d.kind + ": " + (d.name.isEmpty() ? "Unnamed" : d.name) + " " + d.address + " (" + d.strength + " dBm)"
-                    + about(d);
+                    + DeviceNotes.about(this, d);
             save(LogStore.time() + "  " + heard + " " + note);
             timeline.add(Timeline.DEVICE, 0, heard + ", " + note);
         };
@@ -653,8 +634,8 @@ public class MainActivity extends Activity implements Walks.Home {
             }
             @Override public void failed(String why) { toast(why); }
             @Override public void dark() {
-                if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(MainActivity.this).setTitle("The camera can't see")
-                        .setMessage("Is a cover still on it, or is it too dark?").setPositiveButton("OK", null).show();
+                if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(MainActivity.this).setTitle(R.string.s_the_camera_can_t_see)
+                        .setMessage(R.string.s_is_a_cover_still_on_it).setPositiveButton(R.string.s_ok, null).show();
             }
         });
         radio = new Radio(new Radio.Listener() {
@@ -674,7 +655,7 @@ public class MainActivity extends Activity implements Walks.Home {
             changes.add(c);
         }
         renderLog();
-        if (crashed) toast("It crashed last time. The log has the details");
+        if (crashed) toast(getString(R.string.s_it_crashed_last_time_the_log));
         boolean asked = ScanTile.SCAN.equals(getIntent().getAction()) || KeepService.STOP.equals(getIntent().getAction());
         if (ScanTile.SCAN.equals(getIntent().getAction())) {
             showTab(3);
@@ -799,7 +780,6 @@ public class MainActivity extends Activity implements Walks.Home {
             chip.setMarginStart(Look.dp(this, 5));
             top.addView(tells[i], chip);
         }
-        tells[0].setContentDescription("Phone temperature");
         page.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         running = text(page, "");
@@ -810,8 +790,10 @@ public class MainActivity extends Activity implements Walks.Home {
         statusBox.setBackground(Look.box(this, Look.CARD, Look.GOLD, 1));
         statusBox.setVisibility(View.GONE);
         status = text(statusBox, "");
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000);
+        progress.setContentDescription("Progress");
         LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(-1, -2);
         line.setMargins(Look.dp(this, 8), 0, Look.dp(this, 8), 0);
         statusBox.addView(progress, line);
@@ -841,15 +823,15 @@ public class MainActivity extends Activity implements Walks.Home {
             row.addView(buttons[i], Look.cell(this, 0, 1));
             paint(i);
         }
-        root.addView(Look.heading(this, "Ready-made"));
+        root.addView(Look.heading(this, getString(R.string.s_ready_made)));
         row = row(root);
-        half(row, "Presets", () -> PresetMenu.show(this, engine.plugged() != null, this::usePreset));
-        half(row, "Shuffle", this::startShuffle);
-        button(root, "Thrift store mode", this::startThrift);
+        half(row, getString(R.string.s_presets), () -> PresetMenu.show(this, engine.plugged() != null, this::usePreset));
+        half(row, getString(R.string.s_shuffle), this::startShuffle);
+        button(root, getString(R.string.s_thrift_store_mode), this::startThrift);
         LinearLayout advanced = new LinearLayout(this); // the fine adjustments, out of the way until wanted
         advanced.setOrientation(LinearLayout.VERTICAL);
         advanced.setVisibility(View.GONE);
-        button(root, "Advanced", () -> advanced.setVisibility(advanced.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+        button(root, getString(R.string.s_advanced), () -> advanced.setVisibility(advanced.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
         root.addView(advanced, new LinearLayout.LayoutParams(-1, -2));
         onBar = slider(advanced, 198, 48, p -> config.onMs = 20 + p * 10, () -> "On for " + config.onMs + " ms");
         offBar = slider(advanced, 198, 48, p -> config.offMs = 20 + p * 10, () -> "Off for " + config.offMs + " ms");
@@ -862,7 +844,7 @@ public class MainActivity extends Activity implements Walks.Home {
             stereoButton.setText(Config.STEREO[config.stereo]);
             changedSettings();
         });
-        colorButton = button(advanced, "Screen color: white", () -> {
+        colorButton = button(advanced, getString(R.string.s_screen_color_white), () -> {
             config.color = (config.color + 1) % Config.COLORS.length;
             colorButton.setText("Screen color: " + Config.COLORS[config.color]);
             changedSettings();
@@ -871,47 +853,50 @@ public class MainActivity extends Activity implements Walks.Home {
         // WATCH: what the phone notices
         root = panels[2];
         row = row(root);
-        watchButton = Look.main(this, "Start");
+        watchButton = Look.main(this, getString(R.string.s_start));
         watchButton.setOnClickListener(v -> startOrStop());
         row.addView(watchButton, Look.cell(this, 0, 1));
-        half(row, "Saved", () -> openMap(new Intent().putExtra("saved", true)));
+        half(row, getString(R.string.s_saved), () -> openMap(new Intent().putExtra("saved", true)));
         summary = text(root, "Not watching");
         reading = text(root, "");
         graph = new Graph(this);
+        graph.setContentDescription("Graph of the chosen signal");
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, Look.dp(this, 110));
         wide.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4));
         root.addView(graph, wide);
-        pictureSwitch = toggle(root, "Sound picture", false, on -> togglePicture());
+        pictureSwitch = toggle(root, getString(R.string.s_sound_picture), false, on -> togglePicture());
         soundPicture = new SoundPicture(this);
+        soundPicture.setContentDescription("Picture of the sound being heard");
         soundPicture.setVisibility(View.GONE);
         LinearLayout.LayoutParams tall = new LinearLayout.LayoutParams(-1, Look.dp(this, 220));
         tall.setMargins(Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4), Look.dp(this, 4));
         root.addView(soundPicture, tall);
         loudest = text(root, "");
         loudest.setVisibility(View.GONE);
-        cameraSwitch = toggle(root, "Camera watch", false, on -> toggleCamera());
+        cameraSwitch = toggle(root, getString(R.string.s_camera_watch), false, on -> toggleCamera());
         preview = new ImageView(this);
+        preview.setContentDescription("What the camera sees");
         preview.setVisibility(View.GONE);
         root.addView(preview, new LinearLayout.LayoutParams(-1, Look.dp(this, 220)));
         radioBox = new LinearLayout(this);
         radioBox.setOrientation(LinearLayout.VERTICAL);
         radioBox.setVisibility(View.GONE);
         root.addView(radioBox, new LinearLayout.LayoutParams(-1, -2));
-        radioButton = button(radioBox, "Listen for remotes", this::toggleRadio);
-        bandButton = button(radioBox, "Band", () -> { radio.nextBand(); paintExtras(); });
+        radioButton = button(radioBox, getString(R.string.s_listen_for_remotes), this::toggleRadio);
+        bandButton = button(radioBox, getString(R.string.s_band), () -> { radio.nextBand(); paintExtras(); });
 
         // lists that grow go last, so they never push a control out from under a finger
-        root.addView(Look.heading(this, "Changes"));
-        button(root, "What stood out", this::showStory);
+        root.addView(Look.heading(this, getString(R.string.s_changes)));
+        button(root, getString(R.string.s_what_stood_out), this::showStory);
         row = row(root);
-        half(row, "Test a change", this::showChanges);
-        half(row, "Sweep", this::startSweep);
+        half(row, getString(R.string.s_test_a_change), this::showChanges);
+        half(row, getString(R.string.s_sweep), this::startSweep);
         changeRows = new LinearLayout(this);
         changeRows.setOrientation(LinearLayout.VERTICAL);
         root.addView(changeRows, new LinearLayout.LayoutParams(-1, -2));
-        signalsHeading = Look.heading(this, "Signals");
+        signalsHeading = Look.heading(this, getString(R.string.s_signals));
         root.addView(signalsHeading);
-        toggle(root, "Show every signal", false, on -> { showAll = on; paintSignals(); });
+        toggle(root, getString(R.string.s_show_every_signal), false, on -> { showAll = on; paintSignals(); });
         tiles = new TextView[watcher.signals.size()];
         for (int i = 0; i < tiles.length; i++) {
             final int signal = i;
@@ -925,31 +910,31 @@ public class MainActivity extends Activity implements Walks.Home {
 
         // DEVICES: what is around
         root = panels[3];
-        Button scan = Look.main(this, "Full scan");
+        Button scan = Look.main(this, getString(R.string.s_full_scan));
         scan.setOnClickListener(v -> fullScan());
         root.addView(scan, wide());
-        devicesButton = button(root, "Devices heard: 0", () -> devices.showAll());
+        devicesButton = button(root, getString(R.string.s_devices_heard_0), () -> devices.showAll());
         suggestButton = button(root, "", () -> devices.suggest()); // there only when there is something to suggest
         watchedButton = button(root, "", () -> devices.showWatched());
         doubtButton = button(root, "", () -> devices.showDoubts());
         doubtButton.setVisibility(View.GONE);
         suggestButton.setVisibility(View.GONE);
         watchedButton.setVisibility(View.GONE);
-        button(root, "Warmer / colder finder", () -> devices.chooseSeek());
-        button(root, "Sync another device", () -> {
-            if (Walks.walking()) { toast("Stop the walk first"); return; }
+        button(root, getString(R.string.s_warmer_colder_finder), () -> devices.chooseSeek());
+        button(root, getString(R.string.s_sync_another_device), () -> {
+            if (Walks.walking()) { toast(getString(R.string.s_stop_the_walk_first)); return; }
             stopEverything();
             startActivity(new Intent(this, site.referralmarket.liminalmap.PairScreen.class));
         });
-        button(root, "Close look", () -> {
-            if (Walks.walking()) { toast("Stop the walk first"); return; }
+        button(root, getString(R.string.s_close_look), () -> {
+            if (Walks.walking()) { toast(getString(R.string.s_stop_the_walk_first)); return; }
             stopEverything();
             startActivity(new Intent(this, site.referralmarket.liminalmap.CloseLook.class));
         });
 
         // MORE
         root = panels[4];
-        toggle(root, "Keep running when I leave", keep, on -> {
+        toggle(root, getString(R.string.s_keep_running_when_i_leave), keep, on -> {
             keep = on;
             settings().edit().putBoolean("keep", keep).apply();
             if (keep && Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -957,43 +942,43 @@ public class MainActivity extends Activity implements Walks.Home {
             }
             updateService();
         });
-        root.addView(Look.heading(this, "Watching"));
-        toggle(root, "Test changes automatically", autoCheck, on -> {
+        root.addView(Look.heading(this, getString(R.string.s_watching)));
+        toggle(root, getString(R.string.s_test_changes_automatically), autoCheck, on -> {
             autoCheck = on;
             settings().edit().putBoolean("auto", on).apply();
             if (!on && autoTesting()) { stopTest(); changedSettings(); }
             renderLog();
         });
-        toggle(root, "Keep sound clips", false, on -> clips.on = on);
+        toggle(root, getString(R.string.s_keep_sound_clips), false, on -> clips.on = on);
         slider(root, 50, settings().getInt("sensitivity", 20), p -> watcher.sensitivity = Math.max(1, p) / 10f, () -> "Sensitivity: " + watcher.sensitivity);
-        root.addView(Look.heading(this, "Saved"));
+        root.addView(Look.heading(this, getString(R.string.s_saved)));
         row = row(root);
-        half(row, "Back up", () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").putExtra(Intent.EXTRA_TITLE,
+        half(row, getString(R.string.s_back_up), () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").putExtra(Intent.EXTRA_TITLE,
                 "Omitter backup " + new SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(new Date()) + ".zip"), EXPORT));
-        half(row, "Restore", () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), IMPORT));
+        half(row, getString(R.string.s_restore_2), () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), IMPORT));
         row = row(root);
-        half(row, "Share everything", this::shareAll);
-        half(row, "Clear log", this::confirmClear);
+        half(row, getString(R.string.s_share_everything), this::shareAll);
+        half(row, getString(R.string.s_clear_log_2), this::confirmClear);
         TextView kept = Look.text(this, "A backup is a full copy, sound clips and device names too, so keep it to yourself. "
                 + "Share everything leaves the sound out and numbers the devices. Names you typed stay in.", 13, 0xFFC9D9D4);
         root.addView(kept);
-        button(root, "Check for updates", () -> UpdateScreen.check(this));
-        button(root, "Play clips", this::showClips);
-        button(root, "My finds", this::showFinds);
-        button(root, "Forget known devices", () -> new AlertDialog.Builder(this)
-                .setTitle("Forget known devices?")
-                .setPositiveButton("Forget", (d, w) -> { known.clear(); Tags.forget(this); toast("Forgotten"); })
-                .setNegativeButton("Cancel", null)
+        button(root, getString(R.string.s_check_for_updates), () -> UpdateScreen.check(this));
+        button(root, getString(R.string.s_play_clips), this::showClips);
+        button(root, getString(R.string.s_my_finds), this::showFinds);
+        button(root, getString(R.string.s_forget_known_devices_2), () -> new AlertDialog.Builder(this)
+                .setTitle(R.string.s_forget_known_devices)
+                .setPositiveButton(R.string.s_forget, (d, w) -> { known.clear(); Tags.forget(this); toast(getString(R.string.s_forgotten)); })
+                .setNegativeButton(R.string.s_cancel, null)
                 .show());
-        button(root, "Forget device history", () -> new AlertDialog.Builder(this)
-                .setTitle("Forget every device ever heard?")
-                .setPositiveButton("Forget", (d, w) -> { history.clear(); forgetDeviceLists(); toast("Forgotten"); })
-                .setNegativeButton("Cancel", null)
+        button(root, getString(R.string.s_forget_device_history), () -> new AlertDialog.Builder(this)
+                .setTitle(R.string.s_forget_every_device_ever_heard)
+                .setPositiveButton(R.string.s_forget, (d, w) -> { history.clear(); forgetDeviceLists(); toast(getString(R.string.s_forgotten)); })
+                .setNegativeButton(R.string.s_cancel, null)
                 .show());
-        root.addView(Look.heading(this, "This phone"));
-        button(root, "Check this phone", this::checkPhone);
-        button(root, "Coil how-to", this::showHowTo);
-        if (Build.VERSION.SDK_INT >= 33) button(root, "Add Full scan to quick settings", () ->
+        root.addView(Look.heading(this, getString(R.string.s_this_phone)));
+        button(root, getString(R.string.s_check_this_phone), this::checkPhone);
+        button(root, getString(R.string.s_coil_how_to), () -> CoilHowTo.show(this));
+        if (Build.VERSION.SDK_INT >= 33) button(root, getString(R.string.s_add_full_scan_to_quick_settings), () ->
                 getSystemService(StatusBarManager.class).requestAddTileService(
                         new ComponentName(this, ScanTile.class), "Full scan",
                         Icon.createWithResource(this, R.drawable.tile), getMainExecutor(), result -> { }));
@@ -1006,12 +991,12 @@ public class MainActivity extends Activity implements Walks.Home {
 
         // within reach of a thumb, whatever else is open
         LinearLayout always = row(page);
-        allButton = Look.main(this, "Start all");
+        allButton = Look.main(this, getString(R.string.s_start_all));
         allButton.setOnClickListener(v -> {
             if (busy()) stopAll(); else startAll();
         });
         always.addView(allButton, Look.cell(this, 0, 1));
-        markButton = Look.main(this, "It happened");
+        markButton = Look.main(this, getString(R.string.s_it_happened));
         markButton.setOnClickListener(v -> happened());
         always.addView(markButton, Look.cell(this, 0, 1));
         LinearLayout tabBar = row(page);
@@ -1126,6 +1111,8 @@ public class MainActivity extends Activity implements Walks.Home {
         apply.accept(start);
         t.setText(label.get());
         bar.setTag(t);
+        bar.setId(View.generateViewId());
+        t.setLabelFor(bar.getId()); // so a screen reader says which slider this is
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 apply.accept(p);
@@ -1151,7 +1138,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void toggle(int mode) {
         lastTouch = SystemClock.elapsedRealtime();
-        if (mode == Config.TORCH && eye.running()) { toast("The camera is using the flashlight"); return; }
+        if (mode == Config.TORCH && eye.running()) { toast(getString(R.string.s_the_camera_is_using_the_flashlight)); return; }
         if (autoTesting()) skipTest();
         if (thrifting) { thrifting = false; handler.removeCallbacks(thriftTick); markButton.setText("It happened"); showStatus(""); }
         if (finder.running() || sweep.running() || hunting != null) { stopAll(); return; }
@@ -1208,12 +1195,12 @@ public class MainActivity extends Activity implements Walks.Home {
         int most = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         if (saidQuiet || audio.getStreamVolume(AudioManager.STREAM_MUSIC) > most / 5) return;
         saidQuiet = true;
-        new AlertDialog.Builder(this).setTitle("Volume is low")
-                .setPositiveButton("Turn it up", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle(R.string.s_volume_is_low)
+                .setPositiveButton(R.string.s_turn_it_up, (d, w) -> {
                     try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, most * 3 / 5, AudioManager.FLAG_SHOW_UI); }
-                    catch (SecurityException e) { toast("Do not disturb is on, so use the volume buttons"); }
+                    catch (SecurityException e) { toast(getString(R.string.s_do_not_disturb_is_on_so)); }
                 })
-                .setNegativeButton("Leave it", null)
+                .setNegativeButton(R.string.s_leave_it, null)
                 .show();
     }
 
@@ -1242,8 +1229,7 @@ public class MainActivity extends Activity implements Walks.Home {
             for (int i = 0; i < buttons.length; i++) paint(i);
         }
         seeking = null;
-        handler.removeCallbacks(seekTick);
-        if (beeper != null) { beeper.release(); beeper = null; }
+        seeker.stop();
         engine.stop();
         if (testing != null) {
             testing.verdict = tryAgain && !manualStart ? null : atOnce(testing); // one that was cut off gets another go
@@ -1274,12 +1260,12 @@ public class MainActivity extends Activity implements Walks.Home {
         if (!(auto ? watcher.motion.busy(now) : watcher.motion.going(now))) return;
         stopTests(true);
         changedSettings(); // your own outputs go back on
-        if (!auto) toast("Test stopped, you're riding");
+        if (!auto) toast(getString(R.string.s_test_stopped_you_re_riding));
     }
 
     private boolean riding() {
         if (!watcher.running() || !watcher.motion.going(SystemClock.elapsedRealtime())) return false;
-        toast("Tests wait until you stop");
+        toast(getString(R.string.s_tests_wait_until_you_stop));
         return true;
     }
 
@@ -1307,12 +1293,12 @@ public class MainActivity extends Activity implements Walks.Home {
     }
 
     private boolean ready(int mode) {
-        if (mode == Config.COIL && engine.plugged() == null) { showHowTo(); return false; }
-        if (mode == Config.VIBRATE && !engine.hasVibrator()) { toast("This phone does not vibrate"); return false; }
+        if (mode == Config.COIL && engine.plugged() == null) { CoilHowTo.show(this); return false; }
+        if (mode == Config.VIBRATE && !engine.hasVibrator()) { toast(getString(R.string.s_this_phone_does_not_vibrate)); return false; }
         if (mode == Config.NFC) {
-            if (engine.nfc == null) { toast("This phone has no NFC"); return false; }
+            if (engine.nfc == null) { toast(getString(R.string.s_this_phone_has_no_nfc)); return false; }
             if (!engine.nfc.isEnabled()) {
-                toast("Turn NFC on first");
+                toast(getString(R.string.s_turn_nfc_on_first));
                 startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
                 return false;
             }
@@ -1320,7 +1306,7 @@ public class MainActivity extends Activity implements Walks.Home {
         if (mode == Config.BLUETOOTH) {
             if (ask(Manifest.permission.BLUETOOTH_ADVERTISE)) return false;
             BluetoothAdapter adapter = getSystemService(BluetoothManager.class).getAdapter();
-            if (adapter == null || !adapter.isEnabled()) { toast("Turn Bluetooth on first"); return false; }
+            if (adapter == null || !adapter.isEnabled()) { toast(getString(R.string.s_turn_bluetooth_on_first)); return false; }
         }
         if (mode == Config.HOTSPOT) {
             if (Build.VERSION.SDK_INT >= 33) return !ask(Manifest.permission.NEARBY_WIFI_DEVICES);
@@ -1391,7 +1377,7 @@ public class MainActivity extends Activity implements Walks.Home {
         }
         if (code == 4) return;
         if (code == 2) {
-            if (granted(Manifest.permission.CAMERA)) toggleCamera(); else toast("Not allowed");
+            if (granted(Manifest.permission.CAMERA)) toggleCamera(); else toast(getString(R.string.s_not_allowed));
             return;
         }
         if (startAllPending) { startAllPending = false; startAll(); return; }
@@ -1404,7 +1390,7 @@ public class MainActivity extends Activity implements Walks.Home {
         else if (wantedOutput >= 0) {
             int mode = wantedOutput;
             wantedOutput = -1;
-            if (Compat.missing(this, permissions).isEmpty()) toggle(mode); else toast("Not allowed");
+            if (Compat.missing(this, permissions).isEmpty()) toggle(mode); else toast(getString(R.string.s_not_allowed));
         } else if (wantedPreset != null) {
             Preset preset = wantedPreset;
             wantedPreset = null;
@@ -1455,13 +1441,13 @@ public class MainActivity extends Activity implements Walks.Home {
     /** A change only the person can notice. */
     private void happened() {
         if (watcher.running() && watcher.motion.covered()) { // in a pocket the screen gets brushed
-            toast("Not marked, the top of the phone is covered");
+            toast(getString(R.string.s_not_marked_the_top_of_the));
             return;
         }
         if (finder.manual()) { // this tap is the answer to a trial; do not give away what is running
             finder.changed(Finder.MANUAL);
             if (watcher.running()) timeline.add(Timeline.YOU, recorder.mark("", false), "it happened. During a test: " + finder.step());
-            toast("Counted");
+            toast(getString(R.string.s_counted));
             return;
         }
         if (thrifting) { keepFind(); return; }
@@ -1484,45 +1470,11 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void seek(Watcher.Device device) {
         stopAll();
-        if (!watcher.running()) { toast("Press Start first"); return; }
+        if (!watcher.running()) { toast(getString(R.string.s_press_start_first)); return; }
         seeking = device;
-        seekSmooth = seekThen = device.strength;
-        seekHeard = device.lastSeen;
-        seekCompared = SystemClock.elapsedRealtime();
-        seekTrend = "";
-        try {
-            beeper = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
-        } catch (RuntimeException e) {
-            toast("No sound for this, watch the screen");
-        }
-        seekTick.run();
+        if (!seeker.start(device)) toast(getString(R.string.s_no_sound_for_this_watch_the));
         keepScreenOn();
     }
-
-    /** Beeps faster as the chosen device gets stronger. */
-    private final Runnable seekTick = new Runnable() {
-        @Override public void run() {
-            if (seeking == null) return;
-            long now = SystemClock.elapsedRealtime();
-            if (seeking.lastSeen != seekHeard) {
-                seekHeard = seeking.lastSeen;
-                seekSmooth += (seeking.strength - seekSmooth) * 0.35;
-            }
-            if (now - seekCompared > 3000) {
-                double change = seekSmooth - seekThen;
-                seekTrend = change > 3 ? ", warmer" : change < -3 ? ", colder" : ", about the same";
-                seekThen = seekSmooth;
-                seekCompared = now;
-            }
-            String name = devices.called(seeking);
-            if (name.isEmpty()) name = "Unnamed " + seeking.address;
-            boolean quiet = now - seeking.lastSeen > (seeking.kind.equals("Wi-Fi") ? 40000 : 8000);
-            double closeness = Math.max(0, Math.min(1, (seekSmooth + 95) / 55));
-            say(name + "\n" + (quiet ? "Lost it, go back a little" : Math.round(seekSmooth) + " dBm" + seekTrend), quiet ? 0 : closeness);
-            if (!quiet && beeper != null) beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 60);
-            handler.postDelayed(this, quiet ? 1000 : Math.round(1500 - 1350 * closeness));
-        }
-    };
 
     private void usePreset(Preset preset) {
         stopAll();
@@ -1700,9 +1652,9 @@ public class MainActivity extends Activity implements Walks.Home {
     }
 
     private void startSweep() {
-        if (Walks.walking()) { toast("Stop the walk first"); return; }
-        if (!watcher.running()) { toast("Press Start first"); return; }
-        if (config.mask == 0) { toast("Turn an output on first"); return; }
+        if (Walks.walking()) { toast(getString(R.string.s_stop_the_walk_first)); return; }
+        if (!watcher.running()) { toast(getString(R.string.s_press_start_first)); return; }
+        if (config.mask == 0) { toast(getString(R.string.s_turn_an_output_on_first)); return; }
         if (riding()) return;
         finder.cancel();
         handler.removeCallbacks(timeUp);
@@ -1711,13 +1663,13 @@ public class MainActivity extends Activity implements Walks.Home {
     }
 
     private void showChanges() {
-        if (changes.isEmpty()) { toast("No changes yet"); return; }
+        if (changes.isEmpty()) { toast(getString(R.string.s_no_changes_yet)); return; }
         List<Change> shown = Change.distinct(changes);
         String[] rows = new String[shown.size()];
         for (int i = 0; i < rows.length; i++) rows[i] = shown.get(i).text + "\n" + shown.get(i).suspect.names()
                 + (shown.get(i).verdict == null ? "" : "\n" + shown.get(i).verdict);
         new AlertDialog.Builder(this)
-                .setTitle("Changes")
+                .setTitle(R.string.s_changes)
                 .setItems(rows, (d, which) -> choose(shown.get(which)))
                 .show();
     }
@@ -1727,7 +1679,7 @@ public class MainActivity extends Activity implements Walks.Home {
                 .setTitle(change.text)
                 .setItems(new String[]{"Readings", "Repeat it", "Find what causes it", "I know what it was"}, (d, which) -> {
                     if (which == 0) {
-                        if (change.moment == 0) toast("No readings for this one"); else openMoment(change.moment);
+                        if (change.moment == 0) toast(getString(R.string.s_no_readings_for_this_one)); else openMoment(change.moment);
                     } else if (which == 1) hunt(change);
                     else if (which == 2) confirmFind(change);
                     else explain(change);
@@ -1737,10 +1689,10 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void explain(Change change) {
         EditText answer = new EditText(this);
-        answer.setHint("A door, a car, the fridge");
-        new AlertDialog.Builder(this).setTitle("What was it?")
+        answer.setHint(R.string.s_a_door_a_car_the_fridge);
+        new AlertDialog.Builder(this).setTitle(R.string.s_what_was_it)
                 .setView(answer)
-                .setPositiveButton("Save", (d, w) -> {
+                .setPositiveButton(R.string.s_save, (d, w) -> {
                     String what = answer.getText().toString().trim();
                     if (what.isEmpty()) return;
                     if (testing == change) stopAll();
@@ -1749,16 +1701,16 @@ public class MainActivity extends Activity implements Walks.Home {
                     renderLog();
                     save(change.text.replace("\n", " | ") + " | " + change.verdict);
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.s_cancel, null)
                 .show();
     }
 
     /** Pulses the cause while you move things around. */
     private void hunt(Change change) {
-        if (Walks.walking()) { toast("Stop the walk first"); return; }
+        if (Walks.walking()) { toast(getString(R.string.s_stop_the_walk_first)); return; }
         Config cause = confirmed.containsKey(change.signal) ? confirmed.get(change.signal) : change.suspect;
-        if (cause.mask == 0) { toast("Nothing was running then"); return; }
-        if (cause.has(Config.COIL) && engine.plugged() == null) { showHowTo(); return; }
+        if (cause.mask == 0) { toast(getString(R.string.s_nothing_was_running_then)); return; }
+        if (cause.has(Config.COIL) && engine.plugged() == null) { CoilHowTo.show(this); return; }
         stopAll();
         hunting = change;
         huntCause = cause.copy();
@@ -1804,20 +1756,20 @@ public class MainActivity extends Activity implements Walks.Home {
     }
 
     private void confirmFind(Change change) {
-        if (change.suspect.mask == 0) { toast("Nothing was running then"); return; }
-        if (change.signal != Finder.MANUAL && !watcher.running()) { toast("Press Start first"); return; }
-        if (change.suspect.has(Config.COIL) && engine.plugged() == null) { showHowTo(); return; }
+        if (change.suspect.mask == 0) { toast(getString(R.string.s_nothing_was_running_then)); return; }
+        if (change.signal != Finder.MANUAL && !watcher.running()) { toast(getString(R.string.s_press_start_first)); return; }
+        if (change.suspect.has(Config.COIL) && engine.plugged() == null) { CoilHowTo.show(this); return; }
         if (Rules.measured.isEmpty() && !settings().getBoolean("askedCheck", false)) {
             settings().edit().putBoolean("askedCheck", true).apply();
-            new AlertDialog.Builder(this).setTitle("Check this phone first?")
-                    .setMessage("It learns which readings each output moves by itself, so the test isn't fooled by them. About 4 minutes.")
-                    .setPositiveButton("Check it", (d, w) -> checkPhone())
-                    .setNegativeButton("Test anyway", (d, w) -> confirmFind(change))
+            new AlertDialog.Builder(this).setTitle(R.string.s_check_this_phone_first)
+                    .setMessage(R.string.s_it_learns_which_readings_each_output)
+                    .setPositiveButton(R.string.s_check_it, (d, w) -> checkPhone())
+                    .setNegativeButton(R.string.s_test_anyway, (d, w) -> confirmFind(change))
                     .show();
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Find what causes it")
+                .setTitle(R.string.s_find_what_causes_it)
                 .setMessage(change.text + "\n\nRunning then: " + change.suspect.describe()
                         + "\n\nThis runs it again and again, mixed with runs of nothing. "
                         + (change.signal == Finder.MANUAL
@@ -1825,8 +1777,8 @@ public class MainActivity extends Activity implements Walks.Home {
                         + "About 6 minutes for a yes or no, then up to 5 more for each output on its own. "
                         : "About 4 minutes for a yes or no, then up to 7 more for each output on its own. ")
                         + "Leave the phone where it was.")
-                .setPositiveButton("Start", (d, w) -> {
-                    if (Walks.walking()) { toast("Stop the walk first"); return; }
+                .setPositiveButton(R.string.s_start, (d, w) -> {
+                    if (Walks.walking()) { toast(getString(R.string.s_stop_the_walk_first)); return; }
                     if (riding()) return;
                     stopAll();
                     testing = change;
@@ -1834,7 +1786,7 @@ public class MainActivity extends Activity implements Walks.Home {
                     finder.start(change.signal, change.suspect, false);
                     keepScreenOn();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.s_cancel, null)
                 .show();
     }
 
@@ -1863,36 +1815,11 @@ public class MainActivity extends Activity implements Walks.Home {
         }
         keepScreenOn();
         if (testing != null) { testing.verdict = finder.verdict() + maybe; testing = null; renderLog(); }
-        new AlertDialog.Builder(this).setTitle("Result").setMessage(report).setPositiveButton("OK", null).show();
-    }
-
-    private void showFlash(boolean on, int color, int strength) {
-        if (strength < 0) {
-            if (flash != null) { flash.dismiss(); flash = null; }
-            return;
-        }
-        if (flash == null) {
-            flash = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-            flashView = new View(this);
-            // tap to stop; while you are the sensor, a tap marks it instead (Back still stops)
-            flashView.setOnClickListener(v -> { if (finder.manual() || thrifting) happened(); else stopAll(); });
-            flash.setContentView(flashView);
-            flash.setOnCancelListener(d -> stopAll());
-            flash.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            flash.show();
-        }
-        int[] colors = {Color.WHITE, Color.RED, Color.GREEN, Color.BLUE};
-        flashView.setBackgroundColor(on ? colors[color] : Color.BLACK);
-        WindowManager.LayoutParams p = flash.getWindow().getAttributes();
-        float brightness = Math.max(0.05f, strength / 100f);
-        if (p.screenBrightness != brightness) {
-            p.screenBrightness = brightness;
-            flash.getWindow().setAttributes(p);
-        }
+        new AlertDialog.Builder(this).setTitle(R.string.s_result).setMessage(report).setPositiveButton(R.string.s_ok, null).show();
     }
 
     private void save(String line) {
-        if (!log.add(line)) toast("Could not save the log");
+        if (!log.add(line)) toast(getString(R.string.s_could_not_save_the_log));
     }
 
     /** Opens Android's own file screen. */
@@ -1902,7 +1829,7 @@ public class MainActivity extends Activity implements Walks.Home {
             startActivityForResult(what.addCategory(Intent.CATEGORY_OPENABLE), request);
         } catch (ActivityNotFoundException e) {
             leaving = false;
-            toast("This phone has no file picker");
+            toast(getString(R.string.s_this_phone_has_no_file_picker));
         }
     }
 
@@ -1910,39 +1837,13 @@ public class MainActivity extends Activity implements Walks.Home {
         saveHistory();
         known.save();
         recorder.flush();
-        AlertDialog busy = new AlertDialog.Builder(this).setMessage("Backing up").setCancelable(false).show();
-        String version = version();
-        new Thread(() -> {
-            String said;
-            try (OutputStream out = getContentResolver().openOutputStream(file)) {
-                Backup.write(this, out, version);
-                said = "Backed up";
-            } catch (IOException | RuntimeException e) {
-                said = "Back up failed: " + e.getMessage();
-            }
-            String last = said;
-            handler.post(() -> { busy.dismiss(); toast(last); });
-        }).start();
+        Backups.write(this, file, version());
     }
 
     private void importFrom(Uri file) {
         stopEverything();
-        AlertDialog busy = new AlertDialog.Builder(this).setMessage("Restoring").setCancelable(false).show();
         replaced = true;
-        new Thread(() -> {
-            String wrong = null;
-            try (InputStream in = getContentResolver().openInputStream(file)) {
-                Backup.read(this, in);
-            } catch (IOException | RuntimeException e) {
-                wrong = String.valueOf(e.getMessage());
-            }
-            String why = wrong;
-            handler.post(() -> {
-                busy.dismiss();
-                toast(why == null ? "Restored" : "Restore failed: " + why);
-                if (why == null) recreate(); else replaced = false;
-            });
-        }).start();
+        Backups.read(this, file, () -> replaced = false);
     }
 
     private void forgetDeviceLists() {
@@ -1952,16 +1853,16 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void confirmClear() {
         new AlertDialog.Builder(this)
-                .setTitle("Clear log?")
-                .setMessage("This erases the log, the changes and their results, and the devices heard. Saved recordings stay.")
-                .setPositiveButton("Clear", (d, w) -> clearAll())
-                .setNegativeButton("Cancel", null)
+                .setTitle(R.string.s_clear_log)
+                .setMessage(R.string.s_this_erases_the_log_the_changes)
+                .setPositiveButton(R.string.s_clear, (d, w) -> clearAll())
+                .setNegativeButton(R.string.s_cancel, null)
                 .show();
     }
 
     private void clearAll() {
         if (finder.running()) { stopTest(); changedSettings(); }
-        if (!log.clear()) { toast("Could not clear the log"); return; }
+        if (!log.clear()) { toast(getString(R.string.s_could_not_clear_the_log)); return; }
         changes.clear();
         checked.clear();
         confirmed.clear();
@@ -1970,7 +1871,7 @@ public class MainActivity extends Activity implements Walks.Home {
         for (Watcher.Signal g : watcher.signals) g.changedAt = 0;
         renderLog();
         paintSignals();
-        toast("Cleared");
+        toast(getString(R.string.s_cleared));
     }
 
     private void shareAll() {
@@ -1982,7 +1883,7 @@ public class MainActivity extends Activity implements Walks.Home {
 
     /** Cycles things that set off cheap toys and sensors, until something answers. */
     private void startThrift() {
-        if (Walks.walking()) { toast("Stop the walk first"); return; }
+        if (Walks.walking()) { toast(getString(R.string.s_stop_the_walk_first)); return; }
         stopAll();
         thrifting = true;
         thriftStep = 0;
@@ -2015,20 +1916,20 @@ public class MainActivity extends Activity implements Walks.Home {
         save(LogStore.time() + "  That did it: " + thriftName + " | " + thriftConfig.describe());
         handler.removeCallbacks(thriftTick);
         handler.postDelayed(thriftTick, 15000); // stay on it a while to see it again
-        toast("Saved. Staying on this one a while");
+        toast(getString(R.string.s_saved_staying_on_this_one_a));
     }
 
     private void showFinds() {
         List<Change> finds = Change.load(this, "finds.tsv", watcher.signals);
-        if (finds.isEmpty()) { toast("No finds yet"); return; }
+        if (finds.isEmpty()) { toast(getString(R.string.s_no_finds_yet)); return; }
         String[] rows = new String[finds.size()];
         for (int i = 0; i < rows.length; i++) rows[i] = finds.get(i).text + "\n" + finds.get(i).suspect.names();
-        new AlertDialog.Builder(this).setTitle("My finds")
+        new AlertDialog.Builder(this).setTitle(R.string.s_my_finds)
                 .setItems(rows, (d, i) -> {
                     stopAll();
                     load(finds.get(i).suspect, finds.get(i).suspect.mask);
                 })
-                .setNegativeButton("Close", null)
+                .setNegativeButton(R.string.s_close, null)
                 .show();
     }
 
@@ -2043,7 +1944,7 @@ public class MainActivity extends Activity implements Walks.Home {
         engine.cameraBusy = true;
         eye.start();
         paintExtras();
-        toast("Prop the phone up so it stays still");
+        toast(getString(R.string.s_prop_the_phone_up_so_it));
     }
 
     private void togglePicture() {
@@ -2052,7 +1953,7 @@ public class MainActivity extends Activity implements Walks.Home {
         if (show && !granted(Manifest.permission.RECORD_AUDIO)) {
             pictureSwitch.setChecked(false);
             picturePending = !watcher.running();
-            if (watcher.running()) toast("The microphone is not allowed");
+            if (watcher.running()) toast(getString(R.string.s_the_microphone_is_not_allowed));
             return;
         }
         watcher.spectrum = show ? soundPicture::add : null;
@@ -2072,13 +1973,13 @@ public class MainActivity extends Activity implements Walks.Home {
 
     private void showClips() {
         File[] files = clips.list();
-        if (files.length == 0) { toast("No clips yet"); return; }
+        if (files.length == 0) { toast(getString(R.string.s_no_clips_yet)); return; }
         String[] names = new String[files.length];
         for (int i = 0; i < names.length; i++) names[i] = files[i].getName().replace(".wav", "");
-        new AlertDialog.Builder(this).setTitle("Sound clips")
+        new AlertDialog.Builder(this).setTitle(R.string.s_sound_clips)
                 .setItems(names, (d, i) -> clips.play(files[i]))
-                .setNeutralButton("Delete all", (d, w) -> clips.clear())
-                .setNegativeButton("Close", null)
+                .setNeutralButton(R.string.s_delete_all, (d, w) -> clips.clear())
+                .setNegativeButton(R.string.s_close, null)
                 .show();
     }
 
@@ -2089,9 +1990,9 @@ public class MainActivity extends Activity implements Walks.Home {
             startActivityForResult(Radio.driver(), 3);
         } catch (ActivityNotFoundException e) {
             leaving = false;
-            new AlertDialog.Builder(this).setTitle("Needs another app")
-                    .setMessage("The plug-in receiver runs through a free app called Rtl-sdr driver. Install it, then try again.")
-                    .setPositiveButton("OK", null)
+            new AlertDialog.Builder(this).setTitle(R.string.s_needs_another_app)
+                    .setMessage(R.string.s_the_plug_in_receiver_runs_through)
+                    .setPositiveButton(R.string.s_ok, null)
                     .show();
         }
     }
@@ -2103,10 +2004,10 @@ public class MainActivity extends Activity implements Walks.Home {
             if (result != RESULT_OK || data == null || data.getData() == null) return;
             if (request == EXPORT) exportTo(data.getData());
             else new AlertDialog.Builder(this)
-                    .setTitle("Restore?")
-                    .setMessage("This replaces everything saved here now, except maps. Maps are added to yours.")
-                    .setPositiveButton("Replace", (d, w) -> importFrom(data.getData()))
-                    .setNegativeButton("Cancel", null)
+                    .setTitle(R.string.s_restore)
+                    .setMessage(R.string.s_this_replaces_everything_saved_here_now)
+                    .setPositiveButton(R.string.s_replace, (d, w) -> importFrom(data.getData()))
+                    .setNegativeButton(R.string.s_cancel, null)
                     .show();
             return;
         }
@@ -2119,31 +2020,6 @@ public class MainActivity extends Activity implements Walks.Home {
         if (!watcher.running()) startWatching();
         radio.connect();
         paintExtras();
-    }
-
-    private void showHowTo() {
-        new AlertDialog.Builder(this)
-                .setTitle("Coil how-to")
-                .setMessage("Parts\n"
-                        + "- USB-C to 3.5 mm headphone adapter\n"
-                        + "- 3.5 mm plug with screw terminals (or a cut headphone cable)\n"
-                        + "- About 15 m of thin enameled wire (30 AWG)\n"
-                        + "- One 33 ohm resistor, 1/4 watt\n"
-                        + "- A bolt or nail, and tape\n\n"
-                        + "Steps\n"
-                        + "1. Wind about 200 turns around the bolt, leaving two long ends. Tape it down.\n"
-                        + "2. Sand the coating off the last 1 cm of each end.\n"
-                        + "3. Join one end to the resistor.\n"
-                        + "4. Connect the free resistor leg to the plug's TIP terminal.\n"
-                        + "5. Connect the other coil end to the SLEEVE (ground) terminal.\n"
-                        + "6. Tape any bare metal so the two sides can't touch.\n"
-                        + "7. Plug it in, turn media volume up and tap Home-made coil.\n\n"
-                        + "Second coil: build another the same way, with its own resistor, from the plug's RING "
-                        + "terminal to SLEEVE. That needs a 3-terminal plug.\n\n"
-                        + "Test: hold a small magnet near the coil and feel or hear it buzz.\n\n"
-                        + "Never connect the coil to a battery, charger or wall power while it is plugged into the phone.")
-                .setPositiveButton("OK", null)
-                .show();
     }
 
     private void paint(int mode) {

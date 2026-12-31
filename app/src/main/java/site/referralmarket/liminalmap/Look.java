@@ -44,6 +44,7 @@ final class Look {
     }
 
     static void pick(Button b, boolean on) {
+        b.setSelected(on); // a screen reader says which one is chosen
         if (b.isSelected() == on && b.getTag() != null) return;
         b.setTag("");
         b.setSelected(on);

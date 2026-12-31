@@ -10,13 +10,12 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
-import android.os.PowerManager;
 
 /** Holds the app awake while it watches with the screen off or behind other apps. */
 public class KeepService extends Service {
     static final String STOP = "site.referralmarket.fieldplay.STOP";
     static boolean up;
-    private PowerManager.WakeLock awake;
+    private Awake awake;
 
     private boolean has(String permission) { return Compat.granted(this, permission); }
 
@@ -49,15 +48,15 @@ public class KeepService extends Service {
         }
         up = true;
         if (awake == null) {
-            awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fieldplay:keep");
-            awake.acquire(4 * 60 * 60 * 1000L); // never forever
+            awake = new Awake(this, "fieldplay:keep");
+            awake.hold(); // renewed for as long as this runs
         }
         return START_NOT_STICKY;
     }
 
     @Override public void onDestroy() {
         up = false;
-        if (awake != null && awake.isHeld()) awake.release();
+        if (awake != null) awake.release();
         awake = null;
     }
 

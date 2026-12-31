@@ -75,12 +75,12 @@ final class DeviceScreens {
 
     private void rename(Watcher.Device device, Runnable after) {
         EditText answer = new EditText(activity);
-        answer.setHint("Dash cam");
+        answer.setHint(R.string.s_dash_cam);
         answer.setSingleLine(true);
         answer.setText(label(device));
-        new AlertDialog.Builder(activity).setTitle("Your name for it")
+        new AlertDialog.Builder(activity).setTitle(R.string.s_your_name_for_it)
                 .setView(answer)
-                .setPositiveButton("Save", (d, w) -> {
+                .setPositiveButton(R.string.s_save, (d, w) -> {
                     String name = answer.getText().toString().trim();
                     Tags.set(activity, device.kind, device.address, device.name, name);
                     if (!name.isEmpty()) { // a thing you can name is a thing you know
@@ -90,7 +90,7 @@ final class DeviceScreens {
                     }
                     after.run();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.s_cancel, null)
                 .show();
     }
 
@@ -143,16 +143,16 @@ final class DeviceScreens {
 
     void showDoubts() {
         List<Watcher.Device> list = doubtful();
-        if (list.isEmpty()) { toast("Nothing looks wrong now"); return; }
+        if (list.isEmpty()) { toast(activity.getString(R.string.s_nothing_looks_wrong_now)); return; }
         String[] rows = new String[list.size()];
         for (int i = 0; i < rows.length; i++) {
             Watcher.Device d = list.get(i);
             String name = called(d);
             rows[i] = (name.isEmpty() ? "Unnamed " + d.address : name) + " (" + d.kind + ")\n" + doubt(d) + "\n";
         }
-        new AlertDialog.Builder(activity).setTitle("Marked wrong?")
+        new AlertDialog.Builder(activity).setTitle(R.string.s_marked_wrong)
                 .setItems(rows, (d, i) -> settle(list.get(i)))
-                .setPositiveButton("Close", null)
+                .setPositiveButton(R.string.s_close, null)
                 .show();
     }
 
@@ -170,11 +170,11 @@ final class DeviceScreens {
 
     /** Updates while open. Type to narrow it; tap one to find it or mark it. */
     void showAll() {
-        if (watcher.found.isEmpty()) { toast("Nothing heard yet"); return; }
+        if (watcher.found.isEmpty()) { toast(activity.getString(R.string.s_nothing_heard_yet)); return; }
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         EditText search = new EditText(activity);
-        search.setHint("Search");
+        search.setHint(R.string.s_search);
         search.setSingleLine(true);
         box.addView(search);
         ListView view = new ListView(activity);
@@ -215,10 +215,10 @@ final class DeviceScreens {
         };
         tick.run();
 
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Devices heard")
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(R.string.s_devices_heard)
                 .setView(box)
-                .setNeutralButton("Mark all known", (d, w) -> markAll(unwatched(shown)))
-                .setNegativeButton("Close", null)
+                .setNeutralButton(R.string.s_mark_all_known, (d, w) -> markAll(unwatched(shown)))
+                .setNegativeButton(R.string.s_close, null)
                 .create();
         view.setOnItemClickListener((parent, v, position, id) -> {
             Watcher.Device device = shown.get(position);
@@ -262,9 +262,9 @@ final class DeviceScreens {
         new AlertDialog.Builder(activity)
                 .setTitle(rows.length + " new" + (unnamed > 0 ? " (" + unnamed + " unnamed), " : ", ") + rest)
                 .setItems(rows, (d, i) -> find.accept(fresh.get(i)))
-                .setPositiveButton("Close", null)
-                .setNeutralButton("Mark all known", (d, w) -> markAll(fresh))
-                .setNegativeButton("Full list", (d, w) -> showAll())
+                .setPositiveButton(R.string.s_close, null)
+                .setNeutralButton(R.string.s_mark_all_known, (d, w) -> markAll(fresh))
+                .setNegativeButton(R.string.s_full_list, (d, w) -> showAll())
                 .show();
     }
 
@@ -278,7 +278,7 @@ final class DeviceScreens {
     /** Tick some, then say they are yours, or have them watched closely. */
     void suggest() {
         List<Watcher.Device> list = suggested();
-        if (list.isEmpty()) { toast("Nothing to suggest"); return; }
+        if (list.isEmpty()) { toast(activity.getString(R.string.s_nothing_to_suggest)); return; }
         String[] rows = new String[list.size()];
         boolean[] ticked = new boolean[rows.length];
         for (int i = 0; i < rows.length; i++) {
@@ -288,17 +288,17 @@ final class DeviceScreens {
         Consumer<Consumer<List<Watcher.Device>>> withTicked = use -> {
             List<Watcher.Device> yes = new ArrayList<>();
             for (int i = 0; i < ticked.length; i++) if (ticked[i]) yes.add(list.get(i));
-            if (yes.isEmpty()) toast("Nothing was ticked");
+            if (yes.isEmpty()) toast(activity.getString(R.string.s_nothing_was_ticked));
             else use.accept(yes);
         };
-        new AlertDialog.Builder(activity).setTitle("Yours? These go where you go")
+        new AlertDialog.Builder(activity).setTitle(R.string.s_yours_these_go_where_you_go)
                 .setMultiChoiceItems(rows, ticked, (d, i, on) -> ticked[i] = on)
-                .setPositiveButton("Mark known", (d, w) -> withTicked.accept(this::markKnown))
-                .setNeutralButton("Watch closer", (d, w) -> withTicked.accept(yes -> {
+                .setPositiveButton(R.string.s_mark_known, (d, w) -> withTicked.accept(this::markKnown))
+                .setNeutralButton(R.string.s_watch_closer, (d, w) -> withTicked.accept(yes -> {
                     for (Watcher.Device one : yes) watch(one);
                     toast("Watching " + yes.size());
                 }))
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.s_cancel, null)
                 .show();
     }
 
@@ -326,7 +326,7 @@ final class DeviceScreens {
     void showWatched() {
         Tail tail = history.tail();
         List<Map.Entry<String, Tail.Watched>> list = new ArrayList<>(tail.watched.entrySet());
-        if (list.isEmpty()) { toast("Nothing is being watched"); return; }
+        if (list.isEmpty()) { toast(activity.getString(R.string.s_nothing_is_being_watched)); return; }
         list.sort((x, y) -> tail.concerning(x.getValue()) != tail.concerning(y.getValue()) ? tail.concerning(x.getValue()) ? -1 : 1
                 : y.getValue().at.size() - x.getValue().at.size());
         String[] rows = new String[list.size()];
@@ -335,9 +335,9 @@ final class DeviceScreens {
             rows[i] = (tail.concerning(w) ? "\u26A0 " : "") + w.name + "\n" + times(w.times) + ", " + lasting(w.ms) + ", " + w.at.size() + (w.at.size() == 1 ? " place" : " places")
                     + "\n" + tail.verdict(w) + "\n"; // a gap, so one doesn't run into the next
         }
-        new AlertDialog.Builder(activity).setTitle("Watched closely")
+        new AlertDialog.Builder(activity).setTitle(R.string.s_watched_closely)
                 .setItems(rows, (d, i) -> showOne(list.get(i).getKey()))
-                .setPositiveButton("Close", null)
+                .setPositiveButton(R.string.s_close, null)
                 .show();
     }
 
@@ -371,11 +371,11 @@ final class DeviceScreens {
                     .append(", last ").append(when(e.getValue().last));
         }
         AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(w.name).setMessage(said)
-                .setPositiveButton("Close", null)
-                .setNegativeButton("Stop watching", (d, x) -> history.unwatch(key));
+                .setPositiveButton(R.string.s_close, null)
+                .setNegativeButton(R.string.s_stop_watching, (d, x) -> history.unwatch(key));
         for (Watcher.Device d : heard()) {
             if (!history.isKey(d, key)) continue;
-            b.setNeutralButton("Find or mark", (dialog, x) -> new AlertDialog.Builder(activity).setTitle(w.name)
+            b.setNeutralButton(R.string.s_find_or_mark, (dialog, x) -> new AlertDialog.Builder(activity).setTitle(w.name)
                     .setItems(new String[]{"Find it", "Mark as known"}, (two, which) -> {
                         if (which == 0) find.accept(d);
                         else markKnown(java.util.Collections.singletonList(d));
@@ -395,18 +395,18 @@ final class DeviceScreens {
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + at + "?q=" + at + "(Place " + number + ")")));
         } catch (ActivityNotFoundException e) {
-            toast("No maps app on this phone");
+            toast(activity.getString(R.string.s_no_maps_app_on_this_phone));
         }
     }
 
     void chooseSeek() {
-        if (watcher.found.isEmpty()) { toast("Nothing heard yet"); return; }
+        if (watcher.found.isEmpty()) { toast(activity.getString(R.string.s_nothing_heard_yet)); return; }
         List<Watcher.Device> list = heard();
         // unfamiliar things first, since those are the likely lost ones
         list.sort((x, y) -> known.has(x) == known.has(y) ? y.strength - x.strength : known.has(x) ? 1 : -1);
         String[] rows = new String[list.size()];
         for (int i = 0; i < rows.length; i++) rows[i] = row(list.get(i));
-        new AlertDialog.Builder(activity).setTitle("Find which one?")
+        new AlertDialog.Builder(activity).setTitle(R.string.s_find_which_one)
                 .setItems(rows, (d, i) -> find.accept(list.get(i)))
                 .show();
     }
