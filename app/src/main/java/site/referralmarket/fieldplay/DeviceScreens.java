@@ -13,9 +13,12 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import site.referralmarket.liminalmap.Tags;
@@ -49,7 +52,7 @@ final class DeviceScreens {
         String near = d.strength > -55 ? "very strong" : d.strength > -70 ? "strong" : d.strength > -85 ? "weak" : "faint";
         String yours = label(d), heard = d.name.isEmpty() ? "Unnamed" : d.name, channel = Rules.channel(d.mhz);
         return (yours.isEmpty() ? heard : yours + (d.name.isEmpty() ? "" : " (" + d.name + ")"))
-                + (known.has(d) ? " (known)" : history.goesWithYou(d) ? " (goes where you go)" : "") + "\n" + d.kind + ", " + near
+                + (known.has(d) ? " (known)" : history.watching(d) ? " (watching)" : history.goesWithYou(d) ? " (goes where you go)" : "") + "\n" + d.kind + ", " + near
                 + " (" + d.strength + " dBm" + (channel.isEmpty() ? "" : ", " + channel) + ")\n" + d.address + ", " + history.note(d);
     }
 
@@ -74,6 +77,7 @@ final class DeviceScreens {
                     if (!name.isEmpty()) { // a thing you can name is a thing you know
                         known.set(device, true);
                         known.save();
+                        history.unwatch(device);
                     }
                     after.run();
                 })
@@ -82,7 +86,10 @@ final class DeviceScreens {
     }
 
     void markKnown(List<Watcher.Device> list) {
-        for (Watcher.Device d : list) known.set(d, true);
+        for (Watcher.Device d : list) {
+            known.set(d, true);
+            history.unwatch(d);
+        }
         known.save();
         toast(list.size() + " added to known");
     }
@@ -143,11 +150,18 @@ final class DeviceScreens {
             Watcher.Device device = shown.get(position);
             boolean is = known.has(device);
             new AlertDialog.Builder(activity).setTitle(row(device))
-                    .setItems(new String[]{"Find it", is ? "Not known" : "Mark as known", "Name it"}, (d, which) -> {
+                    .setItems(new String[]{"Find it", is ? "Not known" : "Mark as known", "Name it",
+                            history.watching(device) ? "Stop watching it" : "Watch it closely"}, (d, which) -> {
                         if (which == 0) { dialog.dismiss(); find.accept(device); return; }
                         if (which == 2) { rename(device, fill); return; }
-                        known.set(device, !is);
-                        known.save();
+                        if (which == 3) {
+                            if (history.watching(device)) history.unwatch(device);
+                            else watch(device);
+                        } else {
+                            known.set(device, !is);
+                            known.save();
+                            if (!is) history.unwatch(device);
+                        }
                         fill.run();
                     })
                     .show();
@@ -181,11 +195,11 @@ final class DeviceScreens {
     /** Heard now, not yet known, and seen wherever you are. */
     List<Watcher.Device> suggested() {
         List<Watcher.Device> list = new ArrayList<>();
-        for (Watcher.Device d : heard()) if (!known.has(d) && history.goesWithYou(d)) list.add(d);
+        for (Watcher.Device d : heard()) if (!known.has(d) && !history.watching(d) && history.goesWithYou(d)) list.add(d);
         return list;
     }
 
-    /** Ticked ones join the known list, so they stop being counted as new. */
+    /** Tick some, then say they are yours, or have them watched closely. */
     void suggest() {
         List<Watcher.Device> list = suggested();
         if (list.isEmpty()) { toast("Nothing to suggest"); return; }
@@ -194,17 +208,100 @@ final class DeviceScreens {
         for (int i = 0; i < rows.length; i++) {
             Watcher.Device d = list.get(i);
             rows[i] = (d.name.isEmpty() ? "Unnamed " + d.address : d.name) + " (" + d.kind + ")";
-            ticked[i] = true;
         }
-        new AlertDialog.Builder(activity).setTitle("Yours? These go where you go")
+        Consumer<Consumer<List<Watcher.Device>>> withTicked = use -> {
+            List<Watcher.Device> yes = new ArrayList<>();
+            for (int i = 0; i < ticked.length; i++) if (ticked[i]) yes.add(list.get(i));
+            if (yes.isEmpty()) toast("Nothing was ticked");
+            else use.accept(yes);
+        };
+        new AlertDialog.Builder(activity).setTitle("These go where you go")
                 .setMultiChoiceItems(rows, ticked, (d, i, on) -> ticked[i] = on)
-                .setPositiveButton("Add to known", (d, w) -> {
-                    List<Watcher.Device> yes = new ArrayList<>();
-                    for (int i = 0; i < ticked.length; i++) if (ticked[i]) yes.add(list.get(i));
-                    markKnown(yes);
-                })
+                .setPositiveButton("Mine", (d, w) -> withTicked.accept(this::markKnown))
+                .setNeutralButton("Watch closer", (d, w) -> withTicked.accept(yes -> {
+                    for (Watcher.Device one : yes) watch(one);
+                    toast("Watching " + yes.size());
+                }))
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void watch(Watcher.Device d) {
+        String name = called(d);
+        history.watch(d, name.isEmpty() ? "Unnamed " + d.kind + " " + d.address : name);
+    }
+
+    private static String lasting(long ms) {
+        long minutes = ms / 60_000;
+        if (minutes < 1) return "under a minute";
+        if (minutes < 60) return minutes + " min";
+        return minutes / 60 + " h " + minutes % 60 + " min";
+    }
+
+    private static String when(long at) { return new SimpleDateFormat("EEE MMM d, h:mm a", Locale.US).format(new Date(at)); }
+
+    private static String times(int n) { return n + (n == 1 ? " time" : " times"); }
+
+    private static String far(double metres) {
+        return metres < 305 ? Math.round(metres * 3.281) + " ft" : String.format(Locale.US, "%.1f mi", metres / 1609.34);
+    }
+
+    /** Everything being watched, the ones worth a look first. */
+    void showWatched() {
+        Tail tail = history.tail();
+        List<Map.Entry<String, Tail.Watched>> list = new ArrayList<>(tail.watched.entrySet());
+        if (list.isEmpty()) { toast("Nothing is being watched"); return; }
+        list.sort((x, y) -> tail.concerning(x.getValue()) != tail.concerning(y.getValue()) ? tail.concerning(x.getValue()) ? -1 : 1
+                : y.getValue().at.size() - x.getValue().at.size());
+        String[] rows = new String[list.size()];
+        for (int i = 0; i < rows.length; i++) {
+            Tail.Watched w = list.get(i).getValue();
+            rows[i] = w.name + "\n" + times(w.times) + ", " + lasting(w.ms) + ", " + w.at.size() + (w.at.size() == 1 ? " place" : " places")
+                    + "\n" + tail.verdict(w);
+        }
+        new AlertDialog.Builder(activity).setTitle("Watched closely")
+                .setItems(rows, (d, i) -> showOne(list.get(i).getKey()))
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    private void showOne(String key) {
+        Tail tail = history.tail();
+        Tail.Watched w = tail.watched.get(key);
+        if (w == null) return;
+        StringBuilder said = new StringBuilder(tail.verdict(w)).append("\n\nWatching since ").append(when(w.since))
+                .append("\n").append(times(w.times)).append(", ").append(lasting(w.ms)).append(" in all");
+        if (w.road > 0) said.append(", ").append(lasting(w.road)).append(" of it on the move");
+        if (w.last > 0) said.append("\nLast heard ").append(when(w.last));
+        double wide = tail.spread(w);
+        if (wide >= 0) said.append("\nPlaces up to ").append(far(wide)).append(" apart");
+        Tail.Spot first = null;
+        int n = 0;
+        for (Map.Entry<Integer, Tail.Stay> e : w.at.entrySet()) {
+            Tail.Spot spot = tail.spots.get(e.getKey());
+            said.append("\n\nPlace ").append(++n);
+            if (spot.located()) {
+                said.append(String.format(Locale.US, " (%.4f, %.4f)", spot.lat, spot.lon));
+                if (first != null) said.append(", ").append(far(Tail.metres(first.lat, first.lon, spot.lat, spot.lon))).append(" from the first");
+                else first = spot;
+            } else said.append(" (told by its Wi-Fi)");
+            said.append("\n").append(times(e.getValue().times)).append(", ").append(lasting(e.getValue().ms))
+                    .append(", last ").append(when(e.getValue().last));
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(w.name).setMessage(said)
+                .setPositiveButton("Close", null)
+                .setNegativeButton("Stop watching", (d, x) -> history.unwatch(key));
+        for (Watcher.Device d : heard()) {
+            if (!history.isKey(d, key)) continue;
+            b.setNeutralButton("Find or mark", (dialog, x) -> new AlertDialog.Builder(activity).setTitle(w.name)
+                    .setItems(new String[]{"Find it", "It's mine"}, (two, which) -> {
+                        if (which == 0) find.accept(d);
+                        else markKnown(java.util.Collections.singletonList(d));
+                    })
+                    .show());
+            break;
+        }
+        b.show();
     }
 
     void chooseSeek() {

@@ -85,7 +85,7 @@ public class MainActivity extends Activity implements Walks.Home {
     private static final int CLOSE_BY = -55; // dBm
     private final Tally tally = new Tally(); // one line of readings a minute
     private int newBluetooth, newWifi;
-    private Button watchButton, allButton, devicesButton, suggestButton, markButton, bandButton, radioButton;
+    private Button watchButton, allButton, devicesButton, suggestButton, watchedButton, markButton, bandButton, radioButton;
     private Switch cameraSwitch, pictureSwitch;
     private LogStore log;
     private History history;
@@ -320,7 +320,7 @@ public class MainActivity extends Activity implements Walks.Home {
             if (turn % 300 == 299) saveHistory();
             if (watcher.running() && turn % 300 == 150) {
                 long now = SystemClock.elapsedRealtime();
-                history.where(watcher.found.values(), now, watcher.motion.going(now));
+                sampleDevices(now);
             }
             if (turn % 10 == 0) { guardTests(); autoNext(); }
             if (Walks.walking()) takeTurns();
@@ -456,6 +456,10 @@ public class MainActivity extends Activity implements Walks.Home {
         put(devicesButton, "Devices heard: " + watcher.found.size());
         int yours = devices.suggested().size();
         suggestButton.setVisibility(yours > 0 ? View.VISIBLE : View.GONE);
+        int followed = history.tail().watched.size(), worth = 0;
+        for (Tail.Watched w : history.tail().watched.values()) if (history.tail().concerning(w)) worth++;
+        watchedButton.setVisibility(followed > 0 ? View.VISIBLE : View.GONE);
+        if (followed > 0) put(watchedButton, "Watched closely: " + followed + (worth > 0 ? ", " + worth + " worth a look" : ""));
         if (yours > 0) put(suggestButton, yours == 1 ? "1 goes where you go. Yours?" : yours + " go where you go. Yours?");
     }
 
@@ -480,6 +484,14 @@ public class MainActivity extends Activity implements Walks.Home {
         if (cameraSwitch.isChecked() != eye.running()) cameraSwitch.setChecked(eye.running());
         preview.setVisibility(eye.running() ? View.VISIBLE : View.GONE);
         engine.cameraBusy = eye.running() || Walks.camera();
+    }
+
+    private void sampleDevices(long now) {
+        for (String name : history.where(watcher.found.values(), now, watcher.motion.going(now), watcher.here())) {
+            String said = "Watched device somewhere new: " + name;
+            watcher.news.accept(said);
+            toast(said);
+        }
     }
 
     private void saveHistory() {
@@ -916,7 +928,9 @@ public class MainActivity extends Activity implements Walks.Home {
         root.addView(scan, wide());
         devicesButton = button(root, "Devices heard: 0", () -> devices.showAll());
         suggestButton = button(root, "", () -> devices.suggest()); // there only when there is something to suggest
+        watchedButton = button(root, "", () -> devices.showWatched());
         suggestButton.setVisibility(View.GONE);
+        watchedButton.setVisibility(View.GONE);
         button(root, "Warmer / colder finder", () -> devices.chooseSeek());
         button(root, "Sync another device", () -> {
             if (Walks.walking()) { toast("Stop the walk first"); return; }

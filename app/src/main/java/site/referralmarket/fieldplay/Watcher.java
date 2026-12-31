@@ -337,6 +337,21 @@ final class Watcher implements SensorEventListener {
         }
     };
 
+    /** Where the phone is, latitude then longitude, if it was found lately and closely enough; else null. */
+    @SuppressLint("MissingPermission")
+    double[] here() {
+        if (!allowed(Manifest.permission.ACCESS_FINE_LOCATION)) return null;
+        LocationManager places = context.getSystemService(LocationManager.class);
+        Location best = null;
+        for (String provider : places.getProviders(true)) {
+            Location l = places.getLastKnownLocation(provider);
+            if (l == null || !l.hasAccuracy() || l.getAccuracy() > 150) continue;
+            if (SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos() > 120_000_000_000L) continue;
+            if (best == null || l.getAccuracy() < best.getAccuracy()) best = l;
+        }
+        return best == null ? null : new double[]{best.getLatitude(), best.getLongitude()};
+    }
+
     private void heard(String kind, String address, String name, int strength) {
         heard(kind, address, name, strength, SystemClock.elapsedRealtime());
     }
@@ -385,6 +400,9 @@ final class Watcher implements SensorEventListener {
             try {
                 places.registerGnssStatusCallback(satellites, handler);
                 places.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, location, Looper.getMainLooper());
+                if (places.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) { // for indoors, where GPS is lost
+                    places.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 30000, 0, location, Looper.getMainLooper());
+                }
             } catch (IllegalArgumentException ignored) { } // no GPS on this phone
         }
         dark = !context.getSystemService(PowerManager.class).isInteractive();

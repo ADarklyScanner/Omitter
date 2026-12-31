@@ -27,14 +27,14 @@ import java.util.zip.ZipOutputStream;
 /** Everything the app has saved, as one file that can be put back after a reset or on another phone. */
 final class Backup {
     private static final String MARK = "liminal.txt", /* its first name, so older exports still open */ SETTINGS = "settings.tsv", INCOMING = "incoming";
-    private static final String[] FILES = {"log.txt", "changes.tsv", "finds.tsv", "devices.tsv", "company.tsv"};
+    private static final String[] FILES = {"log.txt", "changes.tsv", "finds.tsv", "devices.tsv", "company.tsv", "tail.tsv"};
     private static final String LABELS = "labels/"; // your names for things
     private static final String THEIRS = "theirs/"; // which recordings and maps came from the other phone
     private static final String CHECKS = "checks/"; // which tests are ticked off
     private static final String[] FOLDERS = {"sessions", "moments", "moments-own", "clips", "minutes", "devices", "summaries"};
     private static final String MAPS = "maps", RECORDS = "records/" /* which map each session went with */, NAMES = "names/"; // maps are added to the ones already here, never put in their place
     // only names the app itself would write, so a file from elsewhere cannot put anything anywhere else
-    private static final Pattern FITS = Pattern.compile("(log\\.txt|(changes|finds|devices|company)\\.tsv"
+    private static final Pattern FITS = Pattern.compile("(log\\.txt|(changes|finds|devices|company|tail)\\.tsv"
             + "|(sessions|moments|moments-own|minutes|devices)/\\d{1,19}\\.tsv|summaries/\\d{1,19}\\.txt|maps/\\d{1,19}\\.gz|clips/[0-9 .-]{1,40}\\.wav)");
     private static final long MOST = 1L << 30;
     /** Each setting and its kind: b yes or no, i number, s a set of words. */
