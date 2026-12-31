@@ -66,7 +66,6 @@ public class PairScreen extends Activity {
         head.setPadding(side, side, side, 0);
         page.addView(head);
         picture = new Picture(this);
-        picture.setContentDescription("Picture of the two phones");
         page.addView(picture, new LinearLayout.LayoutParams(-1, 0, 1));
         state = Look.text(this, "", 24, Look.PALE);
         state.setGravity(Gravity.CENTER);

@@ -66,7 +66,6 @@ public class CloseLook extends Activity implements SensorEventListener {
         list.setPadding(side, 0, side, side);
         list.setLineSpacing(Look.dp(this, 4), 1);
         chart = new Chart(this);
-        chart.setContentDescription("Chart of what was heard");
         page.addView(head);
         page.addView(chart, new LinearLayout.LayoutParams(-1, 0, 2));
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 3));
