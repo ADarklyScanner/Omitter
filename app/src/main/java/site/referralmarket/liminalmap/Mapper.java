@@ -995,8 +995,9 @@ final class Mapper {
 
     static String facts(double bySight, double bySteps, double missed) {
         if (bySight + bySteps == 0) return "";
-        return "Camera followed " + Math.round(100 * bySight / (bySight + bySteps)) + "% of it. "
-                + (missed > 0 ? "Came back to a spot " + Math.round(missed * 3.281) + " ft off, then lined up" : "No loop closed");
+        // with no camera at all there is nothing to say about it
+        String sight = bySight > 0 ? "Camera followed " + Math.round(100 * bySight / (bySight + bySteps)) + "% of it. " : "";
+        return sight + (missed > 0 ? "Came back to a spot " + Math.round(missed * 3.281) + " ft off, then lined up" : "No loop closed");
     }
 
     Picture picture(boolean everything) {
