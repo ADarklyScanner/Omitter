@@ -147,7 +147,7 @@ final class Ears {
                 if (min <= 0) continue;
                 try {
                     AudioRecord r = new AudioRecord(source, Chirp.RATE, channels, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, Chirp.RATE));
-                    if (r.getState() == AudioRecord.STATE_INITIALIZED) return r;
+                    if (r.getState() == AudioRecord.STATE_INITIALIZED) { Shared.ownMic(context, r); return r; }
                     r.release();
                 } catch (IllegalArgumentException | UnsupportedOperationException ignored) { }
             }
@@ -156,6 +156,8 @@ final class Ears {
     }
 
     private void loud() {
+        // Music or a car link is playing: leave its focus and volume alone. The chirp is on the phone's own speaker and mixes in.
+        if (Shared.busy(context)) { volumeBefore = -1; focus = null; return; }
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).build();
         audio.requestAudioFocus(focus);

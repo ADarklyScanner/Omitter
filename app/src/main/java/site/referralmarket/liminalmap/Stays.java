@@ -80,9 +80,12 @@ final class Stays {
             if (record == null) { listener.trouble("Can't use the microphone"); SystemClock.sleep(2000); continue; }
             AudioTrack track = null;
             try {
-                volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-                try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * 0.75f), 0); }
-                catch (SecurityException ignored) { } // do not disturb is on
+                if (Shared.busy(context)) volumeBefore = -1; // music or a car link is playing: leave its volume alone
+                else {
+                    volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+                    try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * 0.75f), 0); }
+                    catch (SecurityException ignored) { } // do not disturb is on
+                }
                 record.startRecording();
                 track = chirps(c);
                 listen(record, c);

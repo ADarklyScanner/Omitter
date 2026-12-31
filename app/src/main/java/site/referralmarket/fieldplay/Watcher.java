@@ -496,6 +496,7 @@ final class Watcher implements SensorEventListener {
             try {
                 AudioRecord record = new AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 8192));
                 if (record.getState() == AudioRecord.STATE_INITIALIZED) {
+                    site.referralmarket.liminalmap.Shared.ownMic(context, record); // never the car's or earbuds' mic
                     record.startRecording();
                     return record;
                 }
