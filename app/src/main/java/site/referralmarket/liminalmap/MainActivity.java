@@ -186,7 +186,6 @@ public class MainActivity extends Activity {
         right.setMarginEnd(Look.dp(this, 8));
         middle.addView(views, right);
         guide = new Guide(this);
-        guide.setContentDescription("Walking guide");
         FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(Look.dp(this, 108), Look.dp(this, 108), Gravity.BOTTOM | Gravity.END);
         low.setMarginEnd(Look.dp(this, 8));
         low.bottomMargin = Look.dp(this, 40); // clear of the ruler
