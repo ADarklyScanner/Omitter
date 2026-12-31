@@ -34,10 +34,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
-            [ "$FULL" != true ] || python3 ci/backup.py
-            python3 ci/smoke.py
-            [ "$FULL" != true ] || python3 ci/buttons.py
-            [ "$FULL" != true ] || python3 ci/sharing.py
+            python3 ci/look.py
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'screens-${{ matrix.api }}', path: shots }
