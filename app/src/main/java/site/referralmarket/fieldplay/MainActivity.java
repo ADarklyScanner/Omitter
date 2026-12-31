@@ -786,7 +786,6 @@ public class MainActivity extends Activity implements Walks.Home {
         title.setSingleLine(true);
         top.setClipChildren(false); // room for the title's ring
         top.setClipToPadding(false);
-        page.setClipChildren(false);
         title.setTypeface(Typeface.SERIF);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         for (int i = 0; i < tells.length; i++) {

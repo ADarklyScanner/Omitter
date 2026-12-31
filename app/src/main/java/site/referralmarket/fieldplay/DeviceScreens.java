@@ -256,8 +256,8 @@ final class DeviceScreens {
         String[] rows = new String[list.size()];
         for (int i = 0; i < rows.length; i++) {
             Tail.Watched w = list.get(i).getValue();
-            rows[i] = w.name + "\n" + times(w.times) + ", " + lasting(w.ms) + ", " + w.at.size() + (w.at.size() == 1 ? " place" : " places")
-                    + "\n" + tail.verdict(w);
+            rows[i] = (tail.concerning(w) ? "\u26A0 " : "") + w.name + "\n" + times(w.times) + ", " + lasting(w.ms) + ", " + w.at.size() + (w.at.size() == 1 ? " place" : " places")
+                    + "\n" + tail.verdict(w) + "\n"; // a gap, so one doesn't run into the next
         }
         new AlertDialog.Builder(activity).setTitle("Watched closely")
                 .setItems(rows, (d, i) -> showOne(list.get(i).getKey()))
