@@ -355,7 +355,7 @@ final class DeviceScreens {
         int n = 0;
         for (Map.Entry<Integer, Tail.Stay> e : w.at.entrySet()) {
             Tail.Spot spot = tail.spots.get(e.getKey());
-            said.append("\n\nPlace ").append(++n);
+            said.append("\n\nPlace " + ++n);
             if (spot.located()) {
                 said.append(String.format(Locale.US, " (%.4f, %.4f)", spot.lat, spot.lon));
                 if (first != null) said.append(", ").append(far(Tail.metres(first.lat, first.lon, spot.lat, spot.lon))).append(" from the first");
